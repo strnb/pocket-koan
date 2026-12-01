@@ -84,17 +84,20 @@ fun ChatScreen(
         when (message.role) {
             "user" -> true
             "assistant" -> message.content.isNotBlank()
-            // Live cards come from ui.tools; persisted ones take over afterwards.
-            "tool" -> ui.tools.none { it.id == message.toolCallId }
+            "tool" -> true
             else -> false
         }
     }
+    // A live card is only for a tool that has no persisted row yet.
+    val liveTools = ui.tools.filter { tool ->
+        visible.none { it.role == "tool" && it.toolCallId == tool.id }
+    }
     val total = visible.size +
         (if (ui.streaming.isNotEmpty()) 1 else 0) +
-        ui.tools.size +
+        liveTools.size +
         (if (ui.error != null) 1 else 0)
 
-    LaunchedEffect(visible.size, ui.streaming.length, ui.tools.size, ui.error) {
+    LaunchedEffect(visible.size, ui.streaming.length, liveTools.size, ui.error) {
         if (total > 0) listState.scrollToItem(total - 1)
     }
 
@@ -152,7 +155,7 @@ fun ChatScreen(
                         AssistantBubble(ui.streaming, markwon)
                     }
                 }
-                items(ui.tools, key = { "tool-${it.id}" }) { tool ->
+                items(liveTools, key = { "tool-${it.id}" }) { tool ->
                     ToolCard(tool)
                 }
                 ui.error?.let { error ->

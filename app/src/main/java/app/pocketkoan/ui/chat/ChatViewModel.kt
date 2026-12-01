@@ -147,7 +147,8 @@ class ChatViewModel(
                     }
                 }
                 if (runId == runGeneration) {
-                    ui = ui.copy(running = false, streaming = "")
+                    // Persisted tool rows take over; live cards would render out of order.
+                    ui = ui.copy(running = false, streaming = "", tools = emptyList())
                 }
             }
         }
