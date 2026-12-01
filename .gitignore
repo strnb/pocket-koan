@@ -18,6 +18,9 @@ captures/
 *.keystore
 keystore.properties
 secrets.properties
+.env
+.env.*
+!.env.example
 app/release/
 
 # IDE
