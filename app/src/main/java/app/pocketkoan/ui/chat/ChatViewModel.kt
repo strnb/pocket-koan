@@ -12,7 +12,9 @@ import java.io.File
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -118,7 +120,11 @@ class ChatViewModel(
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: Exception) {
-                ui = ui.copy(error = failure.message ?: "Ошибка запроса")
+                // Cancelling the OkHttp call surfaces as IOException, not CancellationException.
+                // Do not turn a deliberate Stop into an error card.
+                if (currentCoroutineContext().isActive) {
+                    ui = ui.copy(error = failure.message ?: "Ошибка запроса")
+                }
             } finally {
                 // Losing a long derivation on Stop is worse than keeping an incomplete one.
                 if (!persistedByAgent && partial.isNotBlank()) {
