@@ -11,8 +11,10 @@ import app.pocketkoan.data.db.MessageEntity
 import java.io.File
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 class ChatViewModel(
     private val container: AppContainer,
@@ -42,6 +44,7 @@ class ChatViewModel(
         private set
 
     private var job: Job? = null
+    private var runGeneration = 0
 
     fun send(text: String) {
         val trimmed = text.trim()
@@ -60,7 +63,10 @@ class ChatViewModel(
             }
         }
 
+        val runId = ++runGeneration
         job = viewModelScope.launch {
+            val partial = StringBuilder()
+            var persistedByAgent = false
             try {
                 val session = container.sessions.get(sessionId) ?: return@launch
                 val project = container.projects.get(session.projectId) ?: return@launch
@@ -72,15 +78,24 @@ class ChatViewModel(
 
                 container.agent.run(sessionId, projectRoot, apiKey, model).collect { event ->
                     when (event) {
-                        is AgentEvent.Text -> ui = ui.copy(streaming = ui.streaming + event.delta)
-                        is AgentEvent.ToolStarted -> ui = ui.copy(
-                            tools = ui.tools + ToolUi(
-                                id = event.id,
-                                name = event.name,
-                                arguments = event.arguments,
-                                status = ToolStatus.RUNNING,
-                            ),
-                        )
+                        is AgentEvent.Text -> {
+                            partial.append(event.delta)
+                            ui = ui.copy(streaming = ui.streaming + event.delta)
+                        }
+                        is AgentEvent.ToolStarted -> {
+                            // AgentLoop already saved this step's text before running the tool.
+                            persistedByAgent = true
+                            partial.clear()
+                            ui = ui.copy(
+                                streaming = "",
+                                tools = ui.tools + ToolUi(
+                                    id = event.id,
+                                    name = event.name,
+                                    arguments = event.arguments,
+                                    status = ToolStatus.RUNNING,
+                                ),
+                            )
+                        }
                         is AgentEvent.ToolFinished -> ui = ui.copy(
                             tools = ui.tools.map { tool ->
                                 if (tool.id == event.id) {
@@ -93,8 +108,11 @@ class ChatViewModel(
                                 }
                             },
                         )
-                        is AgentEvent.Failed -> ui = ui.copy(error = event.message)
-                        is AgentEvent.Usage, AgentEvent.Done -> Unit
+                        is AgentEvent.Failed -> {
+                            persistedByAgent = true
+                            ui = ui.copy(error = event.message)
+                        }
+                        is AgentEvent.Usage, AgentEvent.Done -> persistedByAgent = true
                     }
                 }
             } catch (cancelled: CancellationException) {
@@ -102,13 +120,22 @@ class ChatViewModel(
             } catch (failure: Exception) {
                 ui = ui.copy(error = failure.message ?: "Ошибка запроса")
             } finally {
-                ui = ui.copy(running = false, streaming = "")
+                // Losing a long derivation on Stop is worse than keeping an incomplete one.
+                if (!persistedByAgent && partial.isNotBlank()) {
+                    withContext(NonCancellable) {
+                        container.sessions.addAssistantMessage(sessionId, partial.toString())
+                    }
+                }
+                if (runId == runGeneration) {
+                    ui = ui.copy(running = false, streaming = "")
+                }
             }
         }
     }
 
     fun stop() {
+        // Do not clear the stream here: the coroutine's finally persists what was received.
         job?.cancel()
-        ui = ui.copy(running = false, streaming = "")
+        ui = ui.copy(running = false)
     }
 }
