@@ -81,7 +81,13 @@ fun ChatScreen(
     }
 
     val visible = messages.filter { message ->
-        message.role != "tool" && !(message.role == "assistant" && message.content.isBlank())
+        when (message.role) {
+            "user" -> true
+            "assistant" -> message.content.isNotBlank()
+            // Live cards come from ui.tools; persisted ones take over afterwards.
+            "tool" -> ui.tools.none { it.id == message.toolCallId }
+            else -> false
+        }
     }
     val total = visible.size +
         (if (ui.streaming.isNotEmpty()) 1 else 0) +
@@ -200,6 +206,10 @@ fun ChatScreen(
 
 @Composable
 private fun MessageBubble(message: MessageEntity, markwon: Markwon) {
+    if (message.role == "tool") {
+        ToolHistoryCard(message)
+        return
+    }
     val isUser = message.role == "user"
     Row(
         modifier = Modifier.fillMaxWidth(),
@@ -219,6 +229,50 @@ private fun MessageBubble(message: MessageEntity, markwon: Markwon) {
                 markwon = markwon,
                 modifier = Modifier.padding(12.dp),
             )
+        }
+    }
+}
+
+@Composable
+private fun ToolHistoryCard(message: MessageEntity) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(12.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+    ) {
+        Column(Modifier.padding(12.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Text(
+                    text = message.toolName.orEmpty(),
+                    style = MaterialTheme.typography.titleSmall,
+                    fontFamily = FontFamily.Monospace,
+                )
+                val failed = message.content.startsWith("ERROR")
+                Text(
+                    text = stringResource(
+                        if (failed) R.string.tool_failed else R.string.tool_done,
+                    ),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = if (failed) {
+                        MaterialTheme.colorScheme.error
+                    } else {
+                        MaterialTheme.colorScheme.primary
+                    },
+                )
+            }
+            if (message.content.isNotBlank()) {
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    text = message.content.take(600),
+                    style = MaterialTheme.typography.bodySmall,
+                    fontFamily = FontFamily.Monospace,
+                    maxLines = 8,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
         }
     }
 }
