@@ -4,6 +4,9 @@ import android.app.Application
 import android.content.Context
 import androidx.room.Room
 import app.pocketkoan.agent.AgentLoop
+import app.pocketkoan.api.ApiException
+import app.pocketkoan.api.ModelCatalog
+import app.pocketkoan.api.ModelInfo
 import app.pocketkoan.api.OpenCodeClient
 import app.pocketkoan.data.ProjectRepository
 import app.pocketkoan.data.SessionRepository
@@ -29,11 +32,53 @@ class AppContainer(context: Context) {
     val client = OpenCodeClient()
     val agent = AgentLoop(client, tools, sessions)
 
+    private var modelCache: List<ModelInfo>? = null
+
+    /** Cached catalog, from memory or the last successful fetch. */
+    fun cachedModels(): List<ModelInfo>? {
+        modelCache?.let { return it }
+        val stored = settings.modelsJson
+        if (stored.isBlank()) return null
+        return ModelCatalog.decode(stored).takeIf { it.isNotEmpty() }?.also { modelCache = it }
+    }
+
+    fun catalogAgeMillis(): Long = System.currentTimeMillis() - settings.modelsFetchedAt
+
+    fun isCatalogStale(): Boolean = catalogAgeMillis() > CATALOG_TTL_MILLIS
+
+    /** Fetches the catalog and keeps the selection valid for the current key. */
+    suspend fun loadModels(force: Boolean = false): List<ModelInfo> {
+        if (!force) modelCache?.let { return it }
+        val key = secrets.load() ?: throw ApiException(401)
+        return client.listModels(key).also { models ->
+            modelCache = models
+            settings.modelsJson = ModelCatalog.encode(models)
+            settings.modelsFetchedAt = System.currentTimeMillis()
+            // Only models the chat can actually call may become the default.
+            val supported = models.filter { it.supportsChatCompletions }
+            if (supported.none { it.id == settings.model }) {
+                supported.firstOrNull()?.let { settings.model = it.id }
+            }
+        }
+    }
+
+    /** Drops the catalog when the key changes or is removed. */
+    fun forgetModels() {
+        modelCache = null
+        settings.modelsJson = ""
+        settings.modelsFetchedAt = 0L
+    }
+
     fun projectDir(project: ProjectEntity): File =
         File(appContext.filesDir, "projects/${project.dirName}").apply { mkdirs() }
 
     fun deleteProjectFiles(project: ProjectEntity) {
         File(appContext.filesDir, "projects/${project.dirName}").deleteRecursively()
+    }
+
+    private companion object {
+        /** Long enough to skip a fetch on every screen switch, short enough to notice catalog changes. */
+        const val CATALOG_TTL_MILLIS = 30 * 60 * 1000L
     }
 }
 

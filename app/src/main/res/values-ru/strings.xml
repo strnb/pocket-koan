@@ -62,4 +62,18 @@
     <string name="error_no_key">Ключ API не найден. Откройте настройки.</string>
     <string name="error_no_model">Выберите модель в настройках.</string>
     <string name="error_empty_models">Ключ принят, но доступных моделей для него нет.</string>
+    <string name="models_title">Модели</string>
+    <string name="models_search">Поиск моделей</string>
+    <string name="models_clear">Очистить поиск</string>
+    <string name="models_empty">Ничего не найдено.</string>
+    <string name="models_badge_free">Бесплатно</string>
+    <string name="models_requires_protocol">Нужен %1$s</string>
+    <string name="models_other_apis_note">Модели на Anthropic Messages, OpenAI Responses и Gemini пока не поддерживаются: они видны в списке, но выбрать их нельзя.</string>
+    <string name="models_retry">Повторить</string>
+    <string name="models_updated_now">Обновлено только что</string>
+    <string name="models_updated_minutes">Обновлено %1$d мин назад</string>
+    <string name="models_updated_never">Ещё не обновлялось</string>
+    <string name="models_updated_hours">Обновлено %1$d ч назад</string>
+    <string name="models_updated_days">Обновлено %1$d дн назад</string>
+    <string name="models_refresh_failed">Не удалось обновить</string>
 </resources>

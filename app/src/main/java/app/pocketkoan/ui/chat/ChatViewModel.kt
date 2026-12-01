@@ -7,6 +7,8 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.pocketkoan.AppContainer
 import app.pocketkoan.agent.AgentEvent
+import app.pocketkoan.api.ApiErrorKind
+import app.pocketkoan.api.kind
 import app.pocketkoan.data.db.MessageEntity
 import java.io.File
 import kotlinx.coroutines.CancellationException
@@ -127,6 +129,12 @@ class ChatViewModel(
                         is AgentEvent.Failed -> {
                             persistedByAgent = true
                             ui = ui.copy(error = UiFailure.Agent(event.error))
+                            // A model can disappear from the plan: refresh the catalog so the
+                            // picker offers a current list on the next open.
+                            val api = (event.error as? app.pocketkoan.agent.RunError.Api)?.exception
+                            if (api?.kind() == ApiErrorKind.NOT_FOUND) {
+                                runCatching { container.loadModels(force = true) }
+                            }
                         }
                         is AgentEvent.Usage, AgentEvent.Done -> persistedByAgent = true
                     }

@@ -12,7 +12,36 @@ class SettingsStore(context: Context) {
             prefs.edit { putString(KEY_MODEL, value) }
         }
 
+    /** Most recently selected models, newest first, at most [MAX_RECENT]. */
+    val recentModels: List<String>
+        get() = prefs.getString(KEY_RECENT, "").orEmpty()
+            .split(SEPARATOR)
+            .filter { it.isNotBlank() }
+
+    fun rememberModel(id: String) {
+        val updated = (listOf(id) + recentModels.filter { it != id }).take(MAX_RECENT)
+        prefs.edit { putString(KEY_RECENT, updated.joinToString(SEPARATOR)) }
+    }
+
+    /** Last successfully fetched catalog, so the picker opens without a network round trip. */
+    var modelsJson: String
+        get() = prefs.getString(KEY_MODELS, "").orEmpty()
+        set(value) {
+            prefs.edit { putString(KEY_MODELS, value) }
+        }
+
+    var modelsFetchedAt: Long
+        get() = prefs.getLong(KEY_MODELS_AT, 0L)
+        set(value) {
+            prefs.edit { putLong(KEY_MODELS_AT, value) }
+        }
+
     private companion object {
         const val KEY_MODEL = "model"
+        const val KEY_RECENT = "recent_models"
+        const val KEY_MODELS = "models_json"
+        const val KEY_MODELS_AT = "models_fetched_at"
+        const val MAX_RECENT = 5
+        const val SEPARATOR = "\u0001"
     }
 }

@@ -62,4 +62,17 @@
     <string name="error_no_key">The API key is missing. Open Settings.</string>
     <string name="error_no_model">Choose a model in Settings.</string>
     <string name="error_empty_models">The key was accepted, but no models are available for it.</string>
+    <string name="models_title">Models</string>
+    <string name="models_search">Search models</string>
+    <string name="models_clear">Clear search</string>
+    <string name="models_empty">No models match.</string>
+    <string name="models_badge_free">Free</string>
+    <string name="models_requires_protocol">Requires %1$s</string>
+    <string name="models_other_apis_note">Models on Anthropic Messages, OpenAI Responses and Gemini are not supported yet, so they are listed but cannot be selected.</string>    <string name="models_retry">Retry</string>
+    <string name="models_updated_now">Updated just now</string>
+    <string name="models_updated_minutes">Updated %1$d min ago</string>
+    <string name="models_updated_never">Not updated yet</string>
+    <string name="models_updated_hours">Updated %1$d h ago</string>
+    <string name="models_updated_days">Updated %1$d d ago</string>
+    <string name="models_refresh_failed">Update failed</string>
 </resources>
