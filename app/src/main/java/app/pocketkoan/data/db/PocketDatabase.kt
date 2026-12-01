@@ -14,6 +14,6 @@ abstract class PocketDatabase : RoomDatabase() {
     abstract fun messageDao(): MessageDao
 
     companion object {
-        const val NAME = "pocket-sage.db"
+        const val NAME = "pocket-koan.db"
     }
 }
