@@ -14,6 +14,8 @@ updates:
       # Gradle 9 is outside the AGP 8.13 support window.
       - dependency-name: "org.gradle:gradle"
         update-types: ["version-update:semver-major"]
+      - dependency-name: "gradle-wrapper"
+        update-types: ["version-update:semver-major"]
       # androidx majors (navigation 2.10, compose 1.13, BOM 2026.x) already require AGP 9.1.
       - dependency-name: "androidx.*"
         update-types: ["version-update:semver-major"]
