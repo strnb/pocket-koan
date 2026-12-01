@@ -13,6 +13,9 @@ on:
 permissions:
   contents: write
 
+env:
+  HAS_KEYSTORE: ${{ secrets.POCKETKOAN_KEYSTORE != '' }}
+
 jobs:
   release:
     runs-on: ubuntu-latest
@@ -43,12 +46,18 @@ jobs:
           echo "code=$CODE" >> "$GITHUB_OUTPUT"
 
       - name: Decode keystore
-        if: ${{ secrets.POCKETKOAN_KEYSTORE != '' }}
+        if: env.HAS_KEYSTORE == 'true'
         env:
           KEYSTORE_BASE64: ${{ secrets.POCKETKOAN_KEYSTORE }}
         run: |
           echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/pocketkoan.jks"
           echo "POCKETKOAN_KEYSTORE=$RUNNER_TEMP/pocketkoan.jks" >> "$GITHUB_ENV"
+
+      - name: Require signing secrets
+        if: env.HAS_KEYSTORE != 'true'
+        run: |
+          echo "::error::POCKETKOAN_KEYSTORE is not set; a release APK would be unsigned and unusable."
+          exit 1
 
       - name: Test
         run: ./gradlew testDebugUnitTest --no-daemon --console=plain

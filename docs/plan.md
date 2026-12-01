@@ -489,16 +489,23 @@ filesDir/
 └─ CHANGELOG.md
 ```
 
-### 13.2. Ручные шаги владельца (после MVP)
+### 13.2. Состояние репозитория и ручные шаги
 
-1. Создать репозиторий `pocket-koan` (public, MIT).
-2. Запушить `main`; включить branch protection: PR + зелёный CI.
-3. Добавить secrets: `POCKETKOAN_KEYSTORE` (base64), `POCKETKOAN_KEYSTORE_PASSWORD`,
-   `POCKETKOAN_KEY_ALIAS`, `POCKETKOAN_KEY_PASSWORD`.
-4. Сгенерировать release-keystore и хранить вне репозитория:
+Репозиторий создан и запушен 2026-12-01: <https://github.com/strnb/pocket-koan> (public, MIT).
+Первый коммит `feat: первая версия Pocket Koan`, 73 файла. CI запускается на каждый push и PR;
+Dependabot включён и уже открыл первые PR.
+
+Осталось сделать владельцу:
+
+1. Включить branch protection / ruleset для `main`: обязательный PR и зелёный CI.
+2. Сгенерировать release-keystore и хранить вне репозитория:
    `keytool -genkeypair -v -keystore keystore.jks -alias pocketkoan -keyalg RSA -keysize 4096 -validity 10000`.
-5. Создать тег `v0.1.0` → проверить Release workflow.
-6. Включить private vulnerability reporting, Dependabot, Discussions (опционально).
+3. Добавить secrets: `POCKETKOAN_KEYSTORE` (base64 от `.jks`), `POCKETKOAN_KEYSTORE_PASSWORD`,
+   `POCKETKOAN_KEY_ALIAS`, `POCKETKOAN_KEY_PASSWORD`.
+4. Создать тег `v0.1.0` только после настройки secrets: release workflow намеренно падает без
+   подписи, чтобы не публиковать нерабочий APK.
+5. Включить private vulnerability reporting (Settings → Security) и, опционально, Discussions.
+6. Проверить первый CI-run и смержить/закрыть PR Dependabot после зелёных проверок.
 7. Перепроверить имя/пакет и товарный знак перед публикацией в Play.
 
 ### 13.3. Лицензирование

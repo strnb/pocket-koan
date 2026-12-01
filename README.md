@@ -1,5 +1,8 @@
 # Pocket Koan
 
+[![ci](https://github.com/strnb/pocket-koan/actions/workflows/ci.yml/badge.svg)](https://github.com/strnb/pocket-koan/actions/workflows/ci.yml)
+[![license: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+
 **An on-device agent for Android that uses your OpenCode Go subscription — no computer, no server, no remote workspace.**
 
 Pocket Koan runs the whole agent loop on the phone: it talks to OpenCode Go, keeps projects and
