@@ -5,6 +5,25 @@ Semantic Versioning.
 
 ## [Unreleased]
 
+### Added
+
+- Localized error messages: API failures are typed (`ApiException`) and rendered from
+  `strings.xml`, with the provider's own wording shown only when it adds information.
+- Unit tests for `ApiException` parsing (6) and tool-call delta merging (4).
+
+### Changed
+
+- Product scope is the OpenCode subscription only; pay-as-you-go credits are out of scope.
+- `GoClient` renamed to `OpenCodeClient`; the base URL constant is plan-neutral.
+- Onboarding hints no longer promise credit support.
+
+### Fixed
+
+- Pressing Stop no longer discards the partial answer; it is saved to Room.
+- Pressing Stop no longer shows a false "Socket closed" error.
+- Onboarding no longer hides the submit button behind the keyboard (`imePadding`).
+- User-Agent contained the old project name `pocket-sage`.
+
 ### Planned
 
 - Python/SymPy tool (Chaquopy) for verified math.
