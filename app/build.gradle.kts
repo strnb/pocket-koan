@@ -96,6 +96,10 @@ dependencies {
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.okhttp)
 
+    implementation(libs.markwon.core)
+    implementation(libs.markwon.latex)
+    implementation(libs.markwon.tables)
+
     testImplementation(libs.junit)
     testImplementation(libs.truth)
     testImplementation(libs.kotlinx.coroutines.test)
@@ -105,5 +109,6 @@ dependencies {
     androidTestImplementation(libs.compose.ui.test.junit4)
     androidTestImplementation(libs.androidx.test.ext.junit)
     androidTestImplementation(libs.androidx.test.runner)
+    androidTestImplementation(libs.truth)
     debugImplementation(libs.compose.ui.test.manifest)
 }

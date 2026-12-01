@@ -49,6 +49,10 @@ okhttp = { group = "com.squareup.okhttp3", name = "okhttp", version.ref = "okhtt
 okhttp-mockwebserver = { group = "com.squareup.okhttp3", name = "mockwebserver3", version.ref = "okhttp" }
 okhttp-logging = { group = "com.squareup.okhttp3", name = "logging-interceptor", version.ref = "okhttp" }
 
+markwon-core = { group = "io.noties.markwon", name = "core", version = "4.6.2" }
+markwon-latex = { group = "io.noties.markwon", name = "ext-latex", version = "4.6.2" }
+markwon-tables = { group = "io.noties.markwon", name = "ext-tables", version = "4.6.2" }
+
 junit = { group = "junit", name = "junit", version.ref = "junit" }
 truth = { group = "com.google.truth", name = "truth", version.ref = "truth" }
 robolectric = { group = "org.robolectric", name = "robolectric", version.ref = "robolectric" }
