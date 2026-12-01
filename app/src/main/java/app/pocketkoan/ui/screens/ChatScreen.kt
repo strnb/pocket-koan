@@ -48,9 +48,11 @@ import app.pocketkoan.AppContainer
 import app.pocketkoan.R
 import app.pocketkoan.data.db.MessageEntity
 import app.pocketkoan.ui.chat.ChatViewModel
-import app.pocketkoan.ui.viewModelFactoryFor
 import app.pocketkoan.ui.chatFailureText
+import app.pocketkoan.ui.MarkdownText
+import app.pocketkoan.ui.rememberMarkwon
 import app.pocketkoan.ui.viewModelFactoryFor
+import io.noties.markwon.Markwon
 import kotlinx.coroutines.launch
 
 @Composable
@@ -66,6 +68,7 @@ fun ChatScreen(
     )
     val messages by vm.messages.collectAsState(initial = emptyList())
     val ui = vm.ui
+    val markwon = rememberMarkwon()
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
     var input by rememberSaveable { mutableStateOf("") }
@@ -136,11 +139,11 @@ fun ChatScreen(
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 items(visible, key = { it.id }) { message ->
-                    MessageBubble(message)
+                    MessageBubble(message, markwon)
                 }
                 if (ui.streaming.isNotEmpty()) {
                     item(key = "streaming") {
-                        AssistantBubble(ui.streaming)
+                        AssistantBubble(ui.streaming, markwon)
                     }
                 }
                 items(ui.tools, key = { "tool-${it.id}" }) { tool ->
@@ -196,7 +199,7 @@ fun ChatScreen(
 }
 
 @Composable
-private fun MessageBubble(message: MessageEntity) {
+private fun MessageBubble(message: MessageEntity, markwon: Markwon) {
     val isUser = message.role == "user"
     Row(
         modifier = Modifier.fillMaxWidth(),
@@ -211,27 +214,27 @@ private fun MessageBubble(message: MessageEntity) {
                 MaterialTheme.colorScheme.surface
             },
         ) {
-            Text(
-                text = message.content,
+            MarkdownText(
+                markdown = message.content,
+                markwon = markwon,
                 modifier = Modifier.padding(12.dp),
-                style = MaterialTheme.typography.bodyLarge,
             )
         }
     }
 }
 
 @Composable
-private fun AssistantBubble(text: String) {
+private fun AssistantBubble(text: String, markwon: Markwon) {
     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Start) {
         Surface(
             modifier = Modifier.widthIn(max = 340.dp),
             shape = RoundedCornerShape(14.dp),
             color = MaterialTheme.colorScheme.surface,
         ) {
-            Text(
-                text = text,
+            MarkdownText(
+                markdown = text,
+                markwon = markwon,
                 modifier = Modifier.padding(12.dp),
-                style = MaterialTheme.typography.bodyLarge,
             )
         }
     }
