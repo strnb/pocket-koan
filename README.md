@@ -37,9 +37,9 @@ Full plan: [`docs/plan.md`](docs/plan.md).
 
 - Android 8.0+ (API 26), any ARM64/x86_64 device; no root.
 - A personal API key from [OpenCode Console](https://opencode.ai/console) in a workspace with an
-  active **Go** subscription.
-- The paid/Go models only. Free-tier OpenCode models are not available to third-party clients
-  (HTTP 403).
+  active subscription (Go, Go Plus or Go Teams).
+- Models available to that subscription only. Free-tier OpenCode models are not available to
+  third-party clients (HTTP 403), and pay-as-you-go credits are out of scope for now.
 
 ## Install
 
