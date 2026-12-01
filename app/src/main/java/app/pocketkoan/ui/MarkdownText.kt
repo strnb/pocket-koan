@@ -15,25 +15,33 @@ import io.noties.markwon.ext.tables.TablePlugin
 import io.noties.markwon.inlineparser.MarkwonInlineParserPlugin
 
 private const val BODY_TEXT_SIZE = 16f
-private const val INLINE_MATH_SIZE = 17f
-private const val BLOCK_MATH_SIZE = 21f
+private const val INLINE_MATH_SP = 17f
+private const val BLOCK_MATH_SP = 21f
 
 /**
  * Builds the Markwon instance used by the chat. Kept out of composables so an
  * instrumentation test can verify the plugin set without Compose.
+ *
+ * JLatexMathPlugin sizes are pixels, not sp; passing sp directly makes formulas
+ * look half-size on high-density screens.
  */
-fun createMarkwon(context: Context, textColor: Int): Markwon =
-    Markwon.builder(context)
+fun createMarkwon(context: Context, textColor: Int): Markwon {
+    val density = context.resources.displayMetrics.scaledDensity
+    val inlineMathPx = INLINE_MATH_SP * density
+    val blockMathPx = BLOCK_MATH_SP * density
+
+    return Markwon.builder(context)
         .usePlugin(MarkwonInlineParserPlugin.create())
         .usePlugin(TablePlugin.create(context))
         .usePlugin(
-            JLatexMathPlugin.create(INLINE_MATH_SIZE, BLOCK_MATH_SIZE) { builder ->
+            JLatexMathPlugin.create(inlineMathPx, blockMathPx) { builder ->
                 builder.inlinesEnabled(true)
                 builder.blocksEnabled(true)
                 builder.theme().textColor(textColor)
             },
         )
         .build()
+}
 
 /** One instance per screen; building it per message is wasteful. */
 @Composable
