@@ -1,7 +1,7 @@
 package app.pocketkoan.agent
 
 import app.pocketkoan.api.ChatRequest
-import app.pocketkoan.api.GoClient
+import app.pocketkoan.api.OpenCodeClient
 import app.pocketkoan.api.StreamEvent
 import app.pocketkoan.api.WireMessage
 import app.pocketkoan.data.SessionRepository
@@ -18,7 +18,7 @@ import app.pocketkoan.api.ApiJson
 import app.pocketkoan.api.WireToolCall
 
 class AgentLoop(
-    private val client: GoClient,
+    private val client: OpenCodeClient,
     private val tools: ToolRegistry,
     private val sessions: SessionRepository,
 ) {
@@ -36,7 +36,7 @@ class AgentLoop(
             currentCoroutineContext().ensureActive()
             val text = StringBuilder()
             val toolCalls = ToolCallAccumulator()
-            var failure: String? = null
+            var failure: RunError? = null
 
             client.streamChat(
                 apiKey = apiKey,
@@ -56,7 +56,7 @@ class AgentLoop(
                     is StreamEvent.Completed -> emit(
                         AgentEvent.Usage(event.promptTokens, event.completionTokens),
                     )
-                    is StreamEvent.Failed -> failure = event.message
+                    is StreamEvent.Failed -> failure = RunError.Api(event.error)
                     StreamEvent.Done -> Unit
                 }
             }
@@ -73,7 +73,7 @@ class AgentLoop(
             }
 
             if (failure != null) {
-                emit(AgentEvent.Failed(failure ?: "Request failed"))
+                emit(AgentEvent.Failed(failure ?: RunError.StepLimit))
                 return@flow
             }
             if (calls.isEmpty()) {
@@ -113,7 +113,7 @@ class AgentLoop(
             }
         }
 
-        emit(AgentEvent.Failed("Достигнут лимит шагов агента. Уточните задачу."))
+        emit(AgentEvent.Failed(RunError.StepLimit))
     }.flowOn(Dispatchers.IO)
 
     private companion object {

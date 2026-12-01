@@ -49,6 +49,8 @@ import app.pocketkoan.R
 import app.pocketkoan.data.db.MessageEntity
 import app.pocketkoan.ui.chat.ChatViewModel
 import app.pocketkoan.ui.viewModelFactoryFor
+import app.pocketkoan.ui.chatFailureText
+import app.pocketkoan.ui.viewModelFactoryFor
 import kotlinx.coroutines.launch
 
 @Composable
@@ -158,7 +160,7 @@ fun ChatScreen(
                                 )
                                 Spacer(Modifier.height(4.dp))
                                 Text(
-                                    text = error,
+                                    text = chatFailureText(error),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.error,
                                 )

@@ -3,10 +3,10 @@
     <string name="app_name">Pocket Koan</string>
 
     <string name="onboarding_title">Pocket Koan</string>
-    <string name="onboarding_subtitle">Агент прямо на телефоне для OpenCode Go. Проекты и сессии остаются на устройстве.</string>
+    <string name="onboarding_subtitle">Агент прямо на телефоне для OpenCode. Проекты и сессии остаются на устройстве.</string>
     <string name="onboarding_key_label">API-ключ OpenCode</string>
     <string name="onboarding_check">Проверить ключ и продолжить</string>
-    <string name="onboarding_hint">Создайте personal API key на opencode.ai/console при активной подписке Go. Ключ хранится в Android Keystore и не покидает устройство.</string>
+    <string name="onboarding_hint">Создайте personal API key на opencode.ai/console. Подписка или кредиты на ключе работают здесь одинаково. Ключ хранится в Android Keystore и не покидает устройство.</string>
     <string name="onboarding_invalid_key">Сначала введите ключ.</string>
 
     <string name="projects_title">Проекты</string>
@@ -43,9 +43,23 @@
     <string name="settings_usage_weekly">Неделя</string>
     <string name="settings_usage_monthly">Месяц</string>
     <string name="settings_back">Назад</string>
-    <string name="settings_about">Pocket Koan — неофициальный клиент OpenCode Go и не связан с OpenCode.</string>
+    <string name="settings_about">Pocket Koan — неофициальный клиент OpenCode и не связан с OpenCode.</string>
     <string name="settings_delete_confirm">Удаление проекта стирает его файлы и историю с устройства.</string>
 
     <string name="common_cancel">Отмена</string>
     <string name="common_delete">Удалить</string>
+
+    <string name="error_auth">Ключ не принят. Проверьте его в OpenCode Console.</string>
+    <string name="error_forbidden">Нет доступа: у ключа нет подписки или кредитов для этой модели.</string>
+    <string name="error_not_found">Модель или endpoint не найдены. Обновите список моделей.</string>
+    <string name="error_rate_limited">Лимит исчерпан. Дата сброса — в настройках.</string>
+    <string name="error_server">Сервер модели ответил ошибкой. Повторите позже.</string>
+    <string name="error_network">Ошибка сети. Проверьте подключение и повторите.</string>
+    <string name="error_unknown">Запрос не удался.</string>
+    <string name="error_http">Запрос не удался (HTTP %1$d).</string>
+    <string name="error_detail">Ответ провайдера: %1$s</string>
+    <string name="error_step_limit">Агент упёрся в лимит шагов. Уточните задачу.</string>
+    <string name="error_no_key">Ключ API не найден. Откройте настройки.</string>
+    <string name="error_no_model">Выберите модель в настройках.</string>
+    <string name="error_empty_models">Ключ принят, но доступных моделей для него нет.</string>
 </resources>

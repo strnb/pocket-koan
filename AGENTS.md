@@ -2,7 +2,7 @@
 
 ## Скоуп
 
-- Репозиторий: **Pocket Koan** — Android-приложение с агентом на устройстве для подписки OpenCode Go.
+- Репозиторий: **Pocket Koan** — Android-приложение с агентом на устройстве для подписки OpenCode.
 - Платформа: только Android (minSdk 26, targetSdk 36, compileSdk 36). MVP — чистый Kotlin, универсальный APK; Python/Chaquopy появится на этапе v0.2.
 - Язык кода и комментариев: английский. Документация: русский (плюс английские разделы README).
 - Компьютер, proot, встроенный Linux, iOS, Git, LSP, MCP, плагины — вне скоупа v1.0.
@@ -50,7 +50,7 @@
 
 - План: `docs/plan.md`. Архитектурные решения: `docs/decisions/NNNN-*.md` (ADR).
 - План безопасности: `docs/security-plan.md`. Модель угроз менять только с обновлением этого файла.
-- API-заметки (Go, заголовки, лимиты): `docs/api-notes.md`.
+- API-заметки (base URL, заголовки, лимиты): `docs/api-notes.md`.
 - Дизайн: `docs/design.md`. Лицензии зависимостей: `docs/third-party.md`.
 - При изменении поведения обновлять `docs/plan.md` и `CHANGELOG.md`.
 

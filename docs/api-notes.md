@@ -1,18 +1,20 @@
-# OpenCode Go — заметки по API
+# OpenCode API — заметки (подписка)
 
-> Проверено по документации 2026-12-01. Источник истины — <https://opencode.ai/docs/console/go/>
-> и <https://opencode.ai/docs/console/harnesses/>. При расхождении верить докам.
+> Проверено по документации 2026-12-01. Источник истины — <https://opencode.ai/docs/console/harnesses/>
+> и <https://opencode.ai/docs/console/api/>. При расхождении верить докам.
 
 ---
 
 ## 1. Базовый URL
 
-| План | Base URL |
-| --- | --- |
-| Go | `https://opencode.ai/inference/go` |
-| Pay-as-you-go | `https://opencode.ai/inference` |
+Приложение работает только с подпиской (Go, Go Plus, Go Teams):
 
-Pocket Koan использует только Go.
+```
+https://opencode.ai/inference/go
+```
+
+Pay-as-you-go на кредитах не поддерживается: другой base URL, другие лимиты, другой
+UI. Добавим отдельно, если появится спрос.
 
 Пути:
 
@@ -23,7 +25,7 @@ Pocket Koan использует только Go.
 | Anthropic Messages | `/anthropic/v1/messages` |
 | Gemini | `/google/v1beta/models/<model>:generateContent` |
 | Модели | `/v1/models` |
-| Лимиты | `/v1/usage` |
+| Лимиты | `/v1/usage` (подписка) |
 
 ---
 
@@ -34,9 +36,9 @@ Authorization: Bearer oc_sk_...
 ```
 
 Ключ: OpenCode Console → Account → Personal API keys → Add API key → выбрать workspace →
-Create. Показывается один раз.
+Create. Показывается один раз. Для CI/общих машин есть service account-ключи.
 
-Требования Go к клиенту:
+Требования к клиенту:
 
 1. Типичный агентский трафик.
 2. Собственный User-Agent, не SDK/HTTP-библиотека.
@@ -49,7 +51,8 @@ User-Agent: pocket-koan/0.1
 x-opencode-session: ses_<session-uuid-без-дефисов>
 ```
 
-`x-opencode-session` обязателен для Go. Для decision/embedding не нужен.
+`x-opencode-session` у подписки обязателен, у остальных планов помогает кэшировать промпты.
+Отправляем всегда.
 
 ---
 
@@ -61,20 +64,16 @@ Authorization: Bearer $KEY
 User-Agent: pocket-koan/0.1
 ```
 
-Клиент поддерживает оба вида ответа:
-
-- массив `[...]`;
-- объект с `data` или `models`.
-
+Клиент поддерживает оба вида ответа: массив `[...]` или объект с `data` / `models`.
 Для каждой модели берётся `id` (или `model`) и `name` / `display_name`.
 
 В конфиге opencode модель пишется как `opencode-go/<model-id>`, в прямом API — `<model-id>`.
-Клиент должен нормализовать: если пришло с префиксом `opencode-go/`, отправить без него.
+Клиент нормализует: если пришло с префиксом, отправить без него. (TODO: реализовать.)
 
-Бесплатные модели доступны только внутри OpenCode; сторонний клиент получает `403`.
-Поэтому в UI показываем только платные/Go-модели.
+Бесплатные модели доступны только внутри opencode; сторонний клиент получает `403`.
+Показываем только платные и подписочные модели — это ограничение провайдера, не наше.
 
-Актуальный список: <https://opencode.ai/console/go#models>. Он меняется — не хардкодить.
+Актуальный список: <https://opencode.ai/console>. Он меняется — не хардкодить.
 
 ---
 
@@ -136,10 +135,10 @@ data: {"choices":[{"index":0,"delta":{},"finish_reason":"stop"}],
 Замечания:
 
 - `usage` приходит только при `stream_options.include_usage=true`.
-- `usage.opencode.billing_source`: `go`, `balance`, ...
-- `usage.opencode.allowance` — сколько запрос списал с лимита Go.
+- `usage.opencode.billing_source`: `go` (подписка) или `balance` (кредиты).
+- `usage.opencode.allowance` — сколько запрос списал с лимита подписки.
 - Неизвестные поля игнорировать (`ignoreUnknownKeys`).
-- Reasoning-дельты, если появятся, не отправлять обратно в историю без необходимости.
+- Reasoning-дельты в историю без необходимости не отправлять.
 
 ---
 
@@ -166,7 +165,9 @@ Authorization: Bearer $KEY
 - `percent` — целое 0–100.
 - `resetsAt` — ISO 8601 UTC.
 
-При исчерпании — `429`. При отсутствии Go — `403` с `EntitlementError`.
+Если endpoint недоступен, UI показывает «Лимиты недоступны» вместо ошибки.
+
+При исчерпании — `429`. Без активной подписки — `403`.
 
 ---
 
@@ -175,25 +176,26 @@ Authorization: Bearer $KEY
 | Код | Причина | Поведение приложения |
 | --- | --- | --- |
 | 401 | Неверный/отозванный ключ | «Ключ не принят», предложить заменить |
-| 403 | Нет Go / модель недоступна / free-модель | Объяснить условие, не ретраить |
+| 403 | Нет подписки, модель недоступна, free-модель | Объяснить условие, не ретраить |
 | 404 | Устаревший ID модели или endpoint | Обновить список моделей |
 | 429 | Лимит | Показать `resetsAt`, не ретраить |
 | 5xx | Сбой провайдера | 3 ретрая с backoff (до 1.0) |
 | timeout | Сеть/модель | 1 ретрай, сохранить ввод |
 
-Тело ошибки обрезается до 300 символов и не логируется в release.
+Тело ошибки разбирается (`error.message` или `message`), обрезается до 200 символов и
+показывается как данные. Сырой JSON в UI не выводится.
 
 ---
 
-## 7. Модели по умолчанию
+## 7. Модель по умолчанию
 
 Не хардкодить. При онбординге:
 
 1. `GET /v1/models`.
-2. Взять первый доступный (либо последний выбранный пользователем, если он есть в списке).
+2. Взять первый доступный (или сохранённый выбор, если он есть в списке).
 3. Дать выбор в настройках.
 
-Если список пуст — показать ошибку и не сохранять ключ.
+Если список пуст — не сохранять ключ и показать понятную ошибку.
 
 ---
 
@@ -210,12 +212,11 @@ Authorization: Bearer $KEY
 
 ```bash
 KEY=oc_sk_...
+
 curl -s https://opencode.ai/inference/go/v1/models \
   -H "Authorization: Bearer $KEY" -H "User-Agent: pocket-koan/0.1" | head
 
-curl -s https://opencode.ai/inference/go/v1/usage \
-  -H "Authorization: Bearer $KEY"
-
+# чат
 curl -N https://opencode.ai/inference/go/openai/v1/chat/completions \
   -H "Authorization: Bearer $KEY" \
   -H "Content-Type: application/json" \
@@ -231,8 +232,8 @@ curl -N https://opencode.ai/inference/go/openai/v1/chat/completions \
 
 ## 10. Ссылки
 
-- Go: <https://opencode.ai/docs/console/go/>
+- Планы: <https://opencode.ai/docs/console/go/>
 - Harnesses и base URLs: <https://opencode.ai/docs/console/harnesses/>
 - Inference API: <https://opencode.ai/docs/console/api/inference/>
-- Модели: <https://opencode.ai/console/go#models>
-- OpenAPI/SDK: <https://opencode.ai/docs/api/>
+- Console: <https://opencode.ai/console>
+- SDK: <https://opencode.ai/docs/build/sdk/>

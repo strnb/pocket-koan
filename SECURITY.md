@@ -31,7 +31,7 @@ In scope:
 
 Out of scope:
 
-- Vulnerabilities in OpenCode Go, model providers, or Android itself (report upstream).
+- Vulnerabilities in OpenCode, model providers, or Android itself (report upstream).
 - Attacks that require a rooted device or an unlocked bootloader.
 - Social engineering of the device owner.
 - Denial of service by the model provider.

@@ -11,8 +11,10 @@ val ApiJson: Json = Json {
     isLenient = true
 }
 
-const val GO_BASE_URL = "https://opencode.ai/inference/go"
-const val APP_USER_AGENT = "pocket-sage/0.1"
+/** Inference gateway for subscription plans (Go, Go Plus, Go Teams). */
+const val API_BASE_URL = "https://opencode.ai/inference/go"
+
+const val APP_USER_AGENT = "pocket-koan/0.1"
 
 @Serializable
 data class ModelInfo(
@@ -95,6 +97,6 @@ sealed interface StreamEvent {
         val completionTokens: Int,
         val finishReason: String?,
     ) : StreamEvent
-    data class Failed(val message: String, val retryable: Boolean) : StreamEvent
+    data class Failed(val error: ApiException, val retryable: Boolean) : StreamEvent
     data object Done : StreamEvent
 }

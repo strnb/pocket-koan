@@ -9,7 +9,7 @@ Requirements:
 
 - JDK 17 or newer (Android Studio's bundled JBR works).
 - Android SDK with platform 36 and build-tools 35+.
-- An OpenCode Go subscription and a personal API key for manual testing.
+- An OpenCode subscription and a personal API key for manual testing.
 
 ```bash
 git clone https://github.com/strnb/pocket-koan.git

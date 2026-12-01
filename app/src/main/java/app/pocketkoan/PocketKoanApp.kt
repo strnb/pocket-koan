@@ -4,7 +4,7 @@ import android.app.Application
 import android.content.Context
 import androidx.room.Room
 import app.pocketkoan.agent.AgentLoop
-import app.pocketkoan.api.GoClient
+import app.pocketkoan.api.OpenCodeClient
 import app.pocketkoan.data.ProjectRepository
 import app.pocketkoan.data.SessionRepository
 import app.pocketkoan.data.SettingsStore
@@ -26,7 +26,7 @@ class AppContainer(context: Context) {
     val settings = SettingsStore(appContext)
     val secrets = SecretStore(appContext)
     val tools = ToolRegistry()
-    val client = GoClient()
+    val client = OpenCodeClient()
     val agent = AgentLoop(client, tools, sessions)
 
     fun projectDir(project: ProjectEntity): File =

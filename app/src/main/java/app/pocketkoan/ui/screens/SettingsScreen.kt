@@ -39,6 +39,7 @@ import app.pocketkoan.R
 import app.pocketkoan.api.ModelInfo
 import app.pocketkoan.api.UsageMeter
 import app.pocketkoan.api.UsageReport
+import app.pocketkoan.ui.apiErrorText
 import kotlinx.coroutines.launch
 
 @Composable
@@ -50,7 +51,7 @@ fun SettingsScreen(
     val scope = rememberCoroutineScope()
     var models by remember { mutableStateOf<List<ModelInfo>>(emptyList()) }
     var loadingModels by remember { mutableStateOf(false) }
-    var modelError by remember { mutableStateOf<String?>(null) }
+    var modelError by remember { mutableStateOf<Throwable?>(null) }
     var selected by remember { mutableStateOf(container.settings.model) }
     var usage by remember { mutableStateOf<UsageReport?>(null) }
     var loadingUsage by remember { mutableStateOf(false) }
@@ -64,7 +65,7 @@ fun SettingsScreen(
             try {
                 models = container.client.listModels(key)
             } catch (failure: Exception) {
-                modelError = failure.message ?: "Не удалось загрузить модели."
+                modelError = failure
             } finally {
                 loadingModels = false
             }
@@ -151,7 +152,7 @@ fun SettingsScreen(
                 }
                 modelError?.let {
                     Text(
-                        text = it,
+                        text = apiErrorText(it),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.error,
                     )

@@ -1,18 +1,17 @@
 package app.pocketkoan.api
 
 import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.contentOrNull
-import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import okhttp3.MediaType.Companion.toMediaType
@@ -20,22 +19,29 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 
-class GoClient(
+/**
+ * Client for the OpenCode inference gateway used by subscription plans.
+ * Pay-as-you-go credits are out of scope for now; see docs/api-notes.md.
+ */
+class OpenCodeClient(
     private val http: OkHttpClient = defaultClient(),
 ) {
     suspend fun listModels(apiKey: String): List<ModelInfo> = withContext(Dispatchers.IO) {
         val body = execute(
             Request.Builder()
-                .url("$GO_BASE_URL/v1/models")
+                .url("$API_BASE_URL/v1/models")
                 .header("Authorization", "Bearer $apiKey")
                 .header("User-Agent", APP_USER_AGENT)
                 .get()
                 .build(),
         )
-        val root = runCatching { ApiJson.parseToJsonElement(body) }.getOrNull() ?: return@withContext emptyList()
+        val root = runCatching { ApiJson.parseToJsonElement(body) }.getOrNull()
+            ?: return@withContext emptyList()
         val array: JsonArray = when (root) {
             is JsonArray -> root
-            is JsonObject -> (root["data"] as? JsonArray) ?: (root["models"] as? JsonArray) ?: JsonArray(emptyList())
+            is JsonObject -> (root["data"] as? JsonArray)
+                ?: (root["models"] as? JsonArray)
+                ?: JsonArray(emptyList())
             else -> JsonArray(emptyList())
         }
         array.mapNotNull { element ->
@@ -54,7 +60,7 @@ class GoClient(
         val body = runCatching {
             execute(
                 Request.Builder()
-                    .url("$GO_BASE_URL/v1/usage")
+                    .url("$API_BASE_URL/v1/usage")
                     .header("Authorization", "Bearer $apiKey")
                     .header("User-Agent", APP_USER_AGENT)
                     .get()
@@ -82,7 +88,7 @@ class GoClient(
     ): Flow<StreamEvent> = flow {
         val payload = ApiJson.encodeToString(ChatRequest.serializer(), request)
         val httpRequest = Request.Builder()
-            .url("$GO_BASE_URL/openai/v1/chat/completions")
+            .url("$API_BASE_URL/openai/v1/chat/completions")
             .header("Authorization", "Bearer $apiKey")
             .header("Content-Type", "application/json")
             .header("Accept", "text/event-stream")
@@ -96,8 +102,13 @@ class GoClient(
 
         call.execute().use { response ->
             if (!response.isSuccessful) {
-                val text = runCatching { response.body.string() }.getOrDefault("")
-                emit(StreamEvent.Failed(httpErrorMessage(response.code, text), retryable = response.code >= 500))
+                val body = runCatching { response.body.string() }.getOrDefault("")
+                emit(
+                    StreamEvent.Failed(
+                        error = ApiException(response.code, parseServerDetail(body)),
+                        retryable = response.code >= 500,
+                    ),
+                )
                 return@use
             }
             val source = response.body.source()
@@ -136,8 +147,10 @@ class GoClient(
         if (finishReason != null) {
             val usage = root["usage"] as? JsonObject
             return StreamEvent.Completed(
-                promptTokens = usage?.get("prompt_tokens")?.jsonPrimitive?.contentOrNull?.toIntOrNull() ?: 0,
-                completionTokens = usage?.get("completion_tokens")?.jsonPrimitive?.contentOrNull?.toIntOrNull() ?: 0,
+                promptTokens = usage?.get("prompt_tokens")?.jsonPrimitive?.contentOrNull
+                    ?.toIntOrNull() ?: 0,
+                completionTokens = usage?.get("completion_tokens")?.jsonPrimitive?.contentOrNull
+                    ?.toIntOrNull() ?: 0,
                 finishReason = finishReason,
             )
         }
@@ -147,7 +160,9 @@ class GoClient(
     private fun execute(request: Request): String {
         http.newCall(request).execute().use { response ->
             val body = response.body.string()
-            if (!response.isSuccessful) error(httpErrorMessage(response.code, body))
+            if (!response.isSuccessful) {
+                throw ApiException(response.code, parseServerDetail(body))
+            }
             return body
         }
     }
@@ -161,18 +176,5 @@ class GoClient(
             .writeTimeout(30, TimeUnit.SECONDS)
             .callTimeout(10, TimeUnit.MINUTES)
             .build()
-
-        fun httpErrorMessage(code: Int, body: String): String {
-            val detail = body.take(300).ifBlank { "" }
-            val base = when {
-                code == 401 -> "Ключ не принят. Проверьте его в OpenCode Console."
-                code == 403 -> "Нет доступа: нужна активная подписка Go или эта модель недоступна."
-                code == 404 -> "Модель или endpoint не найдены. Обновите список моделей."
-                code == 429 -> "Лимит Go исчерпан. Посмотрите дату сброса в настройках."
-                code in 500..599 -> "Ошибка сервера модели. Повторите позже."
-                else -> "HTTP $code."
-            }
-            return if (detail.isBlank()) base else "$base $detail"
-        }
     }
 }

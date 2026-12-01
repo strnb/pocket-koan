@@ -3,10 +3,10 @@
     <string name="app_name">Pocket Koan</string>
 
     <string name="onboarding_title">Pocket Koan</string>
-    <string name="onboarding_subtitle">An on-device agent for OpenCode Go. Your projects and sessions stay on this phone.</string>
+    <string name="onboarding_subtitle">An on-device agent for OpenCode. Your projects and sessions stay on this phone.</string>
     <string name="onboarding_key_label">OpenCode API key</string>
     <string name="onboarding_check">Check key and continue</string>
-    <string name="onboarding_hint">Create a personal API key at opencode.ai/console with an active Go subscription. The key is stored in Android Keystore and never leaves the device.</string>
+    <string name="onboarding_hint">Create a personal API key at opencode.ai/console. A subscription or credits on the key work the same way here. The key is stored in Android Keystore and never leaves the device.</string>
     <string name="onboarding_invalid_key">Enter a key first.</string>
 
     <string name="projects_title">Projects</string>
@@ -43,9 +43,23 @@
     <string name="settings_usage_weekly">Week</string>
     <string name="settings_usage_monthly">Month</string>
     <string name="settings_back">Back</string>
-    <string name="settings_about">Pocket Koan is an unofficial client for OpenCode Go and is not affiliated with OpenCode.</string>
+    <string name="settings_about">Pocket Koan is an unofficial OpenCode client and is not affiliated with OpenCode.</string>
     <string name="settings_delete_confirm">Deleting a project removes its files and history from this device.</string>
 
     <string name="common_cancel">Cancel</string>
     <string name="common_delete">Delete</string>
+
+    <string name="error_auth">The key was rejected. Check it in OpenCode Console.</string>
+    <string name="error_forbidden">No access: this key has no subscription or credits for the model.</string>
+    <string name="error_not_found">Model or endpoint not found. Refresh the model list.</string>
+    <string name="error_rate_limited">Plan limit reached. Check the reset time in Settings.</string>
+    <string name="error_server">The model server failed. Try again later.</string>
+    <string name="error_network">Network error. Check the connection and try again.</string>
+    <string name="error_unknown">Request failed.</string>
+    <string name="error_http">Request failed (HTTP %1$d).</string>
+    <string name="error_detail">Provider says: %1$s</string>
+    <string name="error_step_limit">The agent hit its step limit. Narrow the task.</string>
+    <string name="error_no_key">The API key is missing. Open Settings.</string>
+    <string name="error_no_model">Choose a model in Settings.</string>
+    <string name="error_empty_models">The key was accepted, but no models are available for it.</string>
 </resources>

@@ -37,8 +37,17 @@ class ChatViewModel(
         val running: Boolean = false,
         val streaming: String = "",
         val tools: List<ToolUi> = emptyList(),
-        val error: String? = null,
+        val error: UiFailure? = null,
     )
+
+    /** A failure kept as data so the UI can localize it. */
+    sealed interface UiFailure {
+        data class Agent(val error: app.pocketkoan.agent.RunError) : UiFailure
+        data class Local(val reason: LocalReason) : UiFailure
+        data class Unexpected(val throwable: Throwable) : UiFailure
+    }
+
+    enum class LocalReason { NO_KEY, NO_MODEL }
 
     val messages: Flow<List<MessageEntity>> = container.sessions.observeMessages(sessionId)
 
@@ -56,11 +65,11 @@ class ChatViewModel(
         val model = container.settings.model
         when {
             apiKey.isNullOrBlank() -> {
-                ui = ui.copy(error = "Ключ API не найден. Откройте настройки.")
+                ui = ui.copy(error = UiFailure.Local(LocalReason.NO_KEY))
                 return
             }
             model.isBlank() -> {
-                ui = ui.copy(error = "Выберите модель в настройках.")
+                ui = ui.copy(error = UiFailure.Local(LocalReason.NO_MODEL))
                 return
             }
         }
@@ -78,7 +87,12 @@ class ChatViewModel(
                 container.sessions.addUserMessage(sessionId, trimmed)
                 ui = UiState(running = true)
 
-                container.agent.run(sessionId, projectRoot, apiKey, model).collect { event ->
+                container.agent.run(
+                    sessionId = sessionId,
+                    projectRoot = projectRoot,
+                    apiKey = apiKey,
+                    model = model,
+                ).collect { event ->
                     when (event) {
                         is AgentEvent.Text -> {
                             partial.append(event.delta)
@@ -112,7 +126,7 @@ class ChatViewModel(
                         )
                         is AgentEvent.Failed -> {
                             persistedByAgent = true
-                            ui = ui.copy(error = event.message)
+                            ui = ui.copy(error = UiFailure.Agent(event.error))
                         }
                         is AgentEvent.Usage, AgentEvent.Done -> persistedByAgent = true
                     }
@@ -123,7 +137,7 @@ class ChatViewModel(
                 // Cancelling the OkHttp call surfaces as IOException, not CancellationException.
                 // Do not turn a deliberate Stop into an error card.
                 if (currentCoroutineContext().isActive) {
-                    ui = ui.copy(error = failure.message ?: "Ошибка запроса")
+                    ui = ui.copy(error = UiFailure.Unexpected(failure))
                 }
             } finally {
                 // Losing a long derivation on Stop is worse than keeping an incomplete one.

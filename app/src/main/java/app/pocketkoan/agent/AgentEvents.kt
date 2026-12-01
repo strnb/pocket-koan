@@ -1,5 +1,6 @@
 package app.pocketkoan.agent
 
+import app.pocketkoan.api.ApiException
 import app.pocketkoan.api.StreamEvent
 import app.pocketkoan.api.WireFunction
 import app.pocketkoan.api.WireMessage
@@ -18,8 +19,17 @@ sealed interface AgentEvent {
         val ok: Boolean,
         val outputPreview: String,
     ) : AgentEvent
-    data class Failed(val message: String) : AgentEvent
+    data class Failed(val error: RunError) : AgentEvent
     data object Done : AgentEvent
+}
+
+/**
+ * Why a run stopped early. Kept as data, not a finished sentence, so the UI can
+ * localize it and tests can assert on the reason.
+ */
+sealed interface RunError {
+    data class Api(val exception: ApiException) : RunError
+    data object StepLimit : RunError
 }
 
 internal fun MessageEntity.toWireMessage(): WireMessage? = when (role) {

@@ -3,9 +3,9 @@
 [![ci](https://github.com/strnb/pocket-koan/actions/workflows/ci.yml/badge.svg)](https://github.com/strnb/pocket-koan/actions/workflows/ci.yml)
 [![license: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-**An on-device agent for Android that uses your OpenCode Go subscription — no computer, no server, no remote workspace.**
+**An on-device agent for Android that uses your OpenCode subscription — no computer, no server, no remote workspace.**
 
-Pocket Koan runs the whole agent loop on the phone: it talks to OpenCode Go, keeps projects and
+Pocket Koan runs the whole agent loop on the phone: it talks to OpenCode, keeps projects and
 sessions locally, and edits files only inside the project folder. Nothing is executed on a PC,
 because there is no PC in the loop.
 
@@ -20,11 +20,11 @@ it a daily driver is next.
 
 | Area | MVP | Next |
 | --- | --- | --- |
-| OpenCode Go chat, streaming | ✅ | retries with backoff |
+| OpenCode chat, streaming | ✅ | retries with backoff |
 | API key in Android Keystore | ✅ | biometric app lock |
 | Projects, sessions, Room history | ✅ | search, export/import |
 | File tools (`list`, `read`, `write`) | ✅ | `edit`, approval UI |
-| Usage limits (5h/week/month) | ✅ | warnings at 80% |
+| Subscription limits (5h/week/month) | ✅ | warnings at 80% |
 | Python / SymPy on device | — | v0.2 |
 | Word `.docx`, PDF | — | v0.3 |
 | Images, URLs, web fetch | — | v0.4 |

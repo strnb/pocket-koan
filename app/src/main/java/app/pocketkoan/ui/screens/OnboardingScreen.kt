@@ -6,7 +6,9 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
@@ -27,6 +29,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import app.pocketkoan.AppContainer
 import app.pocketkoan.R
+import app.pocketkoan.ui.apiErrorText
 import androidx.compose.ui.res.stringResource
 import kotlinx.coroutines.launch
 
@@ -35,28 +38,31 @@ fun OnboardingScreen(container: AppContainer, onDone: () -> Unit) {
     val scope = rememberCoroutineScope()
     var key by rememberSaveable { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
-    var error by remember { mutableStateOf<String?>(null) }
-    val emptyKeyMessage = stringResource(R.string.onboarding_invalid_key)
+    var error by remember { mutableStateOf<Throwable?>(null) }
+    var emptyKey by remember { mutableStateOf(false) }
+    var emptyModels by remember { mutableStateOf(false) }
 
     val submit: () -> Unit = {
         val trimmed = key.trim()
         if (trimmed.isEmpty()) {
-            error = emptyKeyMessage
+            emptyKey = true
         } else {
             scope.launch {
                 busy = true
+                emptyKey = false
+                emptyModels = false
                 error = null
                 try {
                     val models = container.client.listModels(trimmed)
                     if (models.isEmpty()) {
-                        error = "Ключ принят, но список моделей пуст."
+                        emptyModels = true
                     } else {
                         container.secrets.save(trimmed)
                         container.settings.model = models.first().id
                         onDone()
                     }
                 } catch (failure: Exception) {
-                    error = failure.message ?: "Не удалось проверить ключ."
+                    error = failure
                 } finally {
                     busy = false
                 }
@@ -68,6 +74,8 @@ fun OnboardingScreen(container: AppContainer, onDone: () -> Unit) {
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
+            .imePadding()
+            .systemBarsPadding()
             .padding(24.dp),
         verticalArrangement = Arrangement.Center,
     ) {
@@ -88,6 +96,8 @@ fun OnboardingScreen(container: AppContainer, onDone: () -> Unit) {
             onValueChange = {
                 key = it
                 error = null
+                emptyKey = false
+                emptyModels = false
             },
             modifier = Modifier.fillMaxWidth(),
             singleLine = true,
@@ -108,10 +118,16 @@ fun OnboardingScreen(container: AppContainer, onDone: () -> Unit) {
             }
         }
 
-        if (error != null) {
+        val message = when {
+            emptyKey -> stringResource(R.string.onboarding_invalid_key)
+            emptyModels -> stringResource(R.string.error_empty_models)
+            error != null -> apiErrorText(error!!)
+            else -> null
+        }
+        if (message != null) {
             Spacer(Modifier.height(12.dp))
             Text(
-                text = error.orEmpty(),
+                text = message,
                 color = MaterialTheme.colorScheme.error,
                 style = MaterialTheme.typography.bodySmall,
             )

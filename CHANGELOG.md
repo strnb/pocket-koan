@@ -20,10 +20,10 @@ Semantic Versioning.
 - Onboarding with API key validation and model discovery.
 - Encrypted key storage via Android Keystore (AES-GCM).
 - Projects with app-private folders, sessions, and Room persistence.
-- Streaming chat against OpenCode Go (`/openai/v1/chat/completions`).
+- Streaming chat against OpenCode (`/openai/v1/chat/completions`).
 - Agent loop with tool calls: `list_files`, `read_file`, `write_file`.
 - PathGuard isolation; all tool paths are project-relative.
-- Usage meters (5-hour, weekly, monthly) in Settings.
+- Subscription usage meters (5-hour, weekly, monthly) in Settings.
 - Russian and English UI.
 - Dark theme in the OpenCode Desktop visual direction.
 - Unit tests for PathGuard, SSE parser, ToolRegistry, API error mapping.
