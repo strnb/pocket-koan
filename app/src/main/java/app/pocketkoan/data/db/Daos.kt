@@ -1,0 +1,55 @@
+package app.pocketkoan.data.db
+
+import androidx.room.Dao
+import androidx.room.Insert
+import androidx.room.OnConflictStrategy
+import androidx.room.Query
+import kotlinx.coroutines.flow.Flow
+
+@Dao
+interface ProjectDao {
+    @Query("SELECT * FROM projects ORDER BY lastOpenedAt DESC")
+    fun observeAll(): Flow<List<ProjectEntity>>
+
+    @Query("SELECT * FROM projects WHERE id = :id")
+    suspend fun get(id: String): ProjectEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insert(project: ProjectEntity)
+
+    @Query("UPDATE projects SET lastOpenedAt = :timestamp WHERE id = :id")
+    suspend fun touch(id: String, timestamp: Long)
+
+    @Query("DELETE FROM projects WHERE id = :id")
+    suspend fun delete(id: String)
+}
+
+@Dao
+interface SessionDao {
+    @Query("SELECT * FROM sessions WHERE id = :id")
+    suspend fun get(id: String): SessionEntity?
+
+    @Query("SELECT * FROM sessions WHERE projectId = :projectId ORDER BY updatedAt DESC LIMIT 1")
+    fun observeLatest(projectId: String): Flow<SessionEntity?>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insert(session: SessionEntity)
+
+    @Query("UPDATE sessions SET title = :title, updatedAt = :timestamp WHERE id = :id")
+    suspend fun rename(id: String, title: String, timestamp: Long)
+
+    @Query("DELETE FROM sessions WHERE id = :id")
+    suspend fun delete(id: String)
+}
+
+@Dao
+interface MessageDao {
+    @Query("SELECT * FROM messages WHERE sessionId = :sessionId ORDER BY createdAt ASC")
+    fun observe(sessionId: String): Flow<List<MessageEntity>>
+
+    @Query("SELECT * FROM messages WHERE sessionId = :sessionId ORDER BY createdAt ASC")
+    suspend fun list(sessionId: String): List<MessageEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insert(message: MessageEntity)
+}

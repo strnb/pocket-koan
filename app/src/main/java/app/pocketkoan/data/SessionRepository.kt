@@ -1,0 +1,89 @@
+package app.pocketkoan.data
+
+import app.pocketkoan.data.db.MessageDao
+import app.pocketkoan.data.db.MessageEntity
+import app.pocketkoan.data.db.SessionDao
+import app.pocketkoan.data.db.SessionEntity
+import java.util.UUID
+import kotlinx.coroutines.flow.Flow
+
+class SessionRepository(
+    private val sessions: SessionDao,
+    private val messages: MessageDao,
+) {
+    fun observeLatest(projectId: String): Flow<SessionEntity?> = sessions.observeLatest(projectId)
+
+    fun observeMessages(sessionId: String): Flow<List<MessageEntity>> = messages.observe(sessionId)
+
+    suspend fun get(id: String): SessionEntity? = sessions.get(id)
+
+    suspend fun history(sessionId: String): List<MessageEntity> = messages.list(sessionId)
+
+    suspend fun create(projectId: String, title: String = ""): SessionEntity {
+        val now = System.currentTimeMillis()
+        val session = SessionEntity(
+            id = UUID.randomUUID().toString(),
+            projectId = projectId,
+            title = title,
+            createdAt = now,
+            updatedAt = now,
+        )
+        sessions.insert(session)
+        return session
+    }
+
+    suspend fun addUserMessage(sessionId: String, text: String): MessageEntity {
+        val now = System.currentTimeMillis()
+        val message = MessageEntity(
+            id = UUID.randomUUID().toString(),
+            sessionId = sessionId,
+            role = "user",
+            content = text,
+            createdAt = now,
+        )
+        messages.insert(message)
+        val session = sessions.get(sessionId)
+        if (session != null && session.title.isBlank()) {
+            sessions.rename(sessionId, text.lineSequence().first().take(60), now)
+        }
+        return message
+    }
+
+    suspend fun addAssistantMessage(
+        sessionId: String,
+        content: String,
+        toolCallsJson: String? = null,
+    ): MessageEntity {
+        val message = MessageEntity(
+            id = UUID.randomUUID().toString(),
+            sessionId = sessionId,
+            role = "assistant",
+            content = content,
+            toolCallsJson = toolCallsJson,
+            createdAt = System.currentTimeMillis(),
+        )
+        messages.insert(message)
+        return message
+    }
+
+    suspend fun addToolMessage(
+        sessionId: String,
+        content: String,
+        toolCallId: String,
+        toolName: String,
+    ): MessageEntity {
+        val message = MessageEntity(
+            id = UUID.randomUUID().toString(),
+            sessionId = sessionId,
+            role = "tool",
+            content = content,
+            toolCallId = toolCallId,
+            toolName = toolName,
+            createdAt = System.currentTimeMillis(),
+        )
+        messages.insert(message)
+        return message
+    }
+
+    suspend fun delete(sessionId: String) = sessions.delete(sessionId)
+}

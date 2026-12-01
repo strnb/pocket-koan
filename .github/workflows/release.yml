@@ -1,0 +1,99 @@
+name: release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Tag to build, for example v0.1.0'
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Resolve version
+        id: version
+        shell: bash
+        run: |
+          if [ -n "${{ github.event.inputs.tag }}" ]; then
+            TAG="${{ github.event.inputs.tag }}"
+          else
+            TAG="${GITHUB_REF_NAME}"
+          fi
+          NAME="${TAG#v}"
+          CODE=$(echo "$NAME" | awk -F. '{printf "%d", $1*10000 + $2*100 + $3}')
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "name=$NAME" >> "$GITHUB_OUTPUT"
+          echo "code=$CODE" >> "$GITHUB_OUTPUT"
+
+      - name: Decode keystore
+        if: ${{ secrets.POCKETKOAN_KEYSTORE != '' }}
+        env:
+          KEYSTORE_BASE64: ${{ secrets.POCKETKOAN_KEYSTORE }}
+        run: |
+          echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/pocketkoan.jks"
+          echo "POCKETKOAN_KEYSTORE=$RUNNER_TEMP/pocketkoan.jks" >> "$GITHUB_ENV"
+
+      - name: Test
+        run: ./gradlew testDebugUnitTest --no-daemon --console=plain
+
+      - name: Lint
+        run: ./gradlew lintDebug --no-daemon --console=plain
+
+      - name: Build release APK
+        env:
+          POCKETKOAN_VERSION_NAME: ${{ steps.version.outputs.name }}
+          POCKETKOAN_VERSION_CODE: ${{ steps.version.outputs.code }}
+          POCKETKOAN_KEYSTORE_PASSWORD: ${{ secrets.POCKETKOAN_KEYSTORE_PASSWORD }}
+          POCKETKOAN_KEY_ALIAS: ${{ secrets.POCKETKOAN_KEY_ALIAS }}
+          POCKETKOAN_KEY_PASSWORD: ${{ secrets.POCKETKOAN_KEY_PASSWORD }}
+        run: ./gradlew assembleRelease --no-daemon --console=plain
+
+      - name: Verify signature and checksum
+        shell: bash
+        run: |
+          set -e
+          APK=$(find app/build/outputs/apk/release -name '*.apk' | head -n 1)
+          echo "APK=$APK" >> "$GITHUB_ENV"
+          sha256sum "$APK" > "$APK.sha256"
+          cat "$APK.sha256"
+          if command -v apksigner >/dev/null 2>&1; then
+            apksigner verify --print-certs "$APK"
+          else
+            echo "apksigner not in PATH; signature checked by Gradle signing config"
+          fi
+
+      - name: Publish GitHub release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.version.outputs.tag }}
+          name: Pocket Koan ${{ steps.version.outputs.name }}
+          generate_release_notes: true
+          files: |
+            ${{ env.APK }}
+            ${{ env.APK }}.sha256
+          fail_on_unmatched_files: true
+
+      - name: Upload release artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: apk-release
+          path: |
+            ${{ env.APK }}
+            ${{ env.APK }}.sha256

@@ -1,0 +1,329 @@
+package app.pocketkoan.ui.screens
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.systemBarsPadding
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.viewmodel.compose.viewModel
+import app.pocketkoan.AppContainer
+import app.pocketkoan.R
+import app.pocketkoan.data.db.MessageEntity
+import app.pocketkoan.ui.chat.ChatViewModel
+import app.pocketkoan.ui.viewModelFactoryFor
+import kotlinx.coroutines.launch
+
+@Composable
+fun ChatScreen(
+    container: AppContainer,
+    sessionId: String,
+    onBack: () -> Unit,
+) {
+    val vm: ChatViewModel = viewModel(
+        factory = remember(sessionId) {
+            viewModelFactoryFor<ChatViewModel> { ChatViewModel(container, sessionId) }
+        },
+    )
+    val messages by vm.messages.collectAsState(initial = emptyList())
+    val ui = vm.ui
+    val listState = rememberLazyListState()
+    val scope = rememberCoroutineScope()
+    var input by rememberSaveable { mutableStateOf("") }
+    var title by remember { mutableStateOf("") }
+
+    LaunchedEffect(sessionId) {
+        val session = container.sessions.get(sessionId)
+        val project = session?.let { container.projects.get(it.projectId) }
+        title = project?.name.orEmpty()
+    }
+
+    val visible = messages.filter { message ->
+        message.role != "tool" && !(message.role == "assistant" && message.content.isBlank())
+    }
+    val total = visible.size +
+        (if (ui.streaming.isNotEmpty()) 1 else 0) +
+        ui.tools.size +
+        (if (ui.error != null) 1 else 0)
+
+    LaunchedEffect(visible.size, ui.streaming.length, ui.tools.size, ui.error) {
+        if (total > 0) listState.scrollToItem(total - 1)
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .systemBarsPadding()
+            .imePadding(),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 4.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            IconButton(onClick = onBack) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                    contentDescription = stringResource(R.string.settings_back),
+                )
+            }
+            Text(
+                text = title.ifBlank { stringResource(R.string.app_name) },
+                style = MaterialTheme.typography.titleMedium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+
+        if (visible.isEmpty() && ui.streaming.isEmpty() && ui.tools.isEmpty()) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f)
+                    .padding(24.dp),
+                verticalArrangement = Arrangement.Center,
+            ) {
+                Text(
+                    text = stringResource(R.string.chat_empty),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        } else {
+            LazyColumn(
+                state = listState,
+                modifier = Modifier.weight(1f),
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                items(visible, key = { it.id }) { message ->
+                    MessageBubble(message)
+                }
+                if (ui.streaming.isNotEmpty()) {
+                    item(key = "streaming") {
+                        AssistantBubble(ui.streaming)
+                    }
+                }
+                items(ui.tools, key = { "tool-${it.id}" }) { tool ->
+                    ToolCard(tool)
+                }
+                ui.error?.let { error ->
+                    item(key = "error") {
+                        Card(
+                            colors = CardDefaults.cardColors(
+                                containerColor = MaterialTheme.colorScheme.surfaceVariant,
+                            ),
+                        ) {
+                            Column(Modifier.padding(12.dp)) {
+                                Text(
+                                    text = stringResource(R.string.chat_error),
+                                    style = MaterialTheme.typography.titleSmall,
+                                )
+                                Spacer(Modifier.height(4.dp))
+                                Text(
+                                    text = error,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.error,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        if (ui.running) {
+            Text(
+                text = stringResource(R.string.chat_thinking),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 16.dp),
+            )
+        }
+
+        Composer(
+            value = input,
+            onValueChange = { input = it },
+            running = ui.running,
+            canSend = input.isNotBlank(),
+            onSend = {
+                val text = input
+                input = ""
+                scope.launch { vm.send(text) }
+            },
+            onStop = vm::stop,
+        )
+    }
+}
+
+@Composable
+private fun MessageBubble(message: MessageEntity) {
+    val isUser = message.role == "user"
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = if (isUser) Arrangement.End else Arrangement.Start,
+    ) {
+        Surface(
+            modifier = Modifier.widthIn(max = 340.dp),
+            shape = RoundedCornerShape(14.dp),
+            color = if (isUser) {
+                MaterialTheme.colorScheme.surfaceVariant
+            } else {
+                MaterialTheme.colorScheme.surface
+            },
+        ) {
+            Text(
+                text = message.content,
+                modifier = Modifier.padding(12.dp),
+                style = MaterialTheme.typography.bodyLarge,
+            )
+        }
+    }
+}
+
+@Composable
+private fun AssistantBubble(text: String) {
+    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Start) {
+        Surface(
+            modifier = Modifier.widthIn(max = 340.dp),
+            shape = RoundedCornerShape(14.dp),
+            color = MaterialTheme.colorScheme.surface,
+        ) {
+            Text(
+                text = text,
+                modifier = Modifier.padding(12.dp),
+                style = MaterialTheme.typography.bodyLarge,
+            )
+        }
+    }
+}
+
+@Composable
+private fun ToolCard(tool: ChatViewModel.ToolUi) {
+    val status = when (tool.status) {
+        ChatViewModel.ToolStatus.RUNNING -> stringResource(R.string.tool_running)
+        ChatViewModel.ToolStatus.DONE -> stringResource(R.string.tool_done)
+        ChatViewModel.ToolStatus.FAILED -> stringResource(R.string.tool_failed)
+    }
+    val statusColor = when (tool.status) {
+        ChatViewModel.ToolStatus.RUNNING -> MaterialTheme.colorScheme.onSurfaceVariant
+        ChatViewModel.ToolStatus.DONE -> MaterialTheme.colorScheme.primary
+        ChatViewModel.ToolStatus.FAILED -> MaterialTheme.colorScheme.error
+    }
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(12.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+    ) {
+        Column(Modifier.padding(12.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Text(
+                    text = tool.name,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontFamily = FontFamily.Monospace,
+                )
+                Text(
+                    text = status,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = statusColor,
+                )
+            }
+            if (tool.arguments.isNotBlank() && tool.arguments != "{}") {
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    text = tool.arguments,
+                    style = MaterialTheme.typography.bodySmall,
+                    fontFamily = FontFamily.Monospace,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 3,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            if (tool.output.isNotBlank()) {
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    text = tool.output.take(600),
+                    style = MaterialTheme.typography.bodySmall,
+                    fontFamily = FontFamily.Monospace,
+                    maxLines = 8,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun Composer(
+    value: String,
+    onValueChange: (String) -> Unit,
+    running: Boolean,
+    canSend: Boolean,
+    onSend: () -> Unit,
+    onStop: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.Bottom,
+    ) {
+        OutlinedTextField(
+            value = value,
+            onValueChange = onValueChange,
+            modifier = Modifier.weight(1f),
+            placeholder = { Text(stringResource(R.string.chat_input_hint)) },
+            maxLines = 6,
+        )
+        Spacer(Modifier.padding(horizontal = 4.dp))
+        if (running) {
+            OutlinedButton(onClick = onStop) {
+                Text(stringResource(R.string.chat_stop))
+            }
+        } else {
+            Button(onClick = onSend, enabled = canSend) {
+                Text(stringResource(R.string.chat_send))
+            }
+        }
+    }
+}

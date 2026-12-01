@@ -1,0 +1,100 @@
+package app.pocketkoan.api
+
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
+
+val ApiJson: Json = Json {
+    ignoreUnknownKeys = true
+    explicitNulls = false
+    encodeDefaults = true
+    isLenient = true
+}
+
+const val GO_BASE_URL = "https://opencode.ai/inference/go"
+const val APP_USER_AGENT = "pocket-sage/0.1"
+
+@Serializable
+data class ModelInfo(
+    val id: String,
+    val name: String = "",
+)
+
+@Serializable
+data class ChatRequest(
+    val model: String,
+    val messages: List<WireMessage>,
+    val stream: Boolean = true,
+    @SerialName("stream_options") val streamOptions: StreamOptions = StreamOptions(),
+    val tools: List<WireTool> = emptyList(),
+)
+
+@Serializable
+data class StreamOptions(
+    @SerialName("include_usage") val includeUsage: Boolean = true,
+)
+
+@Serializable
+data class WireMessage(
+    val role: String,
+    val content: String? = null,
+    @SerialName("tool_calls") val toolCalls: List<WireToolCall>? = null,
+    @SerialName("tool_call_id") val toolCallId: String? = null,
+)
+
+@Serializable
+data class WireToolCall(
+    val id: String,
+    val type: String = "function",
+    val function: WireFunction,
+)
+
+@Serializable
+data class WireFunction(
+    val name: String,
+    val arguments: String,
+)
+
+@Serializable
+data class WireTool(
+    val type: String = "function",
+    val function: WireToolSpec,
+)
+
+@Serializable
+data class WireToolSpec(
+    val name: String,
+    val description: String,
+    val parameters: kotlinx.serialization.json.JsonObject,
+)
+
+@Serializable
+data class UsageReport(
+    val rolling: UsageMeter? = null,
+    val weekly: UsageMeter? = null,
+    val monthly: UsageMeter? = null,
+)
+
+@Serializable
+data class UsageMeter(
+    val status: String = "ok",
+    val percent: Int = 0,
+    val resetsAt: String? = null,
+)
+
+sealed interface StreamEvent {
+    data class TextDelta(val text: String) : StreamEvent
+    data class ToolCallDelta(
+        val index: Int,
+        val id: String?,
+        val name: String?,
+        val arguments: String?,
+    ) : StreamEvent
+    data class Completed(
+        val promptTokens: Int,
+        val completionTokens: Int,
+        val finishReason: String?,
+    ) : StreamEvent
+    data class Failed(val message: String, val retryable: Boolean) : StreamEvent
+    data object Done : StreamEvent
+}
