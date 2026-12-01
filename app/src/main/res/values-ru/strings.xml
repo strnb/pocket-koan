@@ -6,7 +6,7 @@
     <string name="onboarding_subtitle">Агент прямо на телефоне для OpenCode. Проекты и сессии остаются на устройстве.</string>
     <string name="onboarding_key_label">API-ключ OpenCode</string>
     <string name="onboarding_check">Проверить ключ и продолжить</string>
-    <string name="onboarding_hint">Создайте personal API key на opencode.ai/console. Подписка или кредиты на ключе работают здесь одинаково. Ключ хранится в Android Keystore и не покидает устройство.</string>
+    <string name="onboarding_hint">Создайте personal API key на opencode.ai/console. Нужна активная подписка. Ключ хранится в Android Keystore и не покидает устройство.</string>
     <string name="onboarding_invalid_key">Сначала введите ключ.</string>
 
     <string name="projects_title">Проекты</string>

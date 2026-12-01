@@ -6,7 +6,7 @@
     <string name="onboarding_subtitle">An on-device agent for OpenCode. Your projects and sessions stay on this phone.</string>
     <string name="onboarding_key_label">OpenCode API key</string>
     <string name="onboarding_check">Check key and continue</string>
-    <string name="onboarding_hint">Create a personal API key at opencode.ai/console. A subscription or credits on the key work the same way here. The key is stored in Android Keystore and never leaves the device.</string>
+    <string name="onboarding_hint">Create a personal API key at opencode.ai/console. An active subscription is required. The key is stored in Android Keystore and never leaves the device.</string>
     <string name="onboarding_invalid_key">Enter a key first.</string>
 
     <string name="projects_title">Projects</string>
