@@ -7,6 +7,14 @@ Semantic Versioning.
 
 ### Added
 
+- Model picker modelled on OpenCode Desktop: search, Recent section, context size,
+  free badge, and models on other API protocols listed but disabled.
+- Model catalog cache on device (30-minute TTL) with silent revalidation when the
+  picker opens, a manual refresh, and an "updated X ago" line.
+- Catalog is refreshed automatically when a model disappears (404).
+- Model chip in the chat header opens the picker.
+- Unit tests for `ModelCatalog`: parsing, protocols, free detection, search, sections,
+  and cache round-trip (14).
 - Markdown rendering with LaTeX ($...$ inline, $$...$$ block) and tables in chat.
 - `normalizeInlineLatex` so models that write `$...$` render correctly.
 - Tool cards are restored from Room after a restart.

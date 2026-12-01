@@ -25,6 +25,8 @@ it a daily driver is next.
 | Projects, sessions, Room history | ✅ | search, export/import |
 | File tools (`list`, `read`, `write`) | ✅ | `edit`, approval UI |
 | Subscription limits (5h/week/month) | ✅ | warnings at 80% |
+| Model picker: search, Recent, metadata | ✅ | favorites |
+| Catalog cache with TTL and silent revalidation | ✅ | push updates (API has none) |
 | Python / SymPy on device | — | v0.2 |
 | Word `.docx`, PDF | — | v0.3 |
 | Images, URLs, web fetch | — | v0.4 |
