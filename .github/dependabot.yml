@@ -7,6 +7,13 @@ updates:
       interval: weekly
       day: monday
     open-pull-requests-limit: 5
+    ignore:
+      # AGP 9 requires compileSdk 37 and a project migration; upgrade deliberately.
+      - dependency-name: "com.android.application"
+        update-types: ["version-update:semver-major"]
+      # Gradle 9 is outside the AGP 8.13 support window.
+      - dependency-name: "org.gradle:gradle"
+        update-types: ["version-update:semver-major"]
     groups:
       androidx:
         patterns:
