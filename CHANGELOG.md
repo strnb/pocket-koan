@@ -7,9 +7,12 @@ Semantic Versioning.
 
 ### Added
 
-- Localized error messages: API failures are typed (`ApiException`) and rendered from
-  `strings.xml`, with the provider's own wording shown only when it adds information.
-- Unit tests for `ApiException` parsing (6) and tool-call delta merging (4).
+- Markdown rendering with LaTeX ($...$ inline, $$...$$ block) and tables in chat.
+- `normalizeInlineLatex` so models that write `$...$` render correctly.
+- Tool cards are restored from Room after a restart.
+- Instrumentation tests: Markwon plugin set, Room repositories (5).
+- Unit tests for `ApiException` parsing (6), tool-call delta merging (4), LaTeX
+  normalization (5).
 
 ### Changed
 
@@ -23,6 +26,16 @@ Semantic Versioning.
 - Pressing Stop no longer shows a false "Socket closed" error.
 - Onboarding no longer hides the submit button behind the keyboard (`imePadding`).
 - User-Agent contained the old project name `pocket-sage`.
+- Live tool cards no longer jump below the final answer.
+- Formula size uses pixels correctly; math is no longer half-size on dense screens.
+- Chat no longer crashes on open (missing `MarkwonInlineParserPlugin`).
+
+### Verified
+
+- Real key on emulator (API 36): 35 models, usage endpoint, streaming, and a full
+  `list_files` → `write_file` → `read_file` loop with `deepseek-v4.1-flash`.
+- `usage.opencode.billing_source = "go"`, `cost = 0`: the request is billed to the
+  subscription, not to credits.
 
 ### Planned
 
