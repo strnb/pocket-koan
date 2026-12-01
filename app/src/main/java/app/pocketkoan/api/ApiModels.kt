@@ -17,12 +17,6 @@ const val API_BASE_URL = "https://opencode.ai/inference/go"
 const val APP_USER_AGENT = "pocket-koan/0.1"
 
 @Serializable
-data class ModelInfo(
-    val id: String,
-    val name: String = "",
-)
-
-@Serializable
 data class ChatRequest(
     val model: String,
     val messages: List<WireMessage>,

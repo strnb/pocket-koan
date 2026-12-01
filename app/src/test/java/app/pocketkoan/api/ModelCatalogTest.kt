@@ -1,0 +1,162 @@
+package app.pocketkoan.api
+
+import com.google.common.truth.Truth.assertThat
+import org.junit.Test
+
+class ModelCatalogTest {
+
+    private val body = """
+        {
+          "object": "list",
+          "data": [
+            {
+              "id": "kimi-k3",
+              "name": "Kimi K3",
+              "type": "chat",
+              "limit": { "context": 256000, "output": 32000 },
+              "capabilities": { "tools": { "supported": true } },
+              "api": { "chat-completions": { "base_url": "https://opencode.ai/inference/go/openai/v1" } },
+              "cost": { "text": { "input": { "price": 0.5 }, "output": { "price": 2 } } }
+            },
+            {
+              "id": "claude-sonnet-5-5",
+              "name": "Claude Sonnet 5.5",
+              "type": "chat",
+              "limit": { "context": 1000000 },
+              "capabilities": { "tools": { "supported": true } },
+              "api": { "messages": { "base_url": "https://opencode.ai/inference/go/anthropic/v1" } }
+            },
+            {
+              "id": "free-model",
+              "name": "Free Model",
+              "type": "chat",
+              "api": { "chat-completions": {} },
+              "cost": { "text": { "input": { "price": 0 }, "output": { "price": 0 } } }
+            },
+            {
+              "id": "text-embedding-3-small",
+              "name": "Embedding Small",
+              "type": "embedding"
+            }
+          ]
+        }
+    """.trimIndent()
+
+    @Test
+    fun parsesMetadataAndSkipsNonChatModels() {
+        val models = ModelCatalog.parse(body)
+
+        assertThat(models.map { it.id }).containsExactly("claude-sonnet-5-5", "free-model", "kimi-k3")
+        val kimi = models.first { it.id == "kimi-k3" }
+        assertThat(kimi.name).isEqualTo("Kimi K3")
+        assertThat(kimi.contextTokens).isEqualTo(256_000)
+        assertThat(kimi.contextLabel).isEqualTo("256K")
+        assertThat(kimi.supportsTools).isTrue()
+        assertThat(kimi.supportsChatCompletions).isTrue()
+    }
+
+    @Test
+    fun marksModelsOnOtherProtocolsAsUnsupported() {
+        val claude = ModelCatalog.parse(body).first { it.id == "claude-sonnet-5-5" }
+
+        assertThat(claude.supportsChatCompletions).isFalse()
+        assertThat(claude.otherProtocolLabel).isEqualTo("Anthropic Messages")
+        assertThat(claude.contextLabel).isEqualTo("1M")
+    }
+
+    @Test
+    fun treatsMissingProtocolMetadataAsSupported() {
+        val model = ModelInfo(id = "unknown", name = "Unknown")
+
+        assertThat(model.supportsChatCompletions).isTrue()
+        assertThat(model.otherProtocolLabel).isNull()
+    }
+
+    @Test
+    fun detectsFreeModels() {
+        val models = ModelCatalog.parse(body)
+
+        assertThat(models.first { it.id == "free-model" }.isFree).isTrue()
+        assertThat(models.first { it.id == "kimi-k3" }.isFree).isFalse()
+    }
+
+    @Test
+    fun acceptsABareArrayAndModelsWrapper() {
+        assertThat(ModelCatalog.parse("""[{"id":"a","name":"A"}]""")).hasSize(1)
+        assertThat(ModelCatalog.parse("""{"models":[{"id":"b","name":"B"}]}""")).hasSize(1)
+    }
+
+    @Test
+    fun returnsEmptyForBrokenJson() {
+        assertThat(ModelCatalog.parse("<html>502</html>")).isEmpty()
+        assertThat(ModelCatalog.parse("")).isEmpty()
+    }
+
+    @Test
+    fun searchMatchesNameIdAndFamilyIgnoringSeparators() {
+        val models = ModelCatalog.parse(body)
+        val kimi = models.first { it.id == "kimi-k3" }
+
+        assertThat(ModelCatalog.matches("kimi", kimi)).isTrue()
+        assertThat(ModelCatalog.matches("kimi k3", kimi)).isTrue()
+        assertThat(ModelCatalog.matches("kimik3", kimi)).isTrue()
+        assertThat(ModelCatalog.matches("claude", kimi)).isFalse()
+        assertThat(ModelCatalog.matches("", kimi)).isTrue()
+    }
+
+    @Test
+    fun sectionsPutRecentFirstAndKeepUnsupportedApart() {
+        val models = ModelCatalog.parse(body)
+
+        val sections = ModelCatalog.sections(models, recentIds = listOf("free-model"), query = "")
+
+        assertThat(sections.map { it.title }).containsExactly(
+            "Recent",
+            "All models",
+            "Other APIs, not supported yet",
+        ).inOrder()
+        assertThat(sections[0].models.map { it.id }).containsExactly("free-model")
+        assertThat(sections[1].models.map { it.id }).containsExactly("kimi-k3")
+        assertThat(sections[2].models.map { it.id }).containsExactly("claude-sonnet-5-5")
+        assertThat(sections[2].selectable).isFalse()
+    }
+
+    @Test
+    fun sectionsWithoutRecentUseASingleList() {
+        val models = ModelCatalog.parse(body)
+
+        val sections = ModelCatalog.sections(models, recentIds = emptyList(), query = "")
+
+        assertThat(sections.first().title).isNull()
+        assertThat(sections.first().models.map { it.id }).containsExactly("free-model", "kimi-k3")
+    }
+
+    @Test
+    fun searchCollapsesEverySectionIntoResults() {
+        val models = ModelCatalog.parse(body)
+
+        val sections = ModelCatalog.sections(models, recentIds = listOf("kimi-k3"), query = "claude")
+
+        assertThat(sections).hasSize(1)
+        assertThat(sections.single().title).isNull()
+        assertThat(sections.single().models.map { it.id }).containsExactly("claude-sonnet-5-5")
+    }
+
+    @Test
+    fun ignoresRecentIdsThatAreNotInTheCatalog() {
+        val models = ModelCatalog.parse(body)
+
+        val sections = ModelCatalog.sections(models, recentIds = listOf("gone"), query = "")
+
+        assertThat(sections.none { it.title == "Recent" }).isTrue()
+    }
+
+    @Test
+    fun deDuplicatesModelsById() {
+        val models = ModelCatalog.parse(
+            """[{"id":"x","name":"X"},{"id":"x","name":"X again"}]""",
+        )
+
+        assertThat(models).hasSize(1)
+    }
+}

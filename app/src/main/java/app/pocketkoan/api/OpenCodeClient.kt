@@ -35,25 +35,7 @@ class OpenCodeClient(
                 .get()
                 .build(),
         )
-        val root = runCatching { ApiJson.parseToJsonElement(body) }.getOrNull()
-            ?: return@withContext emptyList()
-        val array: JsonArray = when (root) {
-            is JsonArray -> root
-            is JsonObject -> (root["data"] as? JsonArray)
-                ?: (root["models"] as? JsonArray)
-                ?: JsonArray(emptyList())
-            else -> JsonArray(emptyList())
-        }
-        array.mapNotNull { element ->
-            val obj = element as? JsonObject ?: return@mapNotNull null
-            val id = obj["id"]?.jsonPrimitive?.contentOrNull
-                ?: obj["model"]?.jsonPrimitive?.contentOrNull
-                ?: return@mapNotNull null
-            val name = obj["name"]?.jsonPrimitive?.contentOrNull
-                ?: obj["display_name"]?.jsonPrimitive?.contentOrNull
-                ?: id
-            ModelInfo(id = id, name = name)
-        }
+        ModelCatalog.parse(body)
     }
 
     suspend fun usage(apiKey: String): UsageReport? = withContext(Dispatchers.IO) {

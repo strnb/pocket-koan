@@ -1,0 +1,202 @@
+package app.pocketkoan.api
+
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.doubleOrNull
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.longOrNull
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.builtins.ListSerializer
+
+const val PROTOCOL_CHAT_COMPLETIONS = "chat-completions"
+const val PROTOCOL_RESPONSES = "responses"
+const val PROTOCOL_MESSAGES = "messages"
+const val PROTOCOL_GENERATE_CONTENT = "generate-content"
+
+/**
+ * One model from `/v1/models`. Only the fields the picker and the chat need are
+ * kept; the rest of the models.dev entry is ignored on purpose.
+ */
+data class ModelInfo(
+    val id: String,
+    val name: String,
+    val contextTokens: Long? = null,
+    val supportsTools: Boolean = true,
+    val protocols: Set<String> = emptySet(),
+    val isFree: Boolean = false,
+    val family: String? = null,
+) {
+    /**
+     * An empty protocol set means models.dev metadata was unavailable, so we try
+     * the request instead of hiding the model.
+     */
+    val supportsChatCompletions: Boolean
+        get() = protocols.isEmpty() || PROTOCOL_CHAT_COMPLETIONS in protocols
+
+    /** Human name of the other protocol, for the "not supported yet" hint. */
+    val otherProtocolLabel: String?
+        get() = when {
+            supportsChatCompletions -> null
+            PROTOCOL_MESSAGES in protocols -> "Anthropic Messages"
+            PROTOCOL_RESPONSES in protocols -> "OpenAI Responses"
+            PROTOCOL_GENERATE_CONTENT in protocols -> "Gemini"
+            else -> protocols.firstOrNull()
+        }
+
+    /** "1M", "256K" or "512" for the context window, or null when unknown. */
+    val contextLabel: String?
+        get() = contextTokens?.let { tokens ->
+            when {
+                tokens >= 1_000_000 -> "${tokens / 1_000_000}M"
+                tokens >= 1_000 -> "${tokens / 1_000}K"
+                else -> tokens.toString()
+            }
+        }
+}
+
+/** One block of the picker: Recent, All models, or the models on other protocols. */
+data class ModelSection(
+    val title: String?,
+    val models: List<ModelInfo>,
+    val selectable: Boolean = true,
+)
+
+/** Pure parsing and filtering so the picker logic is unit-testable without Android. */
+object ModelCatalog {
+
+    /** Serialized form for the on-device cache. */
+    @Serializable
+    private data class CachedModel(
+        val id: String,
+        val name: String,
+        val contextTokens: Long? = null,
+        val supportsTools: Boolean = true,
+        val protocols: List<String> = emptyList(),
+        val isFree: Boolean = false,
+        val family: String? = null,
+    )
+
+    fun encode(models: List<ModelInfo>): String = ApiJson.encodeToString(
+        ListSerializer(CachedModel.serializer()),
+        models.map {
+            CachedModel(
+                id = it.id,
+                name = it.name,
+                contextTokens = it.contextTokens,
+                supportsTools = it.supportsTools,
+                protocols = it.protocols.toList(),
+                isFree = it.isFree,
+                family = it.family,
+            )
+        },
+    )
+
+    fun decode(json: String): List<ModelInfo> = runCatching {
+        ApiJson.decodeFromString(ListSerializer(CachedModel.serializer()), json).map {
+            ModelInfo(
+                id = it.id,
+                name = it.name,
+                contextTokens = it.contextTokens,
+                supportsTools = it.supportsTools,
+                protocols = it.protocols.toSet(),
+                isFree = it.isFree,
+                family = it.family,
+            )
+        }
+    }.getOrDefault(emptyList())
+
+    fun parse(body: String): List<ModelInfo> {
+        val root = runCatching { ApiJson.parseToJsonElement(body) }.getOrNull() ?: return emptyList()
+        val array: JsonArray = when (root) {
+            is JsonArray -> root
+            is JsonObject -> (root["data"] as? JsonArray)
+                ?: (root["models"] as? JsonArray)
+                ?: JsonArray(emptyList())
+            else -> JsonArray(emptyList())
+        }
+        return array.mapNotNull { element ->
+            (element as? JsonObject)?.let(::parseModel)
+        }
+            .distinctBy { it.id }
+            .sortedBy { it.name.lowercase() }
+    }
+
+    fun matches(query: String, model: ModelInfo): Boolean {
+        val search = normalize(query)
+        if (search.isEmpty()) return true
+        val compactSearch = search.replace(" ", "")
+        return listOf(model.name, model.id, model.family.orEmpty()).any { value ->
+            val normalized = normalize(value)
+            normalized.contains(search) || normalized.replace(" ", "").contains(compactSearch)
+        }
+    }
+
+    fun sections(
+        models: List<ModelInfo>,
+        recentIds: List<String>,
+        query: String,
+    ): List<ModelSection> {
+        if (query.isNotBlank()) {
+            return listOf(ModelSection(null, models.filter { matches(query, it) }))
+        }
+
+        val supported = models.filter { it.supportsChatCompletions }
+        val unsupported = models.filter { !it.supportsChatCompletions }
+        val recent = recentIds.mapNotNull { id -> supported.firstOrNull { it.id == id } }
+
+        return buildList {
+            if (recent.isNotEmpty()) {
+                add(ModelSection("Recent", recent))
+            }
+            val rest = supported.filter { model -> recent.none { it.id == model.id } }
+            if (rest.isNotEmpty()) {
+                add(ModelSection(if (recent.isEmpty()) null else "All models", rest))
+            }
+            if (unsupported.isNotEmpty()) {
+                add(ModelSection("Other APIs, not supported yet", unsupported, selectable = false))
+            }
+        }
+    }
+
+    /** Same normalization as OpenCode: letters and digits only, with a compact fallback. */
+    internal fun normalize(value: String): String = value
+        .lowercase()
+        .replace(Regex("[^\\p{L}\\p{N}]+"), " ")
+        .trim()
+        .replace(Regex("\\s+"), " ")
+
+    private fun parseModel(obj: JsonObject): ModelInfo? {
+        val id = obj.string("id") ?: obj.string("model") ?: return null
+        val type = obj.string("type")
+        // Embedding, image and decision models cannot serve a chat completion.
+        if (type != null && type != "chat") return null
+
+        val limit = obj["limit"] as? JsonObject
+        val capabilities = obj["capabilities"] as? JsonObject
+        val tools = capabilities?.get("tools") as? JsonObject
+        val api = obj["api"] as? JsonObject
+
+        return ModelInfo(
+            id = id,
+            name = obj.string("name") ?: obj.string("display_name") ?: id,
+            contextTokens = limit?.get("context")?.jsonPrimitive?.longOrNull,
+            supportsTools = tools?.get("supported")?.jsonPrimitive?.booleanOrNull ?: true,
+            protocols = api?.keys ?: emptySet(),
+            isFree = isFree(obj["cost"] as? JsonObject),
+            family = obj.string("family"),
+        )
+    }
+
+    private fun isFree(cost: JsonObject?): Boolean {
+        val text = cost?.get("text") as? JsonObject ?: return false
+        val input = (text["input"] as? JsonObject)?.get("price")?.jsonPrimitive?.doubleOrNull
+        val output = (text["output"] as? JsonObject)?.get("price")?.jsonPrimitive?.doubleOrNull
+        return input == 0.0 && output == 0.0
+    }
+
+    private fun JsonObject.string(key: String): String? =
+        (this[key] as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotBlank() }
+}
