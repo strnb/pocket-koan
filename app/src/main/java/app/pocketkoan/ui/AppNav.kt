@@ -58,7 +58,7 @@ fun AppNav(container: AppContainer, hasKey: Boolean) {
                 onBack = { nav.popBackStack() },
                 onKeyRemoved = {
                     nav.navigate(Routes.ONBOARDING) {
-                        popUpTo(0) { inclusive = true }
+                        popUpTo(nav.graph.id) { inclusive = true }
                     }
                 },
             )
