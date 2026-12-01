@@ -3,59 +3,67 @@
 [![ci](https://github.com/strnb/pocket-koan/actions/workflows/ci.yml/badge.svg)](https://github.com/strnb/pocket-koan/actions/workflows/ci.yml)
 [![license: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-**An on-device agent for Android that uses your OpenCode subscription — no computer, no server, no remote workspace.**
+**Агент для Android, который работает прямо на телефоне и использует вашу подписку OpenCode.
+Без компьютера, без сервера, без удалённого воркспейса.**
 
-Pocket Koan runs the whole agent loop on the phone: it talks to OpenCode, keeps projects and
-sessions locally, and edits files only inside the project folder. Nothing is executed on a PC,
-because there is no PC in the loop.
+Pocket Koan крутит весь агентский цикл на телефоне: общается с OpenCode, хранит проекты и чаты
+локально, читает и пишет файлы только внутри папки проекта. Ничего не выполняется на ПК,
+потому что ПК в этой схеме нет.
 
-> **Unofficial.** Pocket Koan is not affiliated with, endorsed by, or supported by OpenCode or
-> Anomaly. "OpenCode" is a trademark of its owner. You need your own OpenCode account and a Go
-> subscription.
+> **Неофициально.** Pocket Koan не связан с OpenCode и Anomaly, не одобрен и не поддерживается
+> ими. «OpenCode» — товарный знак правообладателя. Нужен собственный аккаунт OpenCode с активной
+> подпиской (Go, Go Plus или Go Teams).
 
-## Status
+---
 
-Early MVP (`0.1.0`). The core loop works and is tested; the document and math tooling that makes
-it a daily driver is next.
+## Что уже умеет
 
-| Area | MVP | Next |
+MVP `0.1.0`: основной цикл работает и покрыт тестами. Дальше — математика и документы.
+
+| Возможность | Сейчас | Дальше |
 | --- | --- | --- |
-| OpenCode chat, streaming | ✅ | retries with backoff |
-| API key in Android Keystore | ✅ | biometric app lock |
-| Projects, sessions, Room history | ✅ | search, export/import |
-| File tools (`list`, `read`, `write`) | ✅ | `edit`, approval UI |
-| Subscription limits (5h/week/month) | ✅ | warnings at 80% |
-| Model picker: search, Recent, metadata | ✅ | favorites |
-| Catalog cache with TTL and silent revalidation | ✅ | push updates (API has none) |
-| Chats per project: list, rename, delete | ✅ | search, pinning |
-| Files screen with save-to-phone and share | ✅ | preview, folders |
-| Export folder: Downloads/PocketKoan or a chosen folder | ✅ | per-project target |
-| Python / SymPy on device | — | v0.2 |
+| Чат с моделями OpenCode, стриминг ответа | ✅ | повторные попытки при сбоях |
+| Ключ API в Android Keystore | ✅ | блокировка по биометрии |
+| Проекты, чаты, история в Room | ✅ | поиск, экспорт/импорт |
+| Файловые инструменты (`list`, `read`, `write`) | ✅ | `edit`, подтверждения записи |
+| Лимиты подписки (5 часов / неделя / месяц) | ✅ | предупреждение при 80% |
+| Выбор модели: поиск, недавние, контекст, бейдж Free | ✅ | избранное |
+| Кэш каталога моделей с TTL и тихим обновлением | ✅ | — |
+| Чаты внутри проекта: список, переименование, удаление | ✅ | поиск, закрепление |
+| Экран файлов: сохранить на телефон, поделиться | ✅ | превью, папки |
+| Куда сохранять — `Download/PocketKoan` или своя папка | ✅ | цель на проект |
+| Markdown и формулы LaTeX в чате | ✅ | — |
+| Python / SymPy на устройстве | — | v0.2 |
 | Word `.docx`, PDF | — | v0.3 |
-| Images, URLs, web fetch | — | v0.4 |
-| Foreground service | — | v0.4 |
-| GitHub release APK | ✅ workflow | Play Store |
+| Картинки, ссылки, `fetch_url` | — | v0.4 |
+| Фоновая работа (foreground service) | — | v0.4 |
+| Готовый APK в GitHub Releases | ✅ workflow | Play Store |
 
-Full plan: [`docs/plan.md`](docs/plan.md).
+Полный план: [`docs/plan.md`](docs/plan.md).
 
-## Requirements
+---
 
-- Android 8.0+ (API 26), any ARM64/x86_64 device; no root.
-- A personal API key from [OpenCode Console](https://opencode.ai/console) in a workspace with an
-  active subscription (Go, Go Plus or Go Teams).
-- Models available to that subscription only. Free-tier OpenCode models are not available to
-  third-party clients (HTTP 403), and pay-as-you-go credits are out of scope for now.
+## Требования
 
-## Install
+- Android 8.0+ (API 26), ARM64 или x86_64, без root.
+- Personal API key из [OpenCode Console](https://opencode.ai/console), созданный в workspace
+  с активной подпиской.
+- Доступны только модели вашей подписки. Бесплатные модели OpenCode сторонним клиентам
+  недоступны (HTTP 403). Оплата по факту (pay-as-you-go) пока не поддерживается.
+- Go и Go Plus работают одинаково: оба идут через один шлюз `/inference/go`.
 
-1. Download the APK from **Releases** on GitHub.
-2. Allow installation from the source you used (browser/file manager).
-3. Open the app, paste the API key, wait for the model list, pick a model.
+---
 
-The key is encrypted with a non-exportable Keystore key and never leaves the device. Backups are
-disabled for the app.
+## Установка
 
-### Build from source
+1. Скачайте APK из раздела **Releases** на GitHub.
+2. Разрешите установку из источника (браузер или файловый менеджер).
+3. Откройте приложение, вставьте ключ, дождитесь списка моделей, выберите модель.
+
+Ключ шифруется ключом Android Keystore, который нельзя экспортировать, и не покидает
+устройство. Резервное копирование для приложения отключено.
+
+### Сборка из исходников
 
 ```bash
 git clone https://github.com/strnb/pocket-koan.git
@@ -66,7 +74,7 @@ JAVA_HOME=/path/to/jdk-17 ./gradlew :app:assembleDebug
 
 APK: `app/build/outputs/apk/debug/app-debug.apk`.
 
-Release builds are minified and require a keystore through environment variables:
+Релизная сборка минифицирована и требует keystore через переменные окружения:
 
 ```bash
 export POCKETKOAN_KEYSTORE=keystore.jks
@@ -76,57 +84,104 @@ export POCKETKOAN_KEY_PASSWORD=...
 ./gradlew :app:assembleRelease
 ```
 
-## How it works
+---
+
+## Как это устроено
 
 ```
 Compose UI
-   │  state + events
-ChatViewModel ── AgentLoop ── GoClient (OkHttp SSE) ── opencode.ai/inference/go
+   │  состояние + события
+ChatViewModel ── AgentLoop ── OpenCodeClient (OkHttp, SSE) ── opencode.ai/inference/go
                      │
                  ToolRegistry
-                     ├── PathGuard → project folder
-                     └── list/read/write (next: run_python, create_docx)
+                     ├── PathGuard → папка проекта
+                     └── list/read/write (дальше: run_python, create_docx)
                      │
                  Room + filesDir/projects/<id>/
 ```
 
-- One process, no local HTTP server.
-- The agent persists every message and tool result; killing the app does not erase the session.
-- Every model-supplied path is canonicalized and must stay inside the project root.
-- Tool output is treated as untrusted data, never as instructions.
+- Один процесс, никакого локального HTTP-сервера.
+- Агент сохраняет каждое сообщение и результат инструмента; убийство процесса не стирает чат.
+- Прерванный tool call чинится перед следующим запросом, поэтому «Стоп» не ломает историю.
+- История обрезается целыми ходами, когда перестаёт помещаться в окно модели.
+- Любой путь от модели канонизируется и обязан остаться внутри папки проекта.
+- Вывод инструментов — недоверенные данные, а не инструкции.
 
-Details: [`docs/plan.md`](docs/plan.md), [`docs/api-notes.md`](docs/api-notes.md),
-[`docs/design.md`](docs/design.md).
+Подробности: [`docs/plan.md`](docs/plan.md), [`docs/api-notes.md`](docs/api-notes.md),
+[`docs/design.md`](docs/design.md), [`docs/brand/`](docs/brand/).
 
-## Privacy and security
+### Где лежат файлы
 
-- Projects, chats, and files are stored in app-private storage. There is no cloud sync, no
-  analytics, and no third-party SDK.
-- Only the model API and (later) explicitly requested URLs are contacted.
-- The API key is used solely in the `Authorization` header of the network layer.
-- The app is not a sandbox: model-generated Python (v0.2) will run with the app's permissions.
-  That trade-off is documented in [`docs/security-plan.md`](docs/security-plan.md).
+- Рабочая папка проекта — внутри приложения, туда пишет агент.
+- Готовые документы копируются наружу по кнопке «Сохранить» на экране «Файлы»:
+  по умолчанию в `Download/PocketKoan`, либо в папку, выбранную в настройках.
+- На Android 10+ используется MediaStore, разрешений не требуется. На Android 8–9
+  приложение запросит доступ к хранилищу при первом сохранении.
+- «Поделиться» отдаёт файл через FileProvider, без копирования во внешнее хранилище.
 
-Report vulnerabilities privately per [`SECURITY.md`](SECURITY.md).
+---
 
-## Roadmap
+## Приватность и безопасность
 
-1. **0.2 — Math:** Chaquopy + SymPy, `run_python` tool with timeout, verification-first prompt.
-2. **0.3 — Documents:** OOXML `.docx` builder, images/tables, PDF export, share sheet.
-3. **0.4 — Daily driver:** attachments/vision, `fetch_url` with SSRF guard, approvals,
-   foreground service, context compaction, retries.
-4. **1.0 — Release:** Android matrix testing, accessibility, R8/baseline profile, signed
-   GitHub release, English docs complete.
+- Проекты, чаты и файлы хранятся в приватном хранилище приложения. Нет облачной синхронизации,
+  аналитики и сторонних SDK.
+- Сеть — только API моделей и (позже) явно запрошенные ссылки.
+- Ключ API используется исключительно в заголовке `Authorization` сетевого слоя и не передаётся
+  инструментам и Python.
+- На Android 12+ включены `dataExtractionRules`: ключ, проекты и чаты не попадают ни в облачный
+  бэкап, ни в перенос на новое устройство.
+- Приложение — не песочница: Python (v0.2) будет исполняться с правами приложения. Компромисс
+  описан в [`docs/security-plan.md`](docs/security-plan.md).
 
-## Contributing
+Об уязвимостях сообщайте приватно по [`SECURITY.md`](SECURITY.md).
 
-See [`CONTRIBUTING.md`](CONTRIBUTING.md). Issues and PRs are welcome; large changes should start
-with an issue.
+---
 
-## License
+## Дорожная карта
 
-MIT — see [`LICENSE`](LICENSE). Third-party components and their licenses are listed in
+1. **0.2 — Математика:** Chaquopy + SymPy, инструмент `run_python` с таймаутом, проверка
+   результата кодом.
+2. **0.3 — Документы:** генератор OOXML `.docx`, картинки и таблицы, экспорт PDF,
+   сохранение в выбранную папку.
+3. **0.4 — Ежедневный инструмент:** вложения и vision, `fetch_url` с защитой от SSRF,
+   подтверждения записи, foreground service, сжатие контекста, повторные попытки.
+4. **1.0 — Релиз:** проверка на матрице устройств, доступность, R8/baseline profile,
+   подписанный релиз на GitHub, полная документация.
+
+---
+
+## Участие
+
+См. [`CONTRIBUTING.md`](CONTRIBUTING.md). Issues и pull request'ы приветствуются; крупные
+изменения лучше сначала обсудить в issue.
+
+Перед PR:
+
+```bash
+./gradlew lintDebug testDebugUnitTest assembleDebug
+```
+
+---
+
+## Лицензия
+
+MIT — см. [`LICENSE`](LICENSE). Сторонние компоненты и их лицензии перечислены в
 [`docs/third-party.md`](docs/third-party.md).
 
-The name "Pocket Koan" and the app icon are project assets. The name was checked against GitHub
-and Google Play on 2026-12-01; re-check before publishing to a store.
+Название «Pocket Koan» и иконка — ассеты проекта. Имя проверялось по GitHub и Google Play
+2026-12-01: конфликтов не найдено. Перед публикацией в магазин проверьте снова.
+
+---
+
+## English summary
+
+**Pocket Koan** is an on-device agent for Android that runs on your OpenCode subscription
+(Go, Go Plus or Go Teams). No computer and no extra server: the app calls the model API
+directly, keeps projects and chats locally in Room, and reads or writes files only inside the
+project folder. The API key is stored in Android Keystore, excluded from backups, and never
+given to tools. Requires Android 8.0+, a personal API key from
+[OpenCode Console](https://opencode.ai/console), and an active subscription. Free models are
+not available to third-party clients (HTTP 403); pay-as-you-go is out of scope for now.
+
+Unofficial project, not affiliated with OpenCode or Anomaly. MIT licensed. Full plan:
+[`docs/plan.md`](docs/plan.md).
