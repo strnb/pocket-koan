@@ -32,6 +32,12 @@ interface SessionDao {
     @Query("SELECT * FROM sessions WHERE projectId = :projectId ORDER BY updatedAt DESC LIMIT 1")
     fun observeLatest(projectId: String): Flow<SessionEntity?>
 
+    @Query("SELECT * FROM sessions WHERE projectId = :projectId ORDER BY updatedAt DESC")
+    fun observeAll(projectId: String): Flow<List<SessionEntity>>
+
+    @Query("SELECT COUNT(*) FROM messages WHERE sessionId = :sessionId")
+    suspend fun messageCount(sessionId: String): Int
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insert(session: SessionEntity)
 

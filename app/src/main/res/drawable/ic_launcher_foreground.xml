@@ -1,4 +1,5 @@
-<?xml version="1.0" encoding="utf-8"?>
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Adaptive icon foreground. Safe zone is the central 66 of 108. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp"
     android:height="108dp"
@@ -6,15 +7,11 @@
     android:viewportHeight="108">
     <path
         android:fillColor="#00000000"
-        android:pathData="M34,40 L52,54 L34,68"
-        android:strokeColor="#F4F4F5"
+        android:pathData="M64.16,30.07 A26,26 0 1,1 43.84,30.07"
+        android:strokeColor="#E8E8EA"
         android:strokeLineCap="round"
-        android:strokeLineJoin="round"
-        android:strokeWidth="6" />
+        android:strokeWidth="8" />
     <path
-        android:fillColor="#00000000"
-        android:pathData="M60,68 L74,68"
-        android:strokeColor="#A1A1AA"
-        android:strokeLineCap="round"
-        android:strokeWidth="6" />
+        android:fillColor="#E3A566"
+        android:pathData="M54,59.5 A6.5,6.5 0 1,0 54,72.5 A6.5,6.5 0 1,0 54,59.5 Z" />
 </vector>

@@ -36,11 +36,19 @@ class SettingsStore(context: Context) {
             prefs.edit { putLong(KEY_MODELS_AT, value) }
         }
 
+    /** SAF tree chosen by the user; empty means the default Downloads folder. */
+    var exportTreeUri: String
+        get() = prefs.getString(KEY_EXPORT_TREE, "").orEmpty()
+        set(value) {
+            prefs.edit { putString(KEY_EXPORT_TREE, value) }
+        }
+
     private companion object {
         const val KEY_MODEL = "model"
         const val KEY_RECENT = "recent_models"
         const val KEY_MODELS = "models_json"
         const val KEY_MODELS_AT = "models_fetched_at"
+        const val KEY_EXPORT_TREE = "export_tree_uri"
         const val MAX_RECENT = 5
         const val SEPARATOR = "\u0001"
     }

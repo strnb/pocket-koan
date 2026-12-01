@@ -13,7 +13,14 @@ class SessionRepository(
 ) {
     fun observeLatest(projectId: String): Flow<SessionEntity?> = sessions.observeLatest(projectId)
 
+    fun observeAll(projectId: String): Flow<List<SessionEntity>> = sessions.observeAll(projectId)
+
     fun observeMessages(sessionId: String): Flow<List<MessageEntity>> = messages.observe(sessionId)
+
+    suspend fun messageCount(sessionId: String): Int = sessions.messageCount(sessionId)
+
+    suspend fun rename(sessionId: String, title: String) =
+        sessions.rename(sessionId, title, System.currentTimeMillis())
 
     suspend fun get(id: String): SessionEntity? = sessions.get(id)
 

@@ -27,10 +27,14 @@ class AgentLoop(
         projectRoot: File,
         apiKey: String,
         model: String,
+        contextTokens: Long? = null,
     ): Flow<AgentEvent> = flow {
-        val conversation = sessions.history(sessionId)
-            .mapNotNull { it.toWireMessage() }
-            .toMutableList()
+        val conversation = ToolPairRepair.repair(
+            HistoryBudget.trim(
+                messages = sessions.history(sessionId).mapNotNull { it.toWireMessage() },
+                maxChars = HistoryBudget.maxChars(contextTokens),
+            ),
+        ).toMutableList()
 
         repeat(MAX_STEPS) {
             currentCoroutineContext().ensureActive()

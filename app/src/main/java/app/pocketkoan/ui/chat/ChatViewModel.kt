@@ -94,9 +94,12 @@ class ChatViewModel(
                     projectRoot = projectRoot,
                     apiKey = apiKey,
                     model = model,
+                    contextTokens = container.cachedModels()?.firstOrNull { it.id == model }?.contextTokens,
                 ).collect { event ->
                     when (event) {
                         is AgentEvent.Text -> {
+                            // A new streaming step: this text is not persisted until the step ends.
+                            persistedByAgent = false
                             partial.append(event.delta)
                             ui = ui.copy(streaming = ui.streaming + event.delta)
                         }
@@ -163,8 +166,12 @@ class ChatViewModel(
     }
 
     fun stop() {
-        // Do not clear the stream here: the coroutine's finally persists what was received.
+        // Keep `running` until the coroutine unwinds: sending during the unwind would
+        // append the partial answer after the next question.
+        if (job == null) {
+            ui = ui.copy(running = false)
+            return
+        }
         job?.cancel()
-        ui = ui.copy(running = false)
     }
 }

@@ -119,8 +119,8 @@
 ## 6. Данные на устройстве
 
 - Всё — в app-private storage; внешнее хранилище не используется.
-- `allowBackup=false`, `fullBackupContent` не нужен, `dataExtractionRules` — при переходе на
-  API 31+ с backup (сейчас отключено).
+- `allowBackup=false` плюс `android:dataExtractionRules` (API 31+): ни облачный бэкап,
+  ни перенос на новое устройство не копируют ключ, проекты и чаты.
 - Импорт из SAF: копирование внутрь проекта, а не работа по URI.
 - Экспорт: только по действию пользователя, ZIP без ключей и без внутренних настроек.
 - Удаление проекта: Room CASCADE + `deleteRecursively()` папки.
@@ -321,8 +321,7 @@ Chaquopy выполняет код в процессе приложения. Э�
 
 ## 17. Усиление по версиям
 
-- **0.2:** approvals, доверие проектам, Python-ограничения, тесты SEC-10.
-- **0.3:** FileProvider-политика, безопасный DOCX/PDF, zip-slip тесты.
+- **0.2:** approvals, доверие проектам, Python-ограничения, тесты SEC-10.- **0.3:** FileProvider-политика, безопасный DOCX/PDF, zip-slip тесты.
 - **0.4:** SSRF, `fetch_url`, foreground service, экспорт/импорт, redaction в логах.
 - **1.0:** финальный аудит, Dependabot, приватная политика, Play Data Safety, опциональная
   биометрия и `FLAG_SECURE`, проверка release-подписи.

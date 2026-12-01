@@ -1,5 +1,8 @@
 package app.pocketkoan.ui.screens
 
+import android.content.Intent
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -32,6 +35,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
@@ -49,11 +53,28 @@ fun SettingsScreen(
     onKeyRemoved: () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current
     var selected by remember { mutableStateOf(container.settings.model) }
     var selectedName by remember { mutableStateOf("") }
+    var exportTree by remember { mutableStateOf(container.settings.exportTreeUri) }
     var usage by remember { mutableStateOf<UsageReport?>(null) }
     var loadingUsage by remember { mutableStateOf(false) }
     val hasKey = container.secrets.hasKey()
+
+    val folderPicker = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocumentTree(),
+    ) { uri ->
+        if (uri != null) {
+            runCatching {
+                context.contentResolver.takePersistableUriPermission(
+                    uri,
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION,
+                )
+            }
+            container.settings.exportTreeUri = uri.toString()
+            exportTree = uri.toString()
+        }
+    }
 
     fun loadUsage() {
         val key = container.secrets.load() ?: return
@@ -154,6 +175,35 @@ fun SettingsScreen(
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
+            }
+
+            SettingsSection(title = stringResource(R.string.settings_export)) {
+                Text(
+                    text = container.exportLocationLabel(),
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontFamily = FontFamily.Monospace,
+                )
+                Spacer(Modifier.height(6.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    TextButton(onClick = { folderPicker.launch(null) }) {
+                        Text(stringResource(R.string.settings_export_change))
+                    }
+                    if (exportTree.isNotBlank()) {
+                        TextButton(
+                            onClick = {
+                                container.settings.exportTreeUri = ""
+                                exportTree = ""
+                            },
+                        ) {
+                            Text(stringResource(R.string.settings_export_reset))
+                        }
+                    }
+                }
+                Text(
+                    text = stringResource(R.string.settings_export_hint),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
 
             SettingsSection(title = stringResource(R.string.settings_usage)) {

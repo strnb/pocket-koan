@@ -45,6 +45,7 @@ import kotlinx.coroutines.launch
 @Composable
 fun ProjectsScreen(
     container: AppContainer,
+    onOpenProject: (String) -> Unit,
     onOpenChat: (String) -> Unit,
     onOpenSettings: () -> Unit,
 ) {
@@ -55,12 +56,8 @@ fun ProjectsScreen(
     var newName by remember { mutableStateOf("") }
 
     fun openProject(project: ProjectEntity) {
-        scope.launch {
-            container.projects.touch(project.id)
-            val session = container.sessions.observeLatest(project.id).first()
-                ?: container.sessions.create(project.id)
-            onOpenChat(session.id)
-        }
+        scope.launch { container.projects.touch(project.id) }
+        onOpenProject(project.id)
     }
 
     Column(Modifier.fillMaxSize()) {

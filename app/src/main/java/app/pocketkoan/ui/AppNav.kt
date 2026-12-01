@@ -6,9 +6,11 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import app.pocketkoan.AppContainer
 import app.pocketkoan.ui.screens.ChatScreen
+import app.pocketkoan.ui.screens.FilesScreen
 import app.pocketkoan.ui.screens.ModelPickerScreen
 import app.pocketkoan.ui.screens.OnboardingScreen
 import app.pocketkoan.ui.screens.ProjectsScreen
+import app.pocketkoan.ui.screens.SessionsScreen
 import app.pocketkoan.ui.screens.SettingsScreen
 
 private object Routes {
@@ -16,8 +18,12 @@ private object Routes {
     const val PROJECTS = "projects"
     const val SETTINGS = "settings"
     const val MODELS = "models"
+    const val SESSIONS = "sessions/{projectId}"
+    const val FILES = "files/{projectId}"
     const val CHAT = "chat/{sessionId}"
 
+    fun sessions(projectId: String) = "sessions/$projectId"
+    fun files(projectId: String) = "files/$projectId"
     fun chat(sessionId: String) = "chat/$sessionId"
 }
 
@@ -42,8 +48,27 @@ fun AppNav(container: AppContainer, hasKey: Boolean) {
         composable(Routes.PROJECTS) {
             ProjectsScreen(
                 container = container,
+                onOpenProject = { projectId -> nav.navigate(Routes.sessions(projectId)) },
                 onOpenChat = { sessionId -> nav.navigate(Routes.chat(sessionId)) },
                 onOpenSettings = { nav.navigate(Routes.SETTINGS) },
+            )
+        }
+        composable(Routes.SESSIONS) { entry ->
+            val projectId = entry.arguments?.getString("projectId") ?: return@composable
+            SessionsScreen(
+                container = container,
+                projectId = projectId,
+                onBack = { nav.popBackStack() },
+                onOpenChat = { sessionId -> nav.navigate(Routes.chat(sessionId)) },
+                onOpenFiles = { nav.navigate(Routes.files(projectId)) },
+            )
+        }
+        composable(Routes.FILES) { entry ->
+            val projectId = entry.arguments?.getString("projectId") ?: return@composable
+            FilesScreen(
+                container = container,
+                projectId = projectId,
+                onBack = { nav.popBackStack() },
             )
         }
         composable(Routes.CHAT) { entry ->
@@ -53,6 +78,7 @@ fun AppNav(container: AppContainer, hasKey: Boolean) {
                 sessionId = sessionId,
                 onBack = { nav.popBackStack() },
                 onOpenModels = { nav.navigate(Routes.MODELS) },
+                onOpenFiles = { projectId -> nav.navigate(Routes.files(projectId)) },
             )
         }
         composable(Routes.MODELS) {

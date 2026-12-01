@@ -13,15 +13,18 @@ import app.pocketkoan.data.SessionRepository
 import app.pocketkoan.data.SettingsStore
 import app.pocketkoan.data.db.PocketDatabase
 import app.pocketkoan.data.db.ProjectEntity
+import app.pocketkoan.files.ExportStore
 import app.pocketkoan.security.SecretStore
 import app.pocketkoan.tools.ToolRegistry
 import java.io.File
 
 class AppContainer(context: Context) {
+    val context: Context = context.applicationContext
     private val appContext = context.applicationContext
 
     private val database = Room.databaseBuilder(appContext, PocketDatabase::class.java, PocketDatabase.NAME)
-        .fallbackToDestructiveMigration(dropAllTables = true)
+        // No destructive fallback: a schema change must ship a migration, because a silent
+        // wipe would erase every project and chat.
         .build()
 
     val projects = ProjectRepository(database.projectDao())
@@ -31,6 +34,7 @@ class AppContainer(context: Context) {
     val tools = ToolRegistry()
     val client = OpenCodeClient()
     val agent = AgentLoop(client, tools, sessions)
+    val exports = ExportStore(appContext)
 
     private var modelCache: List<ModelInfo>? = null
 
@@ -71,6 +75,10 @@ class AppContainer(context: Context) {
 
     fun projectDir(project: ProjectEntity): File =
         File(appContext.filesDir, "projects/${project.dirName}").apply { mkdirs() }
+
+    /** Same folder as [projectDir], for screens that only know the project id. */
+    fun projectDirById(projectId: String): File =
+        File(appContext.filesDir, "projects/$projectId").apply { mkdirs() }
 
     fun deleteProjectFiles(project: ProjectEntity) {
         File(appContext.filesDir, "projects/${project.dirName}").deleteRecursively()

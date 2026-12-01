@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Pocket Koan — app mark, master artwork.
+  viewBox is 108 so the same numbers can be pasted into Android vector drawables.
+  An open ring (ensō) holds a small stone: the question you sit with, not a spinner.
+-->
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 108 108"
+     role="img" aria-label="Pocket Koan">
+  <title>Pocket Koan</title>
+  <rect x="0" y="0" width="108" height="108" rx="24" fill="#18181B"/>
+  <path d="M64.16 30.07 A26 26 0 1 1 43.84 30.07"
+        fill="none" stroke="#E8E8EA" stroke-width="8" stroke-linecap="round"/>
+  <circle cx="54" cy="66" r="6.5" fill="#E3A566"/>
+</svg>

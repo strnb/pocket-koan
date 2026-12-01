@@ -1,6 +1,7 @@
 package app.pocketkoan.ui.screens
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -18,6 +19,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -26,6 +28,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.SmallFloatingActionButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -33,6 +36,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -41,7 +45,10 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -58,6 +65,7 @@ import app.pocketkoan.ui.MarkdownText
 import app.pocketkoan.ui.rememberMarkwon
 import app.pocketkoan.ui.viewModelFactoryFor
 import io.noties.markwon.Markwon
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 @Composable
@@ -66,6 +74,7 @@ fun ChatScreen(
     sessionId: String,
     onBack: () -> Unit,
     onOpenModels: () -> Unit,
+    onOpenFiles: (String) -> Unit,
 ) {
     val vm: ChatViewModel = viewModel(
         factory = remember(sessionId) {
@@ -77,8 +86,12 @@ fun ChatScreen(
     val markwon = rememberMarkwon()
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
+    val clipboard = LocalClipboardManager.current
+    val copiedLabel = stringResource(R.string.chat_copied)
     var input by rememberSaveable { mutableStateOf("") }
     var title by remember { mutableStateOf("") }
+    var projectId by remember { mutableStateOf<String?>(null) }
+    var copied by remember { mutableStateOf(false) }
 
     // The picker changes the model on another destination; ON_RESUME brings it back.
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -95,6 +108,7 @@ fun ChatScreen(
         val session = container.sessions.get(sessionId)
         val project = session?.let { container.projects.get(it.projectId) }
         title = project?.name.orEmpty()
+        projectId = project?.id
     }
 
     val visible = messages.filter { message ->
@@ -141,9 +155,8 @@ fun ChatScreen(
                 style = MaterialTheme.typography.titleMedium,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f, fill = false),
+                modifier = Modifier.weight(1f),
             )
-            Spacer(Modifier.weight(1f))
             if (model.isNotBlank()) {
                 TextButton(onClick = onOpenModels) {
                     Text(
@@ -155,6 +168,16 @@ fun ChatScreen(
                         modifier = Modifier.widthIn(max = 132.dp),
                     )
                 }
+            }
+            IconButton(
+                onClick = { projectId?.let(onOpenFiles) },
+                enabled = projectId != null,
+            ) {
+                Icon(
+                    painter = painterResource(R.drawable.ic_folder),
+                    contentDescription = stringResource(R.string.chat_show_files),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
         }
 
@@ -172,46 +195,89 @@ fun ChatScreen(
                 )
             }
         } else {
-            LazyColumn(
-                state = listState,
-                modifier = Modifier.weight(1f),
-                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                items(visible, key = { it.id }) { message ->
-                    MessageBubble(message, markwon)
-                }
-                if (ui.streaming.isNotEmpty()) {
-                    item(key = "streaming") {
-                        AssistantBubble(ui.streaming, markwon)
+            Box(modifier = Modifier.weight(1f)) {
+                LazyColumn(
+                    state = listState,
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    items(visible, key = { it.id }) { message ->
+                        MessageBubble(
+                            message = message,
+                            markwon = markwon,
+                            onCopy = {
+                                clipboard.setText(AnnotatedString(message.content))
+                                copied = true
+                            },
+                        )
                     }
-                }
-                items(liveTools, key = { "tool-${it.id}" }) { tool ->
-                    ToolCard(tool)
-                }
-                ui.error?.let { error ->
-                    item(key = "error") {
-                        Card(
-                            colors = CardDefaults.cardColors(
-                                containerColor = MaterialTheme.colorScheme.surfaceVariant,
-                            ),
-                        ) {
-                            Column(Modifier.padding(12.dp)) {
-                                Text(
-                                    text = stringResource(R.string.chat_error),
-                                    style = MaterialTheme.typography.titleSmall,
-                                )
-                                Spacer(Modifier.height(4.dp))
-                                Text(
-                                    text = chatFailureText(error),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.error,
-                                )
+                    if (ui.streaming.isNotEmpty()) {
+                        item(key = "streaming") {
+                            AssistantBubble(ui.streaming, markwon)
+                        }
+                    }
+                    items(liveTools, key = { "tool-${it.id}" }) { tool ->
+                        ToolCard(tool)
+                    }
+                    ui.error?.let { error ->
+                        item(key = "error") {
+                            Card(
+                                colors = CardDefaults.cardColors(
+                                    containerColor = MaterialTheme.colorScheme.surfaceVariant,
+                                ),
+                            ) {
+                                Column(Modifier.padding(12.dp)) {
+                                    Text(
+                                        text = stringResource(R.string.chat_error),
+                                        style = MaterialTheme.typography.titleSmall,
+                                    )
+                                    Spacer(Modifier.height(4.dp))
+                                    Text(
+                                        text = chatFailureText(error),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.error,
+                                    )
+                                }
                             }
                         }
                     }
                 }
+
+                val atEnd by remember {
+                    derivedStateOf {
+                        val last = listState.layoutInfo.visibleItemsInfo.lastOrNull()
+                        last == null || last.index >= listState.layoutInfo.totalItemsCount - 1
+                    }
+                }
+                if (!atEnd && total > 0) {
+                    SmallFloatingActionButton(
+                        onClick = { scope.launch { listState.scrollToItem(total - 1) } },
+                        modifier = Modifier
+                            .align(Alignment.CenterEnd)
+                            .padding(end = 12.dp, bottom = 12.dp),
+                        containerColor = MaterialTheme.colorScheme.surfaceVariant,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.KeyboardArrowDown,
+                            contentDescription = stringResource(R.string.chat_jump_to_end),
+                        )
+                    }
+                }
             }
+        }
+
+        if (copied) {
+            LaunchedEffect(Unit) {
+                delay(1_500)
+                copied = false
+            }
+            Text(
+                text = copiedLabel,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.padding(horizontal = 16.dp),
+            )
         }
 
         if (ui.running) {
@@ -239,7 +305,11 @@ fun ChatScreen(
 }
 
 @Composable
-private fun MessageBubble(message: MessageEntity, markwon: Markwon) {
+private fun MessageBubble(
+    message: MessageEntity,
+    markwon: Markwon,
+    onCopy: () -> Unit,
+) {
     if (message.role == "tool") {
         ToolHistoryCard(message)
         return
@@ -249,20 +319,34 @@ private fun MessageBubble(message: MessageEntity, markwon: Markwon) {
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = if (isUser) Arrangement.End else Arrangement.Start,
     ) {
-        Surface(
-            modifier = Modifier.widthIn(max = 340.dp),
-            shape = RoundedCornerShape(14.dp),
-            color = if (isUser) {
-                MaterialTheme.colorScheme.surfaceVariant
-            } else {
-                MaterialTheme.colorScheme.surface
-            },
-        ) {
-            MarkdownText(
-                markdown = message.content,
-                markwon = markwon,
-                modifier = Modifier.padding(12.dp),
-            )
+        Column(horizontalAlignment = if (isUser) Alignment.End else Alignment.Start) {
+            Surface(
+                modifier = Modifier.widthIn(max = 340.dp),
+                shape = RoundedCornerShape(14.dp),
+                color = if (isUser) {
+                    MaterialTheme.colorScheme.surfaceVariant
+                } else {
+                    MaterialTheme.colorScheme.surface
+                },
+            ) {
+                MarkdownText(
+                    markdown = message.content,
+                    markwon = markwon,
+                    modifier = Modifier.padding(12.dp),
+                )
+            }
+            if (!isUser) {
+                TextButton(
+                    onClick = onCopy,
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                ) {
+                    Text(
+                        text = stringResource(R.string.chat_copy),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
         }
     }
 }

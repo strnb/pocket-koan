@@ -1,0 +1,47 @@
+package app.pocketkoan.ui.sessions
+
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import app.pocketkoan.AppContainer
+import app.pocketkoan.data.db.SessionEntity
+import kotlinx.coroutines.launch
+
+class SessionsViewModel(
+    private val container: AppContainer,
+    private val projectId: String,
+) : ViewModel() {
+
+    var sessions by mutableStateOf<List<SessionEntity>>(emptyList())
+        private set
+
+    var projectName by mutableStateOf("")
+        private set
+
+    init {
+        viewModelScope.launch {
+            container.projects.get(projectId)?.let { projectName = it.name }
+        }
+        viewModelScope.launch {
+            container.sessions.observeAll(projectId).collect { sessions = it }
+        }
+    }
+
+    fun newChat(onCreated: (String) -> Unit) {
+        viewModelScope.launch {
+            val session = container.sessions.create(projectId)
+            onCreated(session.id)
+        }
+    }
+
+    fun rename(sessionId: String, title: String) {
+        val trimmed = title.trim().ifBlank { return }
+        viewModelScope.launch { container.sessions.rename(sessionId, trimmed.take(60)) }
+    }
+
+    fun delete(sessionId: String) {
+        viewModelScope.launch { container.sessions.delete(sessionId) }
+    }
+}
