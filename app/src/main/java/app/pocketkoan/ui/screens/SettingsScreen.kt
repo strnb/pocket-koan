@@ -15,11 +15,11 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.KeyboardArrowRight
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -33,44 +33,27 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import app.pocketkoan.AppContainer
 import app.pocketkoan.R
-import app.pocketkoan.api.ModelInfo
 import app.pocketkoan.api.UsageMeter
 import app.pocketkoan.api.UsageReport
-import app.pocketkoan.ui.apiErrorText
 import kotlinx.coroutines.launch
 
 @Composable
 fun SettingsScreen(
     container: AppContainer,
     onBack: () -> Unit,
+    onOpenModels: () -> Unit,
     onKeyRemoved: () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
-    var models by remember { mutableStateOf<List<ModelInfo>>(emptyList()) }
-    var loadingModels by remember { mutableStateOf(false) }
-    var modelError by remember { mutableStateOf<Throwable?>(null) }
     var selected by remember { mutableStateOf(container.settings.model) }
+    var selectedName by remember { mutableStateOf("") }
     var usage by remember { mutableStateOf<UsageReport?>(null) }
     var loadingUsage by remember { mutableStateOf(false) }
     val hasKey = container.secrets.hasKey()
-
-    fun loadModels() {
-        val key = container.secrets.load() ?: return
-        scope.launch {
-            loadingModels = true
-            modelError = null
-            try {
-                models = container.client.listModels(key)
-            } catch (failure: Exception) {
-                modelError = failure
-            } finally {
-                loadingModels = false
-            }
-        }
-    }
 
     fun loadUsage() {
         val key = container.secrets.load() ?: return
@@ -82,7 +65,11 @@ fun SettingsScreen(
     }
 
     LaunchedEffect(Unit) {
-        loadModels()
+        selected = container.settings.model
+        selectedName = container.cachedModels()
+            ?.firstOrNull { it.id == selected }
+            ?.name
+            .orEmpty()
         loadUsage()
     }
 
@@ -127,6 +114,7 @@ fun SettingsScreen(
                     TextButton(
                         onClick = {
                             container.secrets.clear()
+                            container.forgetModels()
                             onKeyRemoved()
                         },
                     ) {
@@ -136,56 +124,35 @@ fun SettingsScreen(
             }
 
             SettingsSection(title = stringResource(R.string.settings_model)) {
-                Text(
-                    text = selected.ifBlank { stringResource(R.string.settings_no_model) },
-                    style = MaterialTheme.typography.bodyMedium,
-                )
-                Spacer(Modifier.height(4.dp))
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    TextButton(onClick = { loadModels() }, enabled = !loadingModels) {
-                        Text(stringResource(R.string.settings_refresh_models))
-                    }
-                    if (loadingModels) {
-                        Spacer(Modifier.width(8.dp))
-                        CircularProgressIndicator(strokeWidth = 2.dp, modifier = Modifier.height(16.dp))
-                    }
-                }
-                modelError?.let {
-                    Text(
-                        text = apiErrorText(it),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.error,
-                    )
-                }
-                models.forEach { model ->
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable {
-                                selected = model.id
-                                container.settings.model = model.id
-                            }
-                            .padding(vertical = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        RadioButton(
-                            selected = model.id == selected,
-                            onClick = {
-                                selected = model.id
-                                container.settings.model = model.id
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable(onClick = onOpenModels)
+                        .padding(vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            text = selectedName.ifBlank {
+                                selected.ifBlank { stringResource(R.string.settings_no_model) }
                             },
+                            style = MaterialTheme.typography.bodyMedium,
                         )
-                        Column {
-                            Text(text = model.id, style = MaterialTheme.typography.bodyMedium)
-                            if (model.name != model.id) {
-                                Text(
-                                    text = model.name,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
+                        if (selected.isNotBlank()) {
+                            Spacer(Modifier.height(2.dp))
+                            Text(
+                                text = selected,
+                                style = MaterialTheme.typography.bodySmall,
+                                fontFamily = FontFamily.Monospace,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
                         }
                     }
+                    Icon(
+                        imageVector = Icons.Filled.KeyboardArrowRight,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                 }
             }
 

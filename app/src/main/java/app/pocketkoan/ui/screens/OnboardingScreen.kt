@@ -54,11 +54,13 @@ fun OnboardingScreen(container: AppContainer, onDone: () -> Unit) {
                 error = null
                 try {
                     val models = container.client.listModels(trimmed)
-                    if (models.isEmpty()) {
+                    val firstSupported = models.firstOrNull { it.supportsChatCompletions }
+                    if (firstSupported == null) {
                         emptyModels = true
                     } else {
                         container.secrets.save(trimmed)
-                        container.settings.model = models.first().id
+                        container.settings.model = firstSupported.id
+                        container.settings.rememberModel(firstSupported.id)
                         onDone()
                     }
                 } catch (failure: Exception) {

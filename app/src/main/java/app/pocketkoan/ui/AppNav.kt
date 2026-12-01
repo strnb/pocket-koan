@@ -6,6 +6,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import app.pocketkoan.AppContainer
 import app.pocketkoan.ui.screens.ChatScreen
+import app.pocketkoan.ui.screens.ModelPickerScreen
 import app.pocketkoan.ui.screens.OnboardingScreen
 import app.pocketkoan.ui.screens.ProjectsScreen
 import app.pocketkoan.ui.screens.SettingsScreen
@@ -14,6 +15,7 @@ private object Routes {
     const val ONBOARDING = "onboarding"
     const val PROJECTS = "projects"
     const val SETTINGS = "settings"
+    const val MODELS = "models"
     const val CHAT = "chat/{sessionId}"
 
     fun chat(sessionId: String) = "chat/$sessionId"
@@ -50,12 +52,20 @@ fun AppNav(container: AppContainer, hasKey: Boolean) {
                 container = container,
                 sessionId = sessionId,
                 onBack = { nav.popBackStack() },
+                onOpenModels = { nav.navigate(Routes.MODELS) },
+            )
+        }
+        composable(Routes.MODELS) {
+            ModelPickerScreen(
+                container = container,
+                onBack = { nav.popBackStack() },
             )
         }
         composable(Routes.SETTINGS) {
             SettingsScreen(
                 container = container,
                 onBack = { nav.popBackStack() },
+                onOpenModels = { nav.navigate(Routes.MODELS) },
                 onKeyRemoved = {
                     nav.navigate(Routes.ONBOARDING) {
                         popUpTo(nav.graph.id) { inclusive = true }

@@ -28,7 +28,9 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -43,6 +45,9 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
 import app.pocketkoan.AppContainer
 import app.pocketkoan.R
@@ -60,6 +65,7 @@ fun ChatScreen(
     container: AppContainer,
     sessionId: String,
     onBack: () -> Unit,
+    onOpenModels: () -> Unit,
 ) {
     val vm: ChatViewModel = viewModel(
         factory = remember(sessionId) {
@@ -73,6 +79,17 @@ fun ChatScreen(
     val scope = rememberCoroutineScope()
     var input by rememberSaveable { mutableStateOf("") }
     var title by remember { mutableStateOf("") }
+
+    // The picker changes the model on another destination; ON_RESUME brings it back.
+    val lifecycleOwner = LocalLifecycleOwner.current
+    var model by remember { mutableStateOf(container.settings.model) }
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) model = container.settings.model
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
 
     LaunchedEffect(sessionId) {
         val session = container.sessions.get(sessionId)
@@ -124,10 +141,24 @@ fun ChatScreen(
                 style = MaterialTheme.typography.titleMedium,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f, fill = false),
             )
+            Spacer(Modifier.weight(1f))
+            if (model.isNotBlank()) {
+                TextButton(onClick = onOpenModels) {
+                    Text(
+                        text = model,
+                        style = MaterialTheme.typography.labelSmall,
+                        fontFamily = FontFamily.Monospace,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.widthIn(max = 132.dp),
+                    )
+                }
+            }
         }
 
-        if (visible.isEmpty() && ui.streaming.isEmpty() && ui.tools.isEmpty()) {
+        if (visible.isEmpty() && ui.streaming.isEmpty() && liveTools.isEmpty()) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
