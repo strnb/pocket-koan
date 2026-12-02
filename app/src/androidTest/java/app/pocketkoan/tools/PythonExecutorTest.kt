@@ -73,7 +73,7 @@ class PythonExecutorTest {
     }
 
     @Test
-    fun blocksNetworkAccess() = runBlocking {
+    fun blocksNetworkImports() = runBlocking {
         val result = executor.run(
             "import socket\nsocket.create_connection(('example.com', 80), timeout=1)",
             workdir(),
@@ -81,7 +81,39 @@ class PythonExecutorTest {
         )
 
         assertThat(result.ok).isFalse()
-        assertThat(result.output).contains("network access is disabled")
+        assertThat(result.output).contains("socket is disabled")
+    }
+
+    @Test
+    fun blocksSubprocess() = runBlocking {
+        val result = executor.run(
+            "import subprocess\nsubprocess.run(['ls'])",
+            workdir(),
+            20,
+        )
+
+        assertThat(result.ok).isFalse()
+        assertThat(result.output).contains("process execution is disabled")
+    }
+
+    @Test
+    fun blocksShellEscapesThroughOs() = runBlocking {
+        val result = executor.run("import os\nos.system('echo hi')", workdir(), 20)
+
+        assertThat(result.ok).isFalse()
+        assertThat(result.output).contains("process execution is disabled")
+    }
+
+    @Test
+    fun keepsMathAndIoWorking() = runBlocking {
+        val result = executor.run(
+            "import math, json\nprint(json.dumps({'v': round(math.pi, 3)}))",
+            workdir(),
+            20,
+        )
+
+        assertThat(result.ok).isTrue()
+        assertThat(result.output).contains("3.142")
     }
 
     @Test

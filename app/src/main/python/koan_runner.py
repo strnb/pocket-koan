@@ -1,8 +1,10 @@
 """Sandboxed runner for model-generated Python.
 
-Chaquopy executes this in the app process. It is not a security boundary: it exists to
-capture output, enforce a deadline, keep relative writes inside the run folder, and stop
-accidental network access.
+Chaquopy executes this in the app process, so this is **not** a security boundary.
+It is defence in depth: it captures output, enforces a deadline and memory ceiling,
+keeps relative writes inside the run folder, and blocks the common ways of starting
+network or shell access. A determined payload can still reach the JVM through
+Chaquopy; see docs/security-plan.md.
 """
 
 import io
@@ -18,6 +20,21 @@ MAX_OUTPUT = 32_000
 # aborts a runaway allocation instead of letting the system kill the app mid-chat.
 MAX_RSS_KB = 900 * 1024
 
+# Modules that give a way out. subprocess is not blocked at import time because SymPy
+# imports it; its functions are disabled instead (see _install_guards).
+BLOCKED_MODULES = (
+    "socket",
+    "ssl",
+    "http",
+    "urllib.request",
+    "urllib.error",
+    "ftplib",
+    "smtplib",
+    "telnetlib",
+    "multiprocessing",
+    "java",
+)
+
 
 class _Timeout(Exception):
     pass
@@ -31,6 +48,55 @@ def _peak_memory_exceeded():
         return resource.getrusage(resource.RUSAGE_SELF).ru_maxrss > MAX_RSS_KB
     except Exception:
         return False
+
+
+class _ImportBlocker:
+    """Import hook: refuses the modules named in BLOCKED_MODULES.
+
+    Replacing functions on already-imported modules is unreliable (ssl keeps a reference
+    to the real socket class). An import hook sees every future import.
+    """
+
+    def find_module(self, name, path=None):
+        return self if self._blocked(name) else None
+
+    def find_spec(self, name, path=None, target=None):
+        if self._blocked(name):
+            raise ImportError("%s is disabled inside run_python" % name)
+        return None
+
+    def _blocked(self, name):
+        return any(name == module or name.startswith(module + ".") for module in BLOCKED_MODULES)
+
+
+def _install_guards():
+    # Drop whatever was imported before the guard went in, then block future imports.
+    for name in list(sys.modules):
+        if any(name == m or name.startswith(m + ".") for m in BLOCKED_MODULES):
+            sys.modules.pop(name, None)
+    if not any(isinstance(finder, _ImportBlocker) for finder in sys.meta_path):
+        sys.meta_path.insert(0, _ImportBlocker())
+
+    # Belt and braces: the shell helpers live in os and may already be bound.
+    def _denied(*args, **kwargs):
+        raise OSError("process execution is disabled inside run_python")
+
+    for name in ("system", "popen", "spawnv", "spawnve", "spawnl", "spawnle",
+                 "execv", "execve", "execvp", "execvpe", "execl", "execle"):
+        if hasattr(os, name):
+            setattr(os, name, _denied)
+
+    # SymPy imports subprocess at module load, so blocking the import breaks the math
+    # stack. Disable the entry points instead: the module is allowed, launching is not.
+    try:
+        import subprocess
+
+        for name in ("Popen", "run", "call", "check_call", "check_output",
+                     "getoutput", "getstatusoutput"):
+            if hasattr(subprocess, name):
+                setattr(subprocess, name, _denied)
+    except Exception:
+        pass
 
 
 def _make_tracer(deadline):
@@ -51,20 +117,6 @@ def _make_tracer(deadline):
     return tracer
 
 
-def _block_network():
-    try:
-        import socket
-
-        def _denied(*args, **kwargs):
-            raise OSError("network access is disabled inside run_python")
-
-        socket.socket = _denied
-        socket.create_connection = _denied
-        socket.getaddrinfo = _denied
-    except Exception:
-        pass
-
-
 def _clip(text):
     if len(text) <= MAX_OUTPUT:
         return text
@@ -75,7 +127,7 @@ def _clip(text):
 
 
 def run(code, workdir, timeout_s):
-    """Executes `code` and returns a JSON string: ok, output, error, duration_ms."""
+    """Executes `code` and returns a JSON string: ok, output, duration_ms."""
     started = time.monotonic()
     deadline = started + float(timeout_s)
     before_modules = set(sys.modules)
@@ -90,7 +142,7 @@ def run(code, workdir, timeout_s):
 
     error = None
     try:
-        _block_network()
+        _install_guards()
         os.environ["HOME"] = workdir
         os.chdir(workdir)
         sys.stdout = capture_out
@@ -113,11 +165,6 @@ def run(code, workdir, timeout_s):
             os.environ.pop("HOME", None)
         else:
             os.environ["HOME"] = previous_home
-
-    # Packages imported by the model would make the next run slower and less predictable.
-    for name in set(sys.modules) - before_modules:
-        if name.startswith(("matplotlib", "PIL")):
-            sys.modules.pop(name, None)
 
     out = capture_out.getvalue()
     err = capture_err.getvalue()
