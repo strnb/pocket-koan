@@ -1,5 +1,7 @@
 package app.pocketkoan.ui.screens
 
+import android.widget.Toast
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -16,6 +18,8 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -57,9 +61,23 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
 import app.pocketkoan.AppContainer
+import app.pocketkoan.api.WireToolCall
+import app.pocketkoan.api.ApiJson
+import kotlinx.serialization.builtins.ListSerializer
+import java.io.File
+import app.pocketkoan.ui.files.rememberSaveToPhone
+import app.pocketkoan.ui.files.SaveOutcome
+import app.pocketkoan.ui.chat.FILE_TOOLS
+import app.pocketkoan.ui.chat.CreatedFileCard
+import app.pocketkoan.ui.files.FilePreviewDialog
+import app.pocketkoan.tools.PathGuard
+import app.pocketkoan.files.FileActions
+import app.pocketkoan.files.FileKinds
+import androidx.compose.ui.platform.LocalContext
 import app.pocketkoan.R
 import app.pocketkoan.data.db.MessageEntity
 import app.pocketkoan.ui.chat.ChatViewModel
+import app.pocketkoan.ui.chat.ToolArgs
 import app.pocketkoan.ui.chatFailureText
 import app.pocketkoan.ui.MarkdownText
 import app.pocketkoan.ui.rememberMarkwon
@@ -86,12 +104,17 @@ fun ChatScreen(
     val markwon = rememberMarkwon()
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current
+    val noViewerLabel = stringResource(R.string.files_no_viewer)
     val clipboard = LocalClipboardManager.current
     val copiedLabel = stringResource(R.string.chat_copied)
     var input by rememberSaveable { mutableStateOf("") }
     var title by remember { mutableStateOf("") }
     var projectId by remember { mutableStateOf<String?>(null) }
     var copied by remember { mutableStateOf(false) }
+    var saveOutcome by remember { mutableStateOf<SaveOutcome?>(null) }
+    var preview by remember { mutableStateOf<Pair<File, String>?>(null) }
+    val saveFile = rememberSaveToPhone(container) { saveOutcome = it }
 
     // The picker changes the model on another destination; ON_RESUME brings it back.
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -119,6 +142,21 @@ fun ChatScreen(
             else -> false
         }
     }
+    // Tool arguments live in the assistant message that requested them, so the
+    // history can still show the Python code after a restart.
+    val toolArgs: Map<String, String> = remember(visible) {
+        visible.asSequence()
+            .filter { it.role == "assistant" && !it.toolCallsJson.isNullOrBlank() }
+            .flatMap { message ->
+                runCatching {
+                    ApiJson.decodeFromString(
+                        ListSerializer(WireToolCall.serializer()),
+                        message.toolCallsJson.orEmpty(),
+                    )
+                }.getOrDefault(emptyList()).asSequence()
+            }
+            .associate { it.id to it.function.arguments }
+    }
     // A live card is only for a tool that has no persisted row yet.
     val liveTools = ui.tools.filter { tool ->
         visible.none { it.role == "tool" && it.toolCallId == tool.id }
@@ -128,8 +166,14 @@ fun ChatScreen(
         liveTools.size +
         (if (ui.error != null) 1 else 0)
 
-    LaunchedEffect(visible.size, ui.streaming.length, liveTools.size, ui.error) {
-        if (total > 0) listState.scrollToItem(total - 1)
+    LaunchedEffect(total, ui.streaming.length) {
+        if (total == 0) return@LaunchedEffect
+        // Follow new output only when the reader is already at the end: a token stream
+        // must not yank someone who scrolled up to re-read an earlier derivation.
+        val info = listState.layoutInfo
+        val lastVisible = info.visibleItemsInfo.lastOrNull()
+        val nearEnd = lastVisible == null || lastVisible.index >= info.totalItemsCount - 2
+        if (nearEnd) listState.scrollToItem(total - 1)
     }
 
     Column(
@@ -186,6 +230,7 @@ fun ChatScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .weight(1f)
+                    .verticalScroll(rememberScrollState())
                     .padding(24.dp),
                 verticalArrangement = Arrangement.Center,
             ) {
@@ -193,6 +238,16 @@ fun ChatScreen(
                     text = stringResource(R.string.chat_empty),
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+                Spacer(Modifier.height(20.dp))
+                SuggestionChip(
+                    text = stringResource(R.string.chat_suggestion_ode),
+                ) { input = it }
+                SuggestionChip(
+                    text = stringResource(R.string.chat_suggestion_crypto),
+                ) { input = it }
+                SuggestionChip(
+                    text = stringResource(R.string.chat_suggestion_docx),
+                ) { input = it }
             }
         } else {
             Box(modifier = Modifier.weight(1f)) {
@@ -206,6 +261,11 @@ fun ChatScreen(
                         MessageBubble(
                             message = message,
                             markwon = markwon,
+                            toolArgs = message.toolCallId?.let { toolArgs[it] },
+                            projectId = projectId,
+                            container = container,
+                            onSaveFile = saveFile,
+                            onPreviewFile = { file, path -> preview = file to path },
                             onCopy = {
                                 clipboard.setText(AnnotatedString(message.content))
                                 copied = true
@@ -218,7 +278,13 @@ fun ChatScreen(
                         }
                     }
                     items(liveTools, key = { "tool-${it.id}" }) { tool ->
-                        ToolCard(tool)
+                        ToolCard(
+                            tool = tool,
+                            projectId = projectId,
+                            container = container,
+                            onSaveFile = saveFile,
+                            onPreviewFile = { file, path -> preview = file to path },
+                        )
                     }
                     ui.error?.let { error ->
                         item(key = "error") {
@@ -238,6 +304,14 @@ fun ChatScreen(
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.error,
                                     )
+                                    if (!ui.running) {
+                                        TextButton(
+                                            onClick = vm::retry,
+                                            contentPadding = PaddingValues(horizontal = 0.dp),
+                                        ) {
+                                            Text(stringResource(R.string.chat_retry))
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -302,16 +376,36 @@ fun ChatScreen(
             onStop = vm::stop,
         )
     }
+
+    preview?.let { (file, path) ->
+        FilePreviewDialog(
+            file = file,
+            displayPath = path,
+            onDismiss = { preview = null },
+            onOpen = {
+                if (!FileActions.open(context, file)) {
+                    Toast.makeText(context, noViewerLabel, Toast.LENGTH_LONG).show()
+                }
+            },
+            onShare = { FileActions.share(context, file) },
+            onSave = { saveFile(file) },
+        )
+    }
 }
 
 @Composable
 private fun MessageBubble(
     message: MessageEntity,
     markwon: Markwon,
+    toolArgs: String?,
+    projectId: String?,
+    container: AppContainer,
+    onSaveFile: (File) -> Unit,
+    onPreviewFile: (File, String) -> Unit,
     onCopy: () -> Unit,
 ) {
     if (message.role == "tool") {
-        ToolHistoryCard(message)
+        ToolHistoryCard(message, toolArgs, projectId, container, onSaveFile, onPreviewFile)
         return
     }
     val isUser = message.role == "user"
@@ -351,14 +445,64 @@ private fun MessageBubble(
     }
 }
 
+/**
+ * Renders the Open / Share / Save row for a file the tool just wrote. Hidden when the
+ * path cannot be resolved inside the project.
+ */
 @Composable
-private fun ToolHistoryCard(message: MessageEntity) {
+private fun ToolFileCard(
+    toolName: String,
+    args: String?,
+    projectId: String?,
+    container: AppContainer,
+    onSaveFile: (File) -> Unit,
+    onPreviewFile: (File, String) -> Unit,
+) {
+    val context = LocalContext.current
+    if (projectId == null || args.isNullOrBlank()) return
+    if (toolName !in FILE_TOOLS) return
+    val relative = ToolArgs.path(args) ?: return
+    // A paragraph written to a scratch .json does not deserve a card; a deliverable does.
+    if (!FileKinds.isDeliverable(relative)) return
+    val root = remember(projectId) { container.projectDirById(projectId) }
+
+    val file = remember(root, relative) {
+        runCatching { PathGuard.resolve(root, relative) }.getOrNull()
+    } ?: return
+    if (!file.isFile) return
+
+    Spacer(Modifier.height(8.dp))
+    val noViewer = stringResource(R.string.files_no_viewer)
+    CreatedFileCard(
+        file = file,
+        displayPath = relative,
+        onPreview = { onPreviewFile(file, relative) },
+        onOpen = {
+            if (!FileActions.open(context, file)) {
+                Toast.makeText(context, noViewer, Toast.LENGTH_LONG).show()
+            }
+        },
+        onShare = { FileActions.share(context, file) },
+        onSave = { onSaveFile(file) },
+    )
+}
+
+@Composable
+private fun ToolHistoryCard(
+    message: MessageEntity,
+    args: String?,
+    projectId: String?,
+    container: AppContainer,
+    onSaveFile: (File) -> Unit,
+    onPreviewFile: (File, String) -> Unit,
+) {
     Card(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(12.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
     ) {
         Column(Modifier.padding(12.dp)) {
+            val failed = message.content.startsWith("ERROR")
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -368,7 +512,6 @@ private fun ToolHistoryCard(message: MessageEntity) {
                     style = MaterialTheme.typography.titleSmall,
                     fontFamily = FontFamily.Monospace,
                 )
-                val failed = message.content.startsWith("ERROR")
                 Text(
                     text = stringResource(
                         if (failed) R.string.tool_failed else R.string.tool_done,
@@ -381,6 +524,10 @@ private fun ToolHistoryCard(message: MessageEntity) {
                     },
                 )
             }
+            if (!args.isNullOrBlank()) {
+                Spacer(Modifier.height(6.dp))
+                CodeBlock(code = ToolArgs.display(message.toolName.orEmpty(), args), running = false)
+            }
             if (message.content.isNotBlank()) {
                 Spacer(Modifier.height(6.dp))
                 Text(
@@ -389,6 +536,16 @@ private fun ToolHistoryCard(message: MessageEntity) {
                     fontFamily = FontFamily.Monospace,
                     maxLines = 8,
                     overflow = TextOverflow.Ellipsis,
+                )
+            }
+            if (!failed && message.toolName in FILE_TOOLS) {
+                ToolFileCard(
+                    toolName = message.toolName.orEmpty(),
+                    args = args,
+                    projectId = projectId,
+                    container = container,
+                    onSaveFile = onSaveFile,
+                    onPreviewFile = onPreviewFile,
                 )
             }
         }
@@ -413,7 +570,53 @@ private fun AssistantBubble(text: String, markwon: Markwon) {
 }
 
 @Composable
-private fun ToolCard(tool: ChatViewModel.ToolUi) {
+private fun SuggestionChip(text: String, onClick: (String) -> Unit) {
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 4.dp)
+            .clickable { onClick(text) },
+        shape = RoundedCornerShape(10.dp),
+        color = MaterialTheme.colorScheme.surface,
+    ) {
+        Text(
+            text = text,
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurface,
+        )
+    }
+}
+
+@Composable
+private fun CodeBlock(code: String, running: Boolean) {
+    Surface(
+        shape = RoundedCornerShape(8.dp),
+        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+    ) {
+        Text(
+            text = code,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 10.dp, vertical = 8.dp),
+            style = MaterialTheme.typography.bodySmall,
+            fontFamily = FontFamily.Monospace,
+            color = MaterialTheme.colorScheme.onSurface,
+            // While the tool runs, show the whole call; afterwards keep it short.
+            maxLines = if (running) 14 else 8,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+@Composable
+private fun ToolCard(
+    tool: ChatViewModel.ToolUi,
+    projectId: String?,
+    container: AppContainer,
+    onSaveFile: (File) -> Unit,
+    onPreviewFile: (File, String) -> Unit,
+) {
     val status = when (tool.status) {
         ChatViewModel.ToolStatus.RUNNING -> stringResource(R.string.tool_running)
         ChatViewModel.ToolStatus.DONE -> stringResource(R.string.tool_done)
@@ -447,13 +650,9 @@ private fun ToolCard(tool: ChatViewModel.ToolUi) {
             }
             if (tool.arguments.isNotBlank() && tool.arguments != "{}") {
                 Spacer(Modifier.height(6.dp))
-                Text(
-                    text = tool.arguments,
-                    style = MaterialTheme.typography.bodySmall,
-                    fontFamily = FontFamily.Monospace,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 3,
-                    overflow = TextOverflow.Ellipsis,
+                CodeBlock(
+                    code = ToolArgs.display(tool.name, tool.arguments),
+                    running = tool.status == ChatViewModel.ToolStatus.RUNNING,
                 )
             }
             if (tool.output.isNotBlank()) {
@@ -464,6 +663,16 @@ private fun ToolCard(tool: ChatViewModel.ToolUi) {
                     fontFamily = FontFamily.Monospace,
                     maxLines = 8,
                     overflow = TextOverflow.Ellipsis,
+                )
+            }
+            if (tool.status == ChatViewModel.ToolStatus.DONE && tool.name in FILE_TOOLS) {
+                ToolFileCard(
+                    toolName = tool.name,
+                    args = tool.arguments,
+                    projectId = projectId,
+                    container = container,
+                    onSaveFile = onSaveFile,
+                    onPreviewFile = onPreviewFile,
                 )
             }
         }

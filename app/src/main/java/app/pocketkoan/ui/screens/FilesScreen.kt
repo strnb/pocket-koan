@@ -1,11 +1,12 @@
 package app.pocketkoan.ui.screens
 
-import android.Manifest
-import android.content.Intent
-import android.content.pm.PackageManager
-import android.os.Build
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.clickable
+import android.widget.Toast
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.wrapContentHeight
+import app.pocketkoan.files.FileIcon
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -15,9 +16,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBarsPadding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
@@ -36,24 +35,26 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.core.content.ContextCompat
-import androidx.core.content.FileProvider
-import androidx.core.net.toUri
-import androidx.documentfile.provider.DocumentFile
 import androidx.lifecycle.viewmodel.compose.viewModel
 import app.pocketkoan.AppContainer
 import app.pocketkoan.R
-import app.pocketkoan.files.MimeTypes
+import app.pocketkoan.files.FileActions
 import app.pocketkoan.files.ProjectFile
 import app.pocketkoan.files.ProjectFiles
+import app.pocketkoan.ui.files.FilePreviewDialog
 import app.pocketkoan.ui.files.FilesViewModel
+import app.pocketkoan.ui.files.SaveOutcome
+import app.pocketkoan.ui.files.rememberSaveToPhone
 import app.pocketkoan.ui.viewModelFactoryFor
+import androidx.documentfile.provider.DocumentFile
+import androidx.core.net.toUri
 
 /**
  * Files the agent produced in a project. Saving copies them out of the sandbox into
@@ -73,31 +74,12 @@ fun FilesScreen(
         },
     )
     val ui = vm.ui
-    var pendingSave by remember { mutableStateOf<ProjectFile?>(null) }
-
-    val permissionLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.RequestPermission(),
-    ) { granted ->
-        val file = pendingSave
-        pendingSave = null
-        if (granted && file != null) vm.save(file)
-    }
+    var outcome by remember { mutableStateOf<SaveOutcome?>(null) }
+    var preview by remember { mutableStateOf<ProjectFile?>(null) }
+    val save = rememberSaveToPhone(container) { outcome = it }
+    val noViewer = stringResource(R.string.files_no_viewer)
 
     LaunchedEffect(projectId) { vm.refresh() }
-
-    fun save(file: ProjectFile) {
-        val needsPermission = Build.VERSION.SDK_INT < Build.VERSION_CODES.Q &&
-            ContextCompat.checkSelfPermission(
-                context,
-                Manifest.permission.WRITE_EXTERNAL_STORAGE,
-            ) != PackageManager.PERMISSION_GRANTED
-        if (needsPermission) {
-            pendingSave = file
-            permissionLauncher.launch(Manifest.permission.WRITE_EXTERNAL_STORAGE)
-        } else {
-            vm.save(file)
-        }
-    }
 
     Column(
         modifier = Modifier
@@ -129,17 +111,15 @@ fun FilesScreen(
             modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp),
         )
 
-        ui.message?.let { message ->
-            val text = when (message) {
-                is FilesViewModel.SaveResult.Saved ->
-                    stringResource(R.string.files_saved, message.name, message.location)
-                is FilesViewModel.SaveResult.Failed ->
-                    stringResource(R.string.files_save_failed, message.reason)
+        outcome?.let { result ->
+            val text = when (result) {
+                is SaveOutcome.Saved -> stringResource(R.string.files_saved, result.name, result.location)
+                is SaveOutcome.Failed -> stringResource(R.string.files_save_failed, result.reason)
             }
             Text(
                 text = text,
                 style = MaterialTheme.typography.bodySmall,
-                color = if (message is FilesViewModel.SaveResult.Failed) {
+                color = if (result is SaveOutcome.Failed) {
                     MaterialTheme.colorScheme.error
                 } else {
                     MaterialTheme.colorScheme.primary
@@ -172,9 +152,14 @@ fun FilesScreen(
                 items(ui.files, key = { it.relativePath }) { file ->
                     FileRow(
                         file = file,
-                        saving = ui.saving == file.relativePath,
-                        onSave = { save(file) },
-                        onShare = { shareFile(context, container, file) },
+                        onSave = { save(file.file) },
+                        onShare = { FileActions.share(context, file.file) },
+                        onOpen = {
+                            if (!FileActions.open(context, file.file)) {
+                                Toast.makeText(context, noViewer, Toast.LENGTH_LONG).show()
+                            }
+                        },
+                        onPreview = { preview = file },
                     )
                     HorizontalDivider(
                         thickness = 0.5.dp,
@@ -185,22 +170,46 @@ fun FilesScreen(
             }
         }
     }
+
+    preview?.let { file ->
+        FilePreviewDialog(
+            file = file.file,
+            displayPath = file.relativePath,
+            onDismiss = { preview = null },
+            onOpen = {
+                if (!FileActions.open(context, file.file)) {
+                    Toast.makeText(context, noViewer, Toast.LENGTH_LONG).show()
+                }
+            },
+            onShare = { FileActions.share(context, file.file) },
+            onSave = { save(file.file) },
+        )
+    }
 }
 
 @Composable
 private fun FileRow(
     file: ProjectFile,
-    saving: Boolean,
     onSave: () -> Unit,
     onShare: () -> Unit,
+    onOpen: () -> Unit,
+    onPreview: () -> Unit,
 ) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .clickable(onClick = onPreview)
             .padding(start = 16.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
+        verticalAlignment = Alignment.Top,
     ) {
-        Column(Modifier.weight(1f)) {
+        Spacer(Modifier.height(2.dp))
+        FileIcon(file.file.name, size = 22)
+        Spacer(Modifier.width(10.dp))
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .padding(top = 1.dp),
+        ) {
             Text(
                 text = file.relativePath,
                 style = MaterialTheme.typography.bodyMedium,
@@ -208,42 +217,68 @@ private fun FileRow(
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
-            Spacer(Modifier.height(2.dp))
-            Text(
-                text = ProjectFiles.formatSize(file.size),
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-        IconButton(onClick = onShare) {
-            Icon(
-                imageVector = Icons.Filled.Share,
-                contentDescription = stringResource(R.string.files_share),
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-        IconButton(onClick = onSave, enabled = !saving) {
-            Icon(
-                painter = painterResource(R.drawable.ic_download),
-                contentDescription = stringResource(R.string.files_save),
-                tint = if (saving) {
-                    MaterialTheme.colorScheme.onSurfaceVariant
-                } else {
-                    MaterialTheme.colorScheme.primary
-                },
+            FileActionsRow(
+                size = ProjectFiles.formatSize(file.size),
+                onOpen = onOpen,
+                onShare = onShare,
+                onSave = onSave,
             )
         }
     }
 }
 
-private fun shareFile(context: android.content.Context, container: AppContainer, file: ProjectFile) {
-    val uri = FileProvider.getUriForFile(context, "${context.packageName}.files", file.file)
-    val intent = Intent(Intent.ACTION_SEND).apply {
-        type = MimeTypes.of(file.file)
-        putExtra(Intent.EXTRA_STREAM, uri)
-        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+/** The three file actions, shared by the Files screen and chat cards. */
+@Composable
+fun FileActionsRow(
+    size: String?,
+    onOpen: () -> Unit,
+    onShare: () -> Unit,
+    onSave: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        modifier = modifier,
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
+        FileAction(
+            text = stringResource(R.string.files_open),
+            onClick = onOpen,
+        )
+        FileAction(
+            text = stringResource(R.string.files_share),
+            onClick = onShare,
+        )
+        FileAction(
+            text = stringResource(R.string.files_save),
+            onClick = onSave,
+        )
+        if (size != null) {
+            Spacer(Modifier.weight(1f))
+            Text(
+                text = size,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(end = 12.dp),
+            )
+        }
     }
-    context.startActivity(Intent.createChooser(intent, file.relativePath))
+}
+
+/** A text button with a 48 dp touch target so these are easy to hit with a thumb. */
+@Composable
+private fun FileAction(text: String, onClick: () -> Unit) {
+    Text(
+        text = text,
+        modifier = Modifier
+            .clip(RoundedCornerShape(6.dp))
+            .clickable(onClick = onClick)
+            .heightIn(min = 40.dp)
+            .wrapContentHeight(Alignment.CenterVertically)
+            .padding(horizontal = 8.dp),
+        style = MaterialTheme.typography.labelMedium,
+        color = MaterialTheme.colorScheme.primary,
+    )
 }
 
 /** Human label for the current export target, shared by Files and Settings. */

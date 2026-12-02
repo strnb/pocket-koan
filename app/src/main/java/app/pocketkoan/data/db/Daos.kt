@@ -50,10 +50,10 @@ interface SessionDao {
 
 @Dao
 interface MessageDao {
-    @Query("SELECT * FROM messages WHERE sessionId = :sessionId ORDER BY createdAt ASC")
+    @Query("SELECT * FROM messages WHERE sessionId = :sessionId ORDER BY createdAt ASC, rowid ASC")
     fun observe(sessionId: String): Flow<List<MessageEntity>>
 
-    @Query("SELECT * FROM messages WHERE sessionId = :sessionId ORDER BY createdAt ASC")
+    @Query("SELECT * FROM messages WHERE sessionId = :sessionId ORDER BY createdAt ASC, rowid ASC")
     suspend fun list(sessionId: String): List<MessageEntity>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)

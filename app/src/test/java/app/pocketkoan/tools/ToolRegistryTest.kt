@@ -72,6 +72,18 @@ class ToolRegistryTest {
     @Test
     fun exposesToolSpecsForTheModel() {
         val names = registry.specs.map { it.function.name }
-        assertThat(names).containsExactly("list_files", "read_file", "write_file")
+        assertThat(names).containsExactly(
+            "list_files",
+            "read_file",
+            "write_file",
+            "create_docx",
+            "create_pdf",
+        )
+    }
+
+    @Test
+    fun runPythonIsOnlyAdvertisedWhenTheRuntimeExists() {
+        val withoutPython = ToolRegistry(python = null).specs.map { it.function.name }
+        assertThat(withoutPython).doesNotContain("run_python")
     }
 }

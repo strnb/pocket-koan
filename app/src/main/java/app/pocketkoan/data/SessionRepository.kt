@@ -51,7 +51,13 @@ class SessionRepository(
         messages.insert(message)
         val session = sessions.get(sessionId)
         if (session != null && session.title.isBlank()) {
-            sessions.rename(sessionId, text.lineSequence().first().take(60), now)
+            // The first non-blank line reads better than a leading blank one.
+            val title = text.lineSequence()
+                .map { it.trim() }
+                .firstOrNull { it.isNotEmpty() }
+                ?.take(60)
+                ?: ""
+            if (title.isNotEmpty()) sessions.rename(sessionId, title, now)
         }
         return message
     }

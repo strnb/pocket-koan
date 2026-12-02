@@ -23,6 +23,7 @@
     <string name="chat_thinking">Работаю…</string>
     <string name="chat_empty">Задайте вопрос, решите задачу или поработайте с файлами проекта.</string>
     <string name="chat_error">Ошибка запроса</string>
+    <string name="chat_retry">Повторить</string>
 
     <string name="tool_running">Выполняется</string>
     <string name="tool_done">Готово</string>
@@ -99,4 +100,16 @@
     <string name="chat_copy">Копировать</string>
     <string name="chat_copied">Скопировано</string>
     <string name="chat_show_files">Файлы</string>
-    <string name="chat_jump_to_end">К последнему сообщению</string></resources>
+    <string name="chat_jump_to_end">К последнему сообщению</string>    <string name="chat_suggestion_ode">Реши дифференциальное уравнение и проверь ответ</string>
+    <string name="chat_suggestion_crypto">Посчитай 2^256 mod 1000000007 и покажи шаги</string>
+    <string name="chat_suggestion_docx">Сделай Word-документ с таблицей</string>
+    <string name="files_open">Открыть</string>
+    <string name="chat_file_created_size">%1$s · %2$s · готов</string>
+    <string name="files_no_viewer">Нет приложения для просмотра. Сохраните файл и откройте из «Загрузок».</string>
+    <string name="preview_close">Закрыть</string>
+    <string name="preview_page">Страница %1$d</string>
+    <string name="preview_failed">Не удалось прочитать файл.</string>
+    <string name="preview_empty">Файл пуст.</string>
+    <string name="preview_missing">Файл отсутствует</string>
+    <string name="preview_unsupported">Для этого формата нет встроенного просмотра. Используйте «Открыть» или «Сохранить».</string>
+    <string name="preview_tap">Нажмите для просмотра</string></resources>
