@@ -29,12 +29,17 @@ class AgentLoop(
         model: String,
         contextTokens: Long? = null,
     ): Flow<AgentEvent> = flow {
-        val conversation = ToolPairRepair.repair(
-            HistoryBudget.trim(
-                messages = sessions.history(sessionId).mapNotNull { it.toWireMessage() },
-                maxChars = HistoryBudget.maxChars(contextTokens),
-            ),
-        ).toMutableList()
+        val history = sessions.history(sessionId).mapNotNull { it.toWireMessage() }
+        val budget = HistoryBudget.trimDetailed(
+            messages = history,
+            maxChars = HistoryBudget.maxChars(contextTokens),
+        )
+        val conversation = ToolPairRepair.repair(budget.messages).toMutableList()
+        // Tell the model that the start of the conversation is gone, so it can ask again
+        // instead of silently answering the wrong question.
+        HistoryBudget.noticeFor(budget.droppedTurns, history)?.let { notice ->
+            conversation.add(0, WireMessage(role = "system", content = notice))
+        }
 
         repeat(MAX_STEPS) {
             currentCoroutineContext().ensureActive()

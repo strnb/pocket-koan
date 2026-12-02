@@ -69,6 +69,36 @@ class HistoryBudgetTest {
     }
 
     @Test
+    fun reportsHowManyTurnsWereDropped() {
+        val messages = listOf(
+            user("old".repeat(100)),
+            assistant("old answer"),
+            user("new"),
+            assistant("new answer"),
+        )
+
+        val result = HistoryBudget.trimDetailed(messages, maxChars = 200)
+
+        assertThat(result.droppedTurns).isEqualTo(1)
+        assertThat(result.messages.first().content).isEqualTo("new")
+    }
+
+    @Test
+    fun explainsWhatWasDropped() {
+        val history = listOf(user("Реши систему из трёх уравнений"), assistant("ок"))
+
+        val notice = HistoryBudget.noticeFor(1, history)
+
+        assertThat(notice).contains("1 earlier turn")
+        assertThat(notice).contains("Реши систему")
+    }
+
+    @Test
+    fun noNoticeWhenNothingWasDropped() {
+        assertThat(HistoryBudget.noticeFor(0, emptyList())).isNull()
+    }
+
+    @Test
     fun handlesEmptyAndSingleTurnHistory() {
         assertThat(HistoryBudget.trim(emptyList(), 100)).isEmpty()
         val single = listOf(user("only"))

@@ -14,6 +14,11 @@ internal object HistoryBudget {
     /** Share of the context window the history may use. */
     private const val HISTORY_SHARE = 0.6
 
+    data class Result(
+        val messages: List<WireMessage>,
+        val droppedTurns: Int,
+    )
+
     fun maxChars(contextTokens: Long?): Int {
         val tokens = contextTokens ?: DEFAULT_CONTEXT_TOKENS
         return (tokens * HISTORY_SHARE * CHARS_PER_TOKEN).toInt()
@@ -24,10 +29,13 @@ internal object HistoryBudget {
      * even when it alone is larger than the budget; the API error is more honest
      * than sending a truncated question.
      */
-    fun trim(messages: List<WireMessage>, maxChars: Int): List<WireMessage> {
-        if (messages.isEmpty()) return messages
+    fun trim(messages: List<WireMessage>, maxChars: Int): List<WireMessage> =
+        trimDetailed(messages, maxChars).messages
+
+    fun trimDetailed(messages: List<WireMessage>, maxChars: Int): Result {
+        if (messages.isEmpty()) return Result(messages, 0)
         val turns = splitIntoTurns(messages)
-        if (turns.size <= 1) return messages
+        if (turns.size <= 1) return Result(messages, 0)
 
         var total = turns.sumOf { turnChars(it) }
         var firstKept = 0
@@ -35,7 +43,30 @@ internal object HistoryBudget {
             total -= turnChars(turns[firstKept])
             firstKept++
         }
-        return turns.drop(firstKept).flatten()
+        if (firstKept == 0) return Result(messages, 0)
+
+        return Result(
+            messages = turns.drop(firstKept).flatten(),
+            droppedTurns = firstKept,
+        )
+    }
+
+    /**
+     * A short notice for the model that the earliest turns were removed, so it can ask
+     * again instead of silently answering the wrong question.
+     */
+    fun noticeFor(droppedTurns: Int, firstDropped: List<WireMessage>): String? {
+        if (droppedTurns == 0) return null
+        val gist = firstDropped
+            .firstOrNull { it.role == "user" }
+            ?.content
+            ?.replace(Regex("\\s+"), " ")
+            ?.trim()
+            ?.take(200)
+            .orEmpty()
+        val suffix = if (gist.isBlank()) "" else " The first request was: \"$gist\"."
+        return "Context note: $droppedTurns earlier turn(s) were removed to fit the window." +
+            suffix + " If that information is needed, ask the user again."
     }
 
     /** A turn starts at a user message and runs until the next one. */
