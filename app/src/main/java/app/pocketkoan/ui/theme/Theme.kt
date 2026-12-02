@@ -35,11 +35,48 @@ private val PocketColors = darkColorScheme(
     onError = Background,
 )
 
+/**
+ * Material defaults read too small on a phone held at arm's length, especially the muted
+ * secondary text. Every step is one size up with more line height.
+ */
 private val PocketTypography = Typography().run {
     copy(
-        titleLarge = titleLarge.copy(fontWeight = FontWeight.SemiBold, letterSpacing = 0.sp),
-        titleMedium = titleMedium.copy(fontWeight = FontWeight.Medium),
-        bodyLarge = bodyLarge.copy(lineHeight = 24.sp),
+        headlineMedium = headlineMedium.copy(fontSize = 29.sp, lineHeight = 36.sp),
+        headlineSmall = headlineSmall.copy(fontSize = 25.sp, lineHeight = 32.sp),
+        titleLarge = titleLarge.copy(
+            fontSize = 23.sp,
+            lineHeight = 30.sp,
+            fontWeight = FontWeight.SemiBold,
+            letterSpacing = 0.sp,
+        ),
+        titleMedium = titleMedium.copy(
+            fontSize = 17.sp,
+            lineHeight = 24.sp,
+            fontWeight = FontWeight.SemiBold,
+        ),
+        titleSmall = titleSmall.copy(
+            fontSize = 15.sp,
+            lineHeight = 21.sp,
+            fontWeight = FontWeight.Medium,
+        ),
+        bodyLarge = bodyLarge.copy(fontSize = 17.sp, lineHeight = 26.sp),
+        bodyMedium = bodyMedium.copy(fontSize = 15.sp, lineHeight = 22.sp),
+        bodySmall = bodySmall.copy(fontSize = 13.sp, lineHeight = 19.sp),
+        labelLarge = labelLarge.copy(
+            fontSize = 15.sp,
+            lineHeight = 20.sp,
+            fontWeight = FontWeight.Medium,
+        ),
+        labelMedium = labelMedium.copy(
+            fontSize = 13.sp,
+            lineHeight = 18.sp,
+            fontWeight = FontWeight.Medium,
+        ),
+        labelSmall = labelSmall.copy(
+            fontSize = 12.sp,
+            lineHeight = 17.sp,
+            fontWeight = FontWeight.Medium,
+        ),
     )
 }
 

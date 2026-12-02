@@ -14,7 +14,7 @@ import io.noties.markwon.ext.latex.JLatexMathPlugin
 import io.noties.markwon.ext.tables.TablePlugin
 import io.noties.markwon.inlineparser.MarkwonInlineParserPlugin
 
-private const val BODY_TEXT_SIZE = 16f
+private const val BODY_TEXT_SIZE = 17f
 private const val INLINE_MATH_SP = 17f
 private const val BLOCK_MATH_SP = 21f
 
