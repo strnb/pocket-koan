@@ -107,11 +107,16 @@
     <string name="chat_file_created_size">%1$s · %2$s · готов</string>
     <string name="files_no_viewer">Нет приложения для просмотра. Сохраните файл и откройте из «Загрузок».</string>
     <string name="preview_close">Закрыть</string>
+    <string name="preview_more_pages">Показаны первые %1$d из %2$d страниц. Остальные — через «Открыть».</string>
     <string name="preview_page">Страница %1$d</string>
     <string name="preview_failed">Не удалось прочитать файл.</string>
     <string name="preview_empty">Файл пуст.</string>
     <string name="preview_missing">Файл отсутствует</string>
     <string name="preview_unsupported">Для этого формата нет встроенного просмотра. Используйте «Открыть» или «Сохранить».</string>
-    <string name="preview_tap">Нажмите для просмотра</string>    <string name="preview_more_pages">Показаны первые %1$d из %2$d страниц. Остальные — через «Открыть».</string>
     <string name="files_saved_fallback">Папка недоступна, сохранено в %1$s</string>
-    <string name="tool_stopped">Остановлено</string></resources>
+    <string name="tool_stopped">Остановлено</string>    <string name="chat_working">Работаю… %1$s</string>
+    <string name="effort_default">по умолчанию</string>
+    <string name="file_show">Показать</string>
+    <string name="file_hide">Скрыть</string>
+    <string name="run_channel_name">Работа агента</string>
+    <string name="run_channel_description">Показывается, пока готовится ответ, чтобы работа не прервалась.</string></resources>

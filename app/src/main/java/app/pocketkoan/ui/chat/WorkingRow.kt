@@ -1,0 +1,67 @@
+package app.pocketkoan.ui.chat
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
+import app.pocketkoan.R
+import kotlinx.coroutines.delay
+
+/** "Работаю… 0:12" with a live clock, so a long run never looks frozen. */
+@Composable
+fun WorkingRow(startedAt: Long, modifier: Modifier = Modifier) {
+    var elapsed by remember(startedAt) { mutableLongStateOf(0L) }
+
+    LaunchedEffect(startedAt) {
+        while (true) {
+            elapsed = ((System.currentTimeMillis() - startedAt) / 1000L).coerceAtLeast(0L)
+            delay(1_000)
+        }
+    }
+
+    Row(
+        modifier = modifier.padding(horizontal = 16.dp, vertical = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        CircularProgressIndicator(
+            strokeWidth = 2.dp,
+            modifier = Modifier.size(12.dp),
+            color = MaterialTheme.colorScheme.primary,
+        )
+        Text(
+            text = stringResource(R.string.chat_working, formatDuration(elapsed)),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Spacer(Modifier.width(0.dp))
+    }
+}
+
+/** m:ss, or h:mm:ss past an hour. */
+internal fun formatDuration(seconds: Long): String {
+    val safe = seconds.coerceAtLeast(0)
+    val hours = safe / 3600
+    val minutes = (safe % 3600) / 60
+    val rest = safe % 60
+    return if (hours > 0) {
+        "%d:%02d:%02d".format(hours, minutes, rest)
+    } else {
+        "%d:%02d".format(minutes, rest)
+    }
+}

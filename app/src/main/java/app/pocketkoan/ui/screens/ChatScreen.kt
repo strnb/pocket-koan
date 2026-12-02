@@ -1,6 +1,7 @@
 package app.pocketkoan.ui.screens
 
 import android.widget.Toast
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -12,25 +13,31 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.KeyboardArrowDown
-import androidx.compose.material3.Button
+import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SmallFloatingActionButton
 import androidx.compose.material3.Surface
@@ -49,7 +56,10 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
@@ -61,30 +71,32 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
 import app.pocketkoan.AppContainer
-import app.pocketkoan.api.WireToolCall
+import app.pocketkoan.R
+import app.pocketkoan.agent.RunFailure
+import app.pocketkoan.agent.ToolRun
 import app.pocketkoan.api.ApiJson
-import kotlinx.serialization.builtins.ListSerializer
-import java.io.File
-import app.pocketkoan.ui.files.rememberSaveToPhone
-import app.pocketkoan.ui.files.SaveOutcome
-import app.pocketkoan.ui.chat.FILE_TOOLS
-import app.pocketkoan.ui.chat.CreatedFileCard
-import app.pocketkoan.ui.files.FilePreviewDialog
-import app.pocketkoan.tools.PathGuard
+import app.pocketkoan.api.WireToolCall
+import app.pocketkoan.data.db.MessageEntity
 import app.pocketkoan.files.FileActions
 import app.pocketkoan.files.FileKinds
-import androidx.compose.ui.platform.LocalContext
-import app.pocketkoan.R
-import app.pocketkoan.data.db.MessageEntity
-import app.pocketkoan.ui.chat.ChatViewModel
-import app.pocketkoan.ui.chat.ToolArgs
-import app.pocketkoan.ui.chatFailureText
+import app.pocketkoan.tools.PathGuard
 import app.pocketkoan.ui.MarkdownText
+import app.pocketkoan.ui.chat.ChatViewModel
+import app.pocketkoan.ui.chat.CreatedFileCard
+import app.pocketkoan.ui.chat.FILE_TOOLS
+import app.pocketkoan.ui.chat.ToolArgs
+import app.pocketkoan.ui.chat.WorkingRow
+import app.pocketkoan.ui.chatFailureText
+import app.pocketkoan.ui.files.FilePreviewDialog
+import app.pocketkoan.ui.files.SaveOutcome
+import app.pocketkoan.ui.files.rememberSaveToPhone
 import app.pocketkoan.ui.rememberMarkwon
 import app.pocketkoan.ui.viewModelFactoryFor
 import io.noties.markwon.Markwon
+import java.io.File
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.serialization.builtins.ListSerializer
 
 @Composable
 fun ChatScreen(
@@ -100,7 +112,7 @@ fun ChatScreen(
         },
     )
     val messages by vm.messages.collectAsState(initial = emptyList())
-    val ui = vm.ui
+    val run by vm.run.collectAsState()
     val markwon = rememberMarkwon()
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
@@ -119,9 +131,13 @@ fun ChatScreen(
     // The picker changes the model on another destination; ON_RESUME brings it back.
     val lifecycleOwner = LocalLifecycleOwner.current
     var model by remember { mutableStateOf(container.settings.model) }
+    var effort by remember { mutableStateOf(container.settings.reasoningEffort(model)) }
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME) model = container.settings.model
+            if (event == Lifecycle.Event.ON_RESUME) {
+                model = container.settings.model
+                effort = container.settings.reasoningEffort(model)
+            }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
@@ -158,15 +174,15 @@ fun ChatScreen(
             .associate { it.id to it.function.arguments }
     }
     // A live card is only for a tool that has no persisted row yet.
-    val liveTools = ui.tools.filter { tool ->
+    val liveTools = run.tools.filter { tool ->
         visible.none { it.role == "tool" && it.toolCallId == tool.id }
     }
     val total = visible.size +
-        (if (ui.streaming.isNotEmpty()) 1 else 0) +
+        (if (run.streaming.isNotEmpty()) 1 else 0) +
         liveTools.size +
-        (if (ui.error != null) 1 else 0)
+        (if (run.error != null) 1 else 0)
 
-    LaunchedEffect(total, ui.streaming.length) {
+    LaunchedEffect(total, run.streaming.length) {
         if (total == 0) return@LaunchedEffect
         // Follow new output only when the reader is already at the end: a token stream
         // must not yank someone who scrolled up to re-read an earlier derivation.
@@ -185,7 +201,7 @@ fun ChatScreen(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 4.dp, vertical = 4.dp),
+                .padding(horizontal = 4.dp, vertical = 2.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             IconButton(onClick = onBack) {
@@ -201,18 +217,6 @@ fun ChatScreen(
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f),
             )
-            if (model.isNotBlank()) {
-                TextButton(onClick = onOpenModels) {
-                    Text(
-                        text = model,
-                        style = MaterialTheme.typography.labelSmall,
-                        fontFamily = FontFamily.Monospace,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.widthIn(max = 132.dp),
-                    )
-                }
-            }
             IconButton(
                 onClick = { projectId?.let(onOpenFiles) },
                 enabled = projectId != null,
@@ -225,29 +229,24 @@ fun ChatScreen(
             }
         }
 
-        if (visible.isEmpty() && ui.streaming.isEmpty() && liveTools.isEmpty()) {
+        if (visible.isEmpty() && run.streaming.isEmpty() && liveTools.isEmpty()) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .weight(1f)
                     .verticalScroll(rememberScrollState())
-                    .padding(24.dp),
+                    .padding(20.dp),
                 verticalArrangement = Arrangement.Center,
             ) {
                 Text(
                     text = stringResource(R.string.chat_empty),
+                    style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                Spacer(Modifier.height(20.dp))
-                SuggestionChip(
-                    text = stringResource(R.string.chat_suggestion_ode),
-                ) { input = it }
-                SuggestionChip(
-                    text = stringResource(R.string.chat_suggestion_crypto),
-                ) { input = it }
-                SuggestionChip(
-                    text = stringResource(R.string.chat_suggestion_docx),
-                ) { input = it }
+                Spacer(Modifier.height(16.dp))
+                SuggestionChip(text = stringResource(R.string.chat_suggestion_ode)) { input = it }
+                SuggestionChip(text = stringResource(R.string.chat_suggestion_crypto)) { input = it }
+                SuggestionChip(text = stringResource(R.string.chat_suggestion_docx)) { input = it }
             }
         } else {
             Box(modifier = Modifier.weight(1f)) {
@@ -272,13 +271,11 @@ fun ChatScreen(
                             },
                         )
                     }
-                    if (ui.streaming.isNotEmpty()) {
-                        item(key = "streaming") {
-                            AssistantBubble(ui.streaming, markwon)
-                        }
+                    if (run.streaming.isNotEmpty()) {
+                        item(key = "streaming") { AssistantBubble(run.streaming, markwon) }
                     }
                     items(liveTools, key = { "tool-${it.id}" }) { tool ->
-                        ToolCard(
+                        LiveToolCard(
                             tool = tool,
                             projectId = projectId,
                             container = container,
@@ -286,34 +283,9 @@ fun ChatScreen(
                             onPreviewFile = { file, path -> preview = file to path },
                         )
                     }
-                    ui.error?.let { error ->
+                    run.error?.let { error ->
                         item(key = "error") {
-                            Card(
-                                colors = CardDefaults.cardColors(
-                                    containerColor = MaterialTheme.colorScheme.surfaceVariant,
-                                ),
-                            ) {
-                                Column(Modifier.padding(12.dp)) {
-                                    Text(
-                                        text = stringResource(R.string.chat_error),
-                                        style = MaterialTheme.typography.titleSmall,
-                                    )
-                                    Spacer(Modifier.height(4.dp))
-                                    Text(
-                                        text = chatFailureText(error),
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.error,
-                                    )
-                                    if (!ui.running) {
-                                        TextButton(
-                                            onClick = vm::retry,
-                                            contentPadding = PaddingValues(horizontal = 0.dp),
-                                        ) {
-                                            Text(stringResource(R.string.chat_retry))
-                                        }
-                                    }
-                                }
-                            }
+                            ErrorCard(error = error, running = run.running, onRetry = vm::retry)
                         }
                     }
                 }
@@ -354,28 +326,6 @@ fun ChatScreen(
             )
         }
 
-        if (ui.running) {
-            Text(
-                text = stringResource(R.string.chat_thinking),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(horizontal = 16.dp),
-            )
-        }
-
-        Composer(
-            value = input,
-            onValueChange = { input = it },
-            running = ui.running,
-            canSend = input.isNotBlank(),
-            onSend = {
-                val text = input
-                input = ""
-                scope.launch { vm.send(text) }
-            },
-            onStop = vm::stop,
-        )
-
         saveOutcome?.let { result ->
             val message = when (result) {
                 is SaveOutcome.Saved -> if (result.fellBackToDownloads) {
@@ -393,9 +343,40 @@ fun ChatScreen(
                 } else {
                     MaterialTheme.colorScheme.primary
                 },
-                modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 6.dp),
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp),
             )
         }
+
+        if (run.running) {
+            WorkingRow(startedAt = run.startedAt)
+        }
+
+        SelectorsRow(
+            model = model,
+            effort = effort,
+            efforts = container.cachedModels()
+                ?.firstOrNull { it.id == model }
+                ?.reasoningEfforts
+                .orEmpty(),
+            onOpenModels = onOpenModels,
+            onEffortChange = { level ->
+                container.settings.setReasoningEffort(model, level)
+                effort = level
+            },
+        )
+
+        Composer(
+            value = input,
+            onValueChange = { input = it },
+            running = run.running,
+            canSend = input.isNotBlank(),
+            onSend = {
+                val text = input
+                input = ""
+                vm.send(text)
+            },
+            onStop = vm::stop,
+        )
     }
 
     preview?.let { (file, path) ->
@@ -414,6 +395,119 @@ fun ChatScreen(
     }
 }
 
+/** Model chip and reasoning effort chip, like the selector row in the desktop client. */
+@Composable
+private fun SelectorsRow(
+    model: String,
+    effort: String?,
+    efforts: List<String>,
+    onOpenModels: () -> Unit,
+    onEffortChange: (String?) -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 12.dp)
+            .wrapContentWidth(Alignment.Start),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        SelectorChip(
+            text = model.ifBlank { stringResource(R.string.settings_no_model) },
+            onClick = onOpenModels,
+        )
+        if (efforts.isNotEmpty()) {
+            var menu by remember { mutableStateOf(false) }
+            Box {
+                SelectorChip(
+                    text = effort ?: stringResource(R.string.effort_default),
+                    onClick = { menu = true },
+                )
+                DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                    DropdownMenuItem(
+                        text = { Text(stringResource(R.string.effort_default)) },
+                        onClick = {
+                            menu = false
+                            onEffortChange(null)
+                        },
+                    )
+                    efforts.forEach { level ->
+                        DropdownMenuItem(
+                            text = { Text(level) },
+                            onClick = {
+                                menu = false
+                                onEffortChange(level)
+                            },
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SelectorChip(text: String, onClick: () -> Unit) {
+    Surface(
+        shape = RoundedCornerShape(8.dp),
+        color = MaterialTheme.colorScheme.surface,
+        modifier = Modifier
+            .clip(RoundedCornerShape(8.dp))
+            .clickable(onClick = onClick),
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = text,
+                style = MaterialTheme.typography.labelMedium,
+                fontFamily = FontFamily.Monospace,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.widthIn(max = 170.dp),
+            )
+            Icon(
+                imageVector = Icons.Filled.KeyboardArrowDown,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(16.dp),
+            )
+        }
+    }
+}
+
+@Composable
+private fun ErrorCard(error: RunFailure, running: Boolean, onRetry: () -> Unit) {
+    Card(
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surfaceVariant,
+        ),
+    ) {
+        Column(Modifier.padding(12.dp)) {
+            Text(
+                text = stringResource(R.string.chat_error),
+                style = MaterialTheme.typography.titleSmall,
+            )
+            Spacer(Modifier.height(4.dp))
+            Text(
+                text = chatFailureText(error),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.error,
+            )
+            if (!running) {
+                TextButton(
+                    onClick = onRetry,
+                    contentPadding = PaddingValues(horizontal = 0.dp),
+                ) {
+                    Text(stringResource(R.string.chat_retry))
+                }
+            }
+        }
+    }
+}
+
 @Composable
 private fun MessageBubble(
     message: MessageEntity,
@@ -426,7 +520,7 @@ private fun MessageBubble(
     onCopy: () -> Unit,
 ) {
     if (message.role == "tool") {
-        ToolHistoryCard(message, toolArgs, projectId, container, onSaveFile, onPreviewFile)
+        HistoryToolCard(message, toolArgs, projectId, container, onSaveFile, onPreviewFile)
         return
     }
     val isUser = message.role == "user"
@@ -436,7 +530,7 @@ private fun MessageBubble(
     ) {
         Column(horizontalAlignment = if (isUser) Alignment.End else Alignment.Start) {
             Surface(
-                modifier = Modifier.widthIn(max = 340.dp),
+                modifier = Modifier.widthIn(max = 360.dp),
                 shape = RoundedCornerShape(14.dp),
                 color = if (isUser) {
                     MaterialTheme.colorScheme.surfaceVariant
@@ -466,9 +560,189 @@ private fun MessageBubble(
     }
 }
 
+@Composable
+private fun HistoryToolCard(
+    message: MessageEntity,
+    args: String?,
+    projectId: String?,
+    container: AppContainer,
+    onSaveFile: (File) -> Unit,
+    onPreviewFile: (File, String) -> Unit,
+) {
+    val stopped = message.content.startsWith("ERROR: the previous run stopped")
+    val failed = message.content.startsWith("ERROR") && !stopped
+    val status = ToolStatusUi(
+        label = stringResource(
+            when {
+                stopped -> R.string.tool_stopped
+                failed -> R.string.tool_failed
+                else -> R.string.tool_done
+            },
+        ),
+        color = when {
+            stopped -> MaterialTheme.colorScheme.onSurfaceVariant
+            failed -> MaterialTheme.colorScheme.error
+            else -> MaterialTheme.colorScheme.primary
+        },
+    )
+    CollapsibleToolCard(
+        name = message.toolName.orEmpty(),
+        status = status,
+        summary = ToolArgs.display(message.toolName.orEmpty(), args.orEmpty()),
+        details = buildString {
+            if (!args.isNullOrBlank()) append(ToolArgs.display(message.toolName.orEmpty(), args))
+            if (message.content.isNotBlank()) {
+                if (isNotEmpty()) append("\n\n")
+                append(message.content.take(1_500))
+            }
+        },
+    ) {
+        if (!failed && message.toolName in FILE_TOOLS) {
+            ToolFileCard(
+                toolName = message.toolName.orEmpty(),
+                args = args,
+                projectId = projectId,
+                container = container,
+                onSaveFile = onSaveFile,
+                onPreviewFile = onPreviewFile,
+            )
+        }
+    }
+}
+
+@Composable
+private fun LiveToolCard(
+    tool: ToolRun,
+    projectId: String?,
+    container: AppContainer,
+    onSaveFile: (File) -> Unit,
+    onPreviewFile: (File, String) -> Unit,
+) {
+    val status = when (tool.status) {
+        ToolRun.ToolStatus.RUNNING -> ToolStatusUi(
+            stringResource(R.string.tool_running),
+            MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        ToolRun.ToolStatus.DONE -> ToolStatusUi(
+            stringResource(R.string.tool_done),
+            MaterialTheme.colorScheme.primary,
+        )
+        ToolRun.ToolStatus.FAILED -> ToolStatusUi(
+            stringResource(R.string.tool_failed),
+            MaterialTheme.colorScheme.error,
+        )
+    }
+    CollapsibleToolCard(
+        name = tool.name,
+        status = status,
+        summary = ToolArgs.display(tool.name, tool.arguments),
+        details = buildString {
+            if (tool.arguments.isNotBlank() && tool.arguments != "{}") {
+                append(ToolArgs.display(tool.name, tool.arguments))
+            }
+            if (tool.output.isNotBlank()) {
+                if (isNotEmpty()) append("\n\n")
+                append(tool.output.take(1_500))
+            }
+        },
+    ) {
+        if (tool.status == ToolRun.ToolStatus.DONE && tool.name in FILE_TOOLS) {
+            ToolFileCard(
+                toolName = tool.name,
+                args = tool.arguments,
+                projectId = projectId,
+                container = container,
+                onSaveFile = onSaveFile,
+                onPreviewFile = onPreviewFile,
+            )
+        }
+    }
+}
+
+private data class ToolStatusUi(val label: String, val color: Color)
+
 /**
- * Renders the Open / Share / Save row for a file the tool just wrote. Hidden when the
- * path cannot be resolved inside the project.
+ * One quiet line per tool call: name, status, and the first line of the call. The full
+ * code and output are behind a tap, so a run with twenty tools does not bury the answer.
+ */
+@Composable
+private fun CollapsibleToolCard(
+    name: String,
+    status: ToolStatusUi,
+    summary: String,
+    details: String,
+    content: @Composable () -> Unit,
+) {
+    var expanded by remember(name, summary) { mutableStateOf(false) }
+    val oneLine = summary.lineSequence().firstOrNull { it.isNotBlank() }.orEmpty()
+
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(10.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+    ) {
+        Column(Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { expanded = !expanded },
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = name,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontFamily = FontFamily.Monospace,
+                )
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    text = oneLine,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+                Text(
+                    text = status.label,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = status.color,
+                )
+                Icon(
+                    imageVector = if (expanded) {
+                        Icons.Filled.KeyboardArrowUp
+                    } else {
+                        Icons.Filled.KeyboardArrowDown
+                    },
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(18.dp),
+                )
+            }
+
+            if (expanded && details.isNotBlank()) {
+                Spacer(Modifier.height(8.dp))
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(8.dp),
+                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+                ) {
+                    Text(
+                        text = details,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                        style = MaterialTheme.typography.bodySmall,
+                        fontFamily = FontFamily.Monospace,
+                    )
+                }
+            }
+
+            content()
+        }
+    }
+}
+
+/**
+ * Renders the Open / Share / Save card for a file the tool wrote. The card is always
+ * visible once the tool finishes, so the result can be checked without leaving the chat.
  */
 @Composable
 private fun ToolFileCard(
@@ -497,7 +771,6 @@ private fun ToolFileCard(
     CreatedFileCard(
         file = file,
         displayPath = relative,
-        onPreview = { onPreviewFile(file, relative) },
         onOpen = {
             if (!FileActions.open(context, file)) {
                 Toast.makeText(context, noViewer, Toast.LENGTH_LONG).show()
@@ -509,80 +782,10 @@ private fun ToolFileCard(
 }
 
 @Composable
-private fun ToolHistoryCard(
-    message: MessageEntity,
-    args: String?,
-    projectId: String?,
-    container: AppContainer,
-    onSaveFile: (File) -> Unit,
-    onPreviewFile: (File, String) -> Unit,
-) {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(12.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-    ) {
-        Column(Modifier.padding(12.dp)) {
-            val stopped = message.content.startsWith("ERROR: the previous run stopped")
-            val failed = message.content.startsWith("ERROR") && !stopped
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                Text(
-                    text = message.toolName.orEmpty(),
-                    style = MaterialTheme.typography.titleSmall,
-                    fontFamily = FontFamily.Monospace,
-                )
-                Text(
-                    text = stringResource(
-                        when {
-                            stopped -> R.string.tool_stopped
-                            failed -> R.string.tool_failed
-                            else -> R.string.tool_done
-                        },
-                    ),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = when {
-                        stopped -> MaterialTheme.colorScheme.onSurfaceVariant
-                        failed -> MaterialTheme.colorScheme.error
-                        else -> MaterialTheme.colorScheme.primary
-                    },
-                )
-            }
-            if (!args.isNullOrBlank()) {
-                Spacer(Modifier.height(6.dp))
-                CodeBlock(code = ToolArgs.display(message.toolName.orEmpty(), args), running = false)
-            }
-            if (message.content.isNotBlank()) {
-                Spacer(Modifier.height(6.dp))
-                Text(
-                    text = message.content.take(600),
-                    style = MaterialTheme.typography.bodySmall,
-                    fontFamily = FontFamily.Monospace,
-                    maxLines = 8,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-            if (!failed && message.toolName in FILE_TOOLS) {
-                ToolFileCard(
-                    toolName = message.toolName.orEmpty(),
-                    args = args,
-                    projectId = projectId,
-                    container = container,
-                    onSaveFile = onSaveFile,
-                    onPreviewFile = onPreviewFile,
-                )
-            }
-        }
-    }
-}
-
-@Composable
 private fun AssistantBubble(text: String, markwon: Markwon) {
     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Start) {
         Surface(
-            modifier = Modifier.widthIn(max = 340.dp),
+            modifier = Modifier.widthIn(max = 360.dp),
             shape = RoundedCornerShape(14.dp),
             color = MaterialTheme.colorScheme.surface,
         ) {
@@ -614,97 +817,7 @@ private fun SuggestionChip(text: String, onClick: (String) -> Unit) {
     }
 }
 
-@Composable
-private fun CodeBlock(code: String, running: Boolean) {
-    Surface(
-        shape = RoundedCornerShape(8.dp),
-        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
-    ) {
-        Text(
-            text = code,
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 10.dp, vertical = 8.dp),
-            style = MaterialTheme.typography.bodySmall,
-            fontFamily = FontFamily.Monospace,
-            color = MaterialTheme.colorScheme.onSurface,
-            // While the tool runs, show the whole call; afterwards keep it short.
-            maxLines = if (running) 14 else 8,
-            overflow = TextOverflow.Ellipsis,
-        )
-    }
-}
-
-@Composable
-private fun ToolCard(
-    tool: ChatViewModel.ToolUi,
-    projectId: String?,
-    container: AppContainer,
-    onSaveFile: (File) -> Unit,
-    onPreviewFile: (File, String) -> Unit,
-) {
-    val status = when (tool.status) {
-        ChatViewModel.ToolStatus.RUNNING -> stringResource(R.string.tool_running)
-        ChatViewModel.ToolStatus.DONE -> stringResource(R.string.tool_done)
-        ChatViewModel.ToolStatus.FAILED -> stringResource(R.string.tool_failed)
-    }
-    val statusColor = when (tool.status) {
-        ChatViewModel.ToolStatus.RUNNING -> MaterialTheme.colorScheme.onSurfaceVariant
-        ChatViewModel.ToolStatus.DONE -> MaterialTheme.colorScheme.primary
-        ChatViewModel.ToolStatus.FAILED -> MaterialTheme.colorScheme.error
-    }
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(12.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-    ) {
-        Column(Modifier.padding(12.dp)) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                Text(
-                    text = tool.name,
-                    style = MaterialTheme.typography.titleSmall,
-                    fontFamily = FontFamily.Monospace,
-                )
-                Text(
-                    text = status,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = statusColor,
-                )
-            }
-            if (tool.arguments.isNotBlank() && tool.arguments != "{}") {
-                Spacer(Modifier.height(6.dp))
-                CodeBlock(
-                    code = ToolArgs.display(tool.name, tool.arguments),
-                    running = tool.status == ChatViewModel.ToolStatus.RUNNING,
-                )
-            }
-            if (tool.output.isNotBlank()) {
-                Spacer(Modifier.height(6.dp))
-                Text(
-                    text = tool.output.take(600),
-                    style = MaterialTheme.typography.bodySmall,
-                    fontFamily = FontFamily.Monospace,
-                    maxLines = 8,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-            if (tool.status == ChatViewModel.ToolStatus.DONE && tool.name in FILE_TOOLS) {
-                ToolFileCard(
-                    toolName = tool.name,
-                    args = tool.arguments,
-                    projectId = projectId,
-                    container = container,
-                    onSaveFile = onSaveFile,
-                    onPreviewFile = onPreviewFile,
-                )
-            }
-        }
-    }
-}
-
+/** The input row: a growing field with a round send button inside it. */
 @Composable
 private fun Composer(
     value: String,
@@ -714,28 +827,76 @@ private fun Composer(
     onSend: () -> Unit,
     onStop: () -> Unit,
 ) {
-    Row(
+    OutlinedTextField(
+        value = value,
+        onValueChange = onValueChange,
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 12.dp, vertical = 8.dp),
-        verticalAlignment = Alignment.Bottom,
-    ) {
-        OutlinedTextField(
-            value = value,
-            onValueChange = onValueChange,
-            modifier = Modifier.weight(1f),
-            placeholder = { Text(stringResource(R.string.chat_input_hint)) },
-            maxLines = 6,
-        )
-        Spacer(Modifier.padding(horizontal = 4.dp))
-        if (running) {
-            OutlinedButton(onClick = onStop) {
-                Text(stringResource(R.string.chat_stop))
+            .padding(horizontal = 12.dp, vertical = 6.dp)
+            .navigationBarsPadding(),
+        placeholder = { Text(stringResource(R.string.chat_input_hint)) },
+        maxLines = 6,
+        shape = RoundedCornerShape(22.dp),
+        trailingIcon = {
+            if (running) {
+                StopButton(onClick = onStop)
+            } else {
+                SendButton(enabled = canSend, onClick = onSend)
             }
+        },
+    )
+}
+
+@Composable
+private fun SendButton(enabled: Boolean, onClick: () -> Unit) {
+    val sendLabel = stringResource(R.string.chat_send)
+    Surface(
+        shape = CircleShape,
+        color = if (enabled) {
+            MaterialTheme.colorScheme.primary
         } else {
-            Button(onClick = onSend, enabled = canSend) {
-                Text(stringResource(R.string.chat_send))
-            }
+            MaterialTheme.colorScheme.surfaceVariant
+        },
+        modifier = Modifier
+            .padding(end = 4.dp)
+            .size(40.dp)
+            .clip(CircleShape)
+            .clickable(enabled = enabled, onClickLabel = sendLabel, onClick = onClick),
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            Icon(
+                painter = painterResource(R.drawable.ic_koan_mark),
+                contentDescription = sendLabel,
+                tint = if (enabled) {
+                    MaterialTheme.colorScheme.onPrimary
+                } else {
+                    MaterialTheme.colorScheme.onSurfaceVariant
+                },
+                modifier = Modifier.size(22.dp),
+            )
+        }
+    }
+}
+
+@Composable
+private fun StopButton(onClick: () -> Unit) {
+    val stopLabel = stringResource(R.string.chat_stop)
+    Surface(
+        shape = CircleShape,
+        color = MaterialTheme.colorScheme.surfaceVariant,
+        modifier = Modifier
+            .padding(end = 4.dp)
+            .size(40.dp)
+            .clip(CircleShape)
+            .clickable(onClickLabel = stopLabel, onClick = onClick),
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            Box(
+                modifier = Modifier
+                    .size(12.dp)
+                    .clip(RoundedCornerShape(2.dp))
+                    .background(MaterialTheme.colorScheme.onSurface),
+            )
         }
     }
 }

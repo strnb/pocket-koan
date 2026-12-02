@@ -106,11 +106,16 @@
     <string name="chat_file_created_size">%1$s · %2$s · ready</string>
     <string name="files_no_viewer">No app can view this file. Use Save, then open it from Downloads.</string>
     <string name="preview_close">Close</string>
+    <string name="preview_more_pages">Showing first %1$d of %2$d pages. Use Open for the rest.</string>
     <string name="preview_page">Page %1$d</string>
     <string name="preview_failed">Could not read this file.</string>
     <string name="preview_empty">The file is empty.</string>
     <string name="preview_missing">File is missing</string>
     <string name="preview_unsupported">No in-app preview for this format. Use Open or Save.</string>
-    <string name="preview_tap">Tap to preview</string>    <string name="preview_more_pages">Showing first %1$d of %2$d pages. Use Open for the rest.</string>
     <string name="files_saved_fallback">Folder unavailable, saved to %1$s</string>
-    <string name="tool_stopped">Stopped</string></resources>
+    <string name="tool_stopped">Stopped</string>    <string name="chat_working">Working… %1$s</string>
+    <string name="effort_default">default</string>
+    <string name="file_show">Show</string>
+    <string name="file_hide">Hide</string>
+    <string name="run_channel_name">Agent runs</string>
+    <string name="run_channel_description">Shown while an answer is being generated, so it is not interrupted.</string></resources>
