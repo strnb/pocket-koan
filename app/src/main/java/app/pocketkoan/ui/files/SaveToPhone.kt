@@ -21,7 +21,11 @@ import kotlinx.coroutines.launch
 
 /** Where a saved file ended up, or why it did not. */
 sealed interface SaveOutcome {
-    data class Saved(val name: String, val location: String) : SaveOutcome
+    data class Saved(
+        val name: String,
+        val location: String,
+        val fellBackToDownloads: Boolean = false,
+    ) : SaveOutcome
     data class Failed(val reason: String) : SaveOutcome
 }
 
@@ -41,10 +45,17 @@ fun rememberSaveToPhone(
     fun save(file: File) {
         scope.launch {
             val tree = container.settings.exportTreeUri.takeIf { it.isNotBlank() }?.let(Uri::parse)
-            val outcome = runCatching {
+            val result = runCatching {
                 container.exports.save(file, file.name, MimeTypes.of(file), tree)
-            }.fold(
-                onSuccess = { SaveOutcome.Saved(it.displayName, it.location) },
+            }
+            result.getOrNull()?.let { saved ->
+                // A folder that disappeared is useless as a setting; reset it.
+                if (saved.fellBackToDownloads) container.settings.exportTreeUri = ""
+            }
+            val outcome = result.fold(
+                onSuccess = {
+                    SaveOutcome.Saved(it.displayName, it.location, it.fellBackToDownloads)
+                },
                 onFailure = { SaveOutcome.Failed(it.message ?: "Could not save the file") },
             )
             onOutcome(outcome)

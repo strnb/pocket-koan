@@ -12,7 +12,12 @@ import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-data class SavedFile(val displayName: String, val location: String)
+data class SavedFile(
+    val displayName: String,
+    val location: String,
+    /** True when the chosen folder was gone and the default Downloads folder was used. */
+    val fellBackToDownloads: Boolean = false,
+)
 
 /**
  * Copies a file out of the app sandbox into a place the user can find: the default
@@ -28,12 +33,14 @@ class ExportStore(private val context: Context) {
     suspend fun save(source: File, displayName: String, mime: String, treeUri: Uri?): SavedFile =
         withContext(Dispatchers.IO) {
             val safeName = sanitizeName(displayName)
-            if (treeUri != null) {
-                val tree = DocumentFile.fromTreeUri(context, treeUri)
-                    ?: error("The selected folder is no longer available")
+            val tree = treeUri?.let { DocumentFile.fromTreeUri(context, it) }
+            if (tree != null) {
                 saveToTree(tree, source, availableName(tree, safeName), mime)
             } else {
+                // The chosen folder can disappear (SD card removed, permission revoked).
+                // Falling back beats an error the user cannot fix from here.
                 saveToDownloads(source, availableName(null, safeName), mime)
+                    .copy(fellBackToDownloads = treeUri != null)
             }
         }
 

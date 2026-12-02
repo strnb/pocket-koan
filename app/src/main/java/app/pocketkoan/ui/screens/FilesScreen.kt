@@ -113,7 +113,11 @@ fun FilesScreen(
 
         outcome?.let { result ->
             val text = when (result) {
-                is SaveOutcome.Saved -> stringResource(R.string.files_saved, result.name, result.location)
+                is SaveOutcome.Saved -> if (result.fellBackToDownloads) {
+                    stringResource(R.string.files_saved_fallback, result.location)
+                } else {
+                    stringResource(R.string.files_saved, result.name, result.location)
+                }
                 is SaveOutcome.Failed -> stringResource(R.string.files_save_failed, result.reason)
             }
             Text(
