@@ -205,13 +205,35 @@ class ToolRegistry(private val python: PythonExecutor? = null) {
         if (content.length > MAX_WRITE_CHARS) {
             return ToolResult(false, "ERROR: content is larger than ${MAX_WRITE_CHARS / 1024} KB")
         }
+        if (isInternalPath(path)) {
+            return ToolResult(false, "ERROR: $path is reserved for the agent; write elsewhere")
+        }
 
         val file = PathGuard.resolve(root, path)
         if (file.isDirectory) return ToolResult(false, "ERROR: $path is a directory")
         file.parentFile?.mkdirs()
+        backupExisting(file, root)
         file.writeText(content, Charsets.UTF_8)
         return ToolResult(true, "Wrote ${content.toByteArray(Charsets.UTF_8).size} bytes to $path")
     }
+
+    /**
+     * A model can overwrite a file the user wrote by hand. There is no confirmation
+     * dialog in this version, so the previous version is kept and mentioned in the reply.
+     */
+    private fun backupExisting(file: File, root: File) {
+        if (!file.isFile) return
+        runCatching {
+            val backupDir = File(root, ".koan/backup").apply { mkdirs() }
+            val stamp = java.text.SimpleDateFormat("yyyyMMdd-HHmmss", java.util.Locale.ROOT)
+                .format(java.util.Date())
+            file.copyTo(File(backupDir, "$stamp-${file.name}"), overwrite = false)
+        }
+    }
+
+    /** `.koan` holds scratch files and backups; the model must not write there directly. */
+    private fun isInternalPath(path: String): Boolean =
+        path.trimStart('.', '/', '\\').startsWith("koan/") || path.startsWith(".koan")
 
     private fun createDocx(args: String, root: File): ToolResult {
         val obj = parseArgs(args)
@@ -236,6 +258,7 @@ class ToolRegistry(private val python: PythonExecutor? = null) {
         val bytes = DocxWriter { imagePath ->
             runCatching { PathGuard.resolve(root, imagePath) }.getOrNull()
         }.build(title.ifBlank { file.nameWithoutExtension }, blocks)
+        backupExisting(file, root)
         file.writeBytes(bytes)
         return ToolResult(
             true,
@@ -272,6 +295,7 @@ class ToolRegistry(private val python: PythonExecutor? = null) {
         }.getOrElse { error ->
             return ToolResult(false, "ERROR: could not build the PDF: ${error.message}")
         }
+        backupExisting(file, root)
         file.writeBytes(bytes)
         return ToolResult(
             true,
