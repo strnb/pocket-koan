@@ -54,6 +54,7 @@ fun ProjectsScreen(
     var showNewDialog by remember { mutableStateOf(false) }
     var pendingDelete by remember { mutableStateOf<ProjectEntity?>(null) }
     var newName by remember { mutableStateOf("") }
+    val untitled = stringResource(R.string.projects_untitled)
 
     fun openProject(project: ProjectEntity) {
         scope.launch { container.projects.touch(project.id) }
@@ -131,7 +132,7 @@ fun ProjectsScreen(
             confirmButton = {
                 TextButton(
                     onClick = {
-                        val name = newName.trim().ifBlank { "Untitled" }
+                        val name = newName.trim().ifBlank { untitled }
                         showNewDialog = false
                         newName = ""
                         scope.launch {

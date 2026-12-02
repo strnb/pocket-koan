@@ -61,32 +61,38 @@ class ChatViewModel(
 
     fun send(text: String) {
         val trimmed = text.trim()
-        if (trimmed.isEmpty() || ui.running) return
+        if (trimmed.isEmpty()) return
+        start(userText = trimmed)
+    }
 
-        val apiKey = container.secrets.load()
-        val model = container.settings.model
-        when {
-            apiKey.isNullOrBlank() -> {
-                ui = ui.copy(error = UiFailure.Local(LocalReason.NO_KEY))
-                return
-            }
-            model.isBlank() -> {
-                ui = ui.copy(error = UiFailure.Local(LocalReason.NO_MODEL))
-                return
-            }
+    /** Re-runs the history as it stands. The user's last message is already stored. */
+    fun retry() = start(userText = null)
+
+    private fun start(userText: String?) {
+        if (ui.running) return
+        if (container.settings.model.isBlank()) {
+            ui = ui.copy(error = UiFailure.Local(LocalReason.NO_MODEL))
+            return
         }
 
+        val model = container.settings.model
         val runId = ++runGeneration
         job = viewModelScope.launch {
             val partial = StringBuilder()
             var persistedByAgent = false
             try {
+                // Keystore decryption is not free; keep it off the main thread.
+                val apiKey = container.secrets.load()
+                if (apiKey.isNullOrBlank()) {
+                    ui = ui.copy(error = UiFailure.Local(LocalReason.NO_KEY))
+                    return@launch
+                }
                 val session = container.sessions.get(sessionId) ?: return@launch
                 val project = container.projects.get(session.projectId) ?: return@launch
                 val projectRoot: File = container.projectDir(project)
                 container.projects.touch(project.id)
 
-                container.sessions.addUserMessage(sessionId, trimmed)
+                if (userText != null) container.sessions.addUserMessage(sessionId, userText)
                 ui = UiState(running = true)
 
                 container.agent.run(

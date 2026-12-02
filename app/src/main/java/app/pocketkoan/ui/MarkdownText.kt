@@ -74,6 +74,9 @@ fun MarkdownText(
         update = { view ->
             view.setTextColor(textColor)
             markwon.setMarkdown(view, normalizeInlineLatex(markdown))
+            // Markwon installs LinkMovementMethod when links are present; links from model
+            // output must not open arbitrary schemes.
+            view.movementMethod = SafeLinkMovementMethod()
         },
     )
 }

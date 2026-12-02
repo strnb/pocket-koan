@@ -15,8 +15,13 @@ import app.pocketkoan.data.db.PocketDatabase
 import app.pocketkoan.data.db.ProjectEntity
 import app.pocketkoan.files.ExportStore
 import app.pocketkoan.security.SecretStore
+import app.pocketkoan.tools.ChaquopyExecutor
 import app.pocketkoan.tools.ToolRegistry
 import java.io.File
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 
 class AppContainer(context: Context) {
     val context: Context = context.applicationContext
@@ -31,10 +36,28 @@ class AppContainer(context: Context) {
     val sessions = SessionRepository(database.sessionDao(), database.messageDao())
     val settings = SettingsStore(appContext)
     val secrets = SecretStore(appContext)
-    val tools = ToolRegistry()
+    val tools = ToolRegistry(ChaquopyExecutor(appContext))
     val client = OpenCodeClient()
     val agent = AgentLoop(client, tools, sessions)
     val exports = ExportStore(appContext)
+
+    init {
+        // Python scratch folders are temporary by definition; do not let them pile up.
+        pruneScratch()
+    }
+
+    private fun pruneScratch() {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        scope.launch {
+            val cutoff = System.currentTimeMillis() - SCRATCH_TTL_MILLIS
+            val projects = File(appContext.filesDir, "projects").listFiles() ?: return@launch
+            projects.forEach { project ->
+                File(project, ".koan/tmp").listFiles()?.forEach { run ->
+                    if (run.lastModified() < cutoff) run.deleteRecursively()
+                }
+            }
+        }
+    }
 
     private var modelCache: List<ModelInfo>? = null
 
@@ -85,6 +108,9 @@ class AppContainer(context: Context) {
     }
 
     private companion object {
+        /** Scratch folders older than this are removed on launch. */
+        const val SCRATCH_TTL_MILLIS = 24L * 60 * 60 * 1000
+
         /** Long enough to skip a fetch on every screen switch, short enough to notice catalog changes. */
         const val CATALOG_TTL_MILLIS = 30 * 60 * 1000L
     }

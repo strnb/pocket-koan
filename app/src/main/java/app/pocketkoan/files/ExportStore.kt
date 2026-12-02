@@ -27,19 +27,57 @@ class ExportStore(private val context: Context) {
 
     suspend fun save(source: File, displayName: String, mime: String, treeUri: Uri?): SavedFile =
         withContext(Dispatchers.IO) {
-            val name = uniqueName(displayName)
+            val safeName = sanitizeName(displayName)
             if (treeUri != null) {
-                saveToTree(treeUri, source, name, mime)
+                val tree = DocumentFile.fromTreeUri(context, treeUri)
+                    ?: error("The selected folder is no longer available")
+                saveToTree(tree, source, availableName(tree, safeName), mime)
             } else {
-                saveToDownloads(source, name, mime)
+                saveToDownloads(source, availableName(null, safeName), mime)
             }
+        }
+
+    /**
+     * Keeps the original name unless it is taken. A timestamp is added only on a real
+     * collision, so the common case is `report.docx`, not `report-1796210770192.docx`.
+     */
+    private fun availableName(tree: DocumentFile?, name: String): String {
+        if (!exists(tree, name)) return name
+        val dot = name.lastIndexOf('.')
+        val stamp = System.currentTimeMillis()
+        return if (dot <= 0) "$name-$stamp" else "${name.take(dot)}-$stamp${name.substring(dot)}"
+    }
+
+    private fun exists(tree: DocumentFile?, name: String): Boolean =
+        if (tree != null) {
+            tree.findFile(name) != null
+        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val projection = arrayOf(MediaStore.Downloads._ID)
+            val selection = "${MediaStore.Downloads.DISPLAY_NAME} = ? AND " +
+                "${MediaStore.Downloads.RELATIVE_PATH} = ?"
+            val args = arrayOf(name, "${defaultLocation()}/")
+            context.contentResolver.query(
+                MediaStore.Downloads.EXTERNAL_CONTENT_URI,
+                projection,
+                selection,
+                args,
+                null,
+            )?.use { it.count > 0 } ?: false
+        } else {
+            File(
+                Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS),
+                "$FOLDER_NAME/$name",
+            ).exists()
         }
 
     // Lint cannot see through the elvis into `use`; the stream is closed below.
     @Suppress("Recycle")
-    private fun saveToTree(treeUri: Uri, source: File, name: String, mime: String): SavedFile {
-        val tree = DocumentFile.fromTreeUri(context, treeUri)
-            ?: error("The selected folder is no longer available")
+    private fun saveToTree(
+        tree: DocumentFile,
+        source: File,
+        name: String,
+        mime: String,
+    ): SavedFile {
         val target = tree.createFile(mime, name)
             ?: error("Could not create the file in the selected folder")
         (context.contentResolver.openOutputStream(target.uri)
@@ -91,18 +129,22 @@ class ExportStore(private val context: Context) {
         }
     }
 
-    /** Keeps both files when the same name is exported twice. */
-    private fun uniqueName(name: String): String {
-        val stamp = System.currentTimeMillis()
-        val dot = name.lastIndexOf('.')
-        return if (dot <= 0) {
-            "${name}-$stamp"
-        } else {
-            "${name.take(dot)}-$stamp${name.substring(dot)}"
-        }
-    }
-
     companion object {
         const val FOLDER_NAME = "PocketKoan"
+
+        /**
+         * The file name may come from model output. Separators, control characters and
+         * reserved characters are replaced so nothing can escape the target folder or
+         * break the media store.
+         */
+        internal fun sanitizeName(name: String): String {
+            val cleaned = name
+                .replace(Regex("[\\\\/:*?\"<>|]"), "_")
+                .filter { it.code >= 0x20 }
+                .trim()
+                .trim('.')
+                .take(120)
+            return cleaned.ifBlank { "file-${System.currentTimeMillis()}" }
+        }
     }
 }

@@ -18,7 +18,17 @@ import javax.crypto.spec.GCMParameterSpec
 class SecretStore(context: Context) {
     private val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
-    fun hasKey(): Boolean = prefs.contains(KEY_CIPHERTEXT)
+    /**
+     * True only when a stored key can actually be decrypted. The Keystore entry can be
+     * lost (restored backup, vendor reset); reporting a key that no longer works would
+     * send the user into a chat that fails with "key not found".
+     */
+    fun hasKey(): Boolean {
+        if (!prefs.contains(KEY_CIPHERTEXT)) return false
+        if (load() != null) return true
+        clear()
+        return false
+    }
 
     fun save(apiKey: String) {
         val cipher = Cipher.getInstance(TRANSFORMATION)
