@@ -2,6 +2,7 @@
 
 [![ci](https://github.com/strnb/pocket-koan/actions/workflows/ci.yml/badge.svg)](https://github.com/strnb/pocket-koan/actions/workflows/ci.yml)
 [![license: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+[![release](https://img.shields.io/github/v/release/strnb/pocket-koan)](https://github.com/strnb/pocket-koan/releases/latest)
 
 **Агент для Android, который работает прямо на телефоне и использует вашу подписку OpenCode.
 Без компьютера, без сервера, без удалённого воркспейса.**
@@ -16,9 +17,27 @@ Pocket Koan крутит весь агентский цикл на телефо�
 
 ---
 
+## Скачать
+
+**[Последний релиз →](https://github.com/strnb/pocket-koan/releases/latest)**
+
+`PocketKoan-0.1.0-arm64.apk` — 36,5 МБ, подписан, SHA-256 рядом с файлом.
+
+Установка на телефон:
+
+1. Откройте страницу релиза на телефоне и скачайте APK.
+2. Chrome предупредит про файлы такого типа — это стандартно для любого APK.
+3. Откройте файл и разрешите установку из этого источника.
+4. Если Play Protect предупредит — «Всё равно установить».
+
+Требования: **Android 8.0+**, **ARM64** (все современные телефоны). Для эмулятора x86_64
+соберите из исходников с `-Pabi=x86_64`.
+
+---
+
 ## Что уже умеет
 
-MVP `0.1.0`: основной цикл работает и покрыт тестами. Дальше — математика и документы.
+Версия `0.1.0`: основной цикл, математика и документы работают и покрыты тестами.
 
 | Возможность | Сейчас | Дальше |
 | --- | --- | --- |
@@ -62,7 +81,7 @@ MVP `0.1.0`: основной цикл работает и покрыт тест
 
 ## Установка
 
-1. Скачайте APK из раздела **Releases** на GitHub.
+1. Скачайте `PocketKoan-0.1.0-arm64.apk` из раздела **Releases** на GitHub.
 2. Разрешите установку из источника (браузер или файловый менеджер).
 3. Откройте приложение, вставьте ключ, дождитесь списка моделей, выберите модель.
 
@@ -80,14 +99,15 @@ JAVA_HOME=/path/to/jdk-17 ./gradlew :app:assembleDebug
 
 APK: `app/build/outputs/apk/debug/app-debug.apk`.
 
-Релизная сборка минифицирована и требует keystore через переменные окружения:
+Релизная сборка минифицирована, требует keystore через переменные окружения и Python 3.13
+на машине (Chaquopy собирает SymPy через pip):
 
 ```bash
 export POCKETKOAN_KEYSTORE=keystore.jks
 export POCKETKOAN_KEYSTORE_PASSWORD=...
 export POCKETKOAN_KEY_ALIAS=...
 export POCKETKOAN_KEY_PASSWORD=...
-./gradlew :app:assembleRelease
+./gradlew :app:assembleRelease -Pabi=arm64-v8a   # без -Pabi соберутся две ABI
 ```
 
 ---
