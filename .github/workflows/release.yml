@@ -72,21 +72,21 @@ jobs:
           POCKETKOAN_KEYSTORE_PASSWORD: ${{ secrets.POCKETKOAN_KEYSTORE_PASSWORD }}
           POCKETKOAN_KEY_ALIAS: ${{ secrets.POCKETKOAN_KEY_ALIAS }}
           POCKETKOAN_KEY_PASSWORD: ${{ secrets.POCKETKOAN_KEY_PASSWORD }}
-        run: ./gradlew assembleRelease --no-daemon --console=plain
+        # Phones are arm64. Building one ABI keeps the download at ~37 MB instead of ~52 MB.
+        run: ./gradlew assembleRelease -Pabi=arm64-v8a --no-daemon --console=plain
 
       - name: Verify signature and checksum
         shell: bash
         run: |
           set -e
           APK=$(find app/build/outputs/apk/release -name '*.apk' | head -n 1)
-          echo "APK=$APK" >> "$GITHUB_ENV"
-          sha256sum "$APK" > "$APK.sha256"
-          cat "$APK.sha256"
-          if command -v apksigner >/dev/null 2>&1; then
-            apksigner verify --print-certs "$APK"
-          else
-            echo "apksigner not in PATH; signature checked by Gradle signing config"
-          fi
+          NAMED="PocketKoan-${{ steps.version.outputs.name }}-arm64.apk"
+          cp "$APK" "$NAMED"
+          echo "APK=$NAMED" >> "$GITHUB_ENV"
+          sha256sum "$NAMED" > "$NAMED.sha256"
+          cat "$NAMED.sha256"
+          APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -n 1)
+          "$APKSIGNER" verify --print-certs "$NAMED"
 
       - name: Publish GitHub release
         uses: softprops/action-gh-release@v2
