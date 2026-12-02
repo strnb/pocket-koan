@@ -53,7 +53,7 @@ jobs:
       - name: Check for committed secrets
         run: |
           set -e
-          if git ls-files | grep -E '(^|/)(local\.properties|.*\.jks|.*\.keystore|keystore\.properties)$'; then
+          if git ls-files | grep -E '(^|/)(local\.properties|\.env|\.env\..*|key\.txt|.*\.jks|.*\.keystore|keystore\.properties)$'; then
             echo "Secret or local file is tracked"
             exit 1
           fi
