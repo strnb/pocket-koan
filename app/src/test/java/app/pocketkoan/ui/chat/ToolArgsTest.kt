@@ -65,19 +65,18 @@ class ToolArgsTest {
     }
 
     @Test
-    fun clipsLongContent() {
-        val payload = "x".repeat(9_000)
+    fun clipsLongContentKeepingBothEnds() {
+        val payload = "start-" + "x".repeat(9_000) + "-end"
 
-        assertThat(ToolArgs.display("write_file", """{"path":"a.md","content":"$payload"}""").length)
-            .isAtMost(3_000 + 10)
+        val shown = ToolArgs.display("write_file", """{"path":"a.md","content":"$payload"}""")
+
+        assertThat(shown.length).isLessThan(3_200)
+        assertThat(shown).contains("start-")
+        assertThat(shown).contains("-end")
     }
 
     @Test
-    fun makesAShortSummaryForCollapsedCards() {
-        val code = """{"code":"import sympy\nprint(1)","timeout_s":30}"""
-
-        assertThat(ToolArgs.summary("run_python", code)).isEqualTo("import sympy")
-        assertThat(ToolArgs.summary("write_file", """{"path":"a/b.md"}""")).isEqualTo("a/b.md")
-        assertThat(ToolArgs.summary("list_files", "{}")).isEqualTo("list_files")
+    fun clipMiddleIsANoOpWhenShortEnough() {
+        assertThat(ToolArgs.clipMiddle("abc", 10)).isEqualTo("abc")
     }
 }

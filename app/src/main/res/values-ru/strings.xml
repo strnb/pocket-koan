@@ -112,4 +112,6 @@
     <string name="preview_empty">Файл пуст.</string>
     <string name="preview_missing">Файл отсутствует</string>
     <string name="preview_unsupported">Для этого формата нет встроенного просмотра. Используйте «Открыть» или «Сохранить».</string>
-    <string name="preview_tap">Нажмите для просмотра</string></resources>
+    <string name="preview_tap">Нажмите для просмотра</string>    <string name="preview_more_pages">Показаны первые %1$d из %2$d страниц. Остальные — через «Открыть».</string>
+    <string name="files_saved_fallback">Папка недоступна, сохранено в %1$s</string>
+    <string name="tool_stopped">Остановлено</string></resources>

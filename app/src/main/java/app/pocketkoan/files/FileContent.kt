@@ -34,7 +34,12 @@ object FileContent {
 
     /** OOXML to readable text: paragraphs and breaks become newlines, tags are stripped. */
     internal fun toText(xml: String, limit: Int = MAX_PREVIEW_CHARS): String {
-        val withBreaks = xml
+        // Word field instructions are metadata, not document text.
+        val withoutFields = xml.replace(
+            Regex("<w:instrText[^>]*>.*?</w:instrText>", RegexOption.DOT_MATCHES_ALL),
+            "",
+        )
+        val withBreaks = withoutFields
             .replace("</w:p>", "\n")
             .replace("<w:br/>", "\n")
             .replace("<w:br />", "\n")

@@ -375,6 +375,27 @@ fun ChatScreen(
             },
             onStop = vm::stop,
         )
+
+        saveOutcome?.let { result ->
+            val message = when (result) {
+                is SaveOutcome.Saved -> if (result.fellBackToDownloads) {
+                    stringResource(R.string.files_saved_fallback, result.location)
+                } else {
+                    stringResource(R.string.files_saved, result.name, result.location)
+                }
+                is SaveOutcome.Failed -> stringResource(R.string.files_save_failed, result.reason)
+            }
+            Text(
+                text = message,
+                style = MaterialTheme.typography.labelSmall,
+                color = if (result is SaveOutcome.Failed) {
+                    MaterialTheme.colorScheme.error
+                } else {
+                    MaterialTheme.colorScheme.primary
+                },
+                modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 6.dp),
+            )
+        }
     }
 
     preview?.let { (file, path) ->
@@ -502,7 +523,8 @@ private fun ToolHistoryCard(
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
     ) {
         Column(Modifier.padding(12.dp)) {
-            val failed = message.content.startsWith("ERROR")
+            val stopped = message.content.startsWith("ERROR: the previous run stopped")
+            val failed = message.content.startsWith("ERROR") && !stopped
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -514,13 +536,17 @@ private fun ToolHistoryCard(
                 )
                 Text(
                     text = stringResource(
-                        if (failed) R.string.tool_failed else R.string.tool_done,
+                        when {
+                            stopped -> R.string.tool_stopped
+                            failed -> R.string.tool_failed
+                            else -> R.string.tool_done
+                        },
                     ),
                     style = MaterialTheme.typography.labelSmall,
-                    color = if (failed) {
-                        MaterialTheme.colorScheme.error
-                    } else {
-                        MaterialTheme.colorScheme.primary
+                    color = when {
+                        stopped -> MaterialTheme.colorScheme.onSurfaceVariant
+                        failed -> MaterialTheme.colorScheme.error
+                        else -> MaterialTheme.colorScheme.primary
                     },
                 )
             }

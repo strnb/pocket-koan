@@ -24,13 +24,13 @@ object ToolArgs {
         val shown = when (name) {
             "run_python" -> field("code")?.let { code ->
                 val timeout = field("timeout_s")?.let { "\n\n# timeout: ${it}s" }.orEmpty()
-                (code + timeout).take(MAX_DISPLAY)
+                clipMiddle(code + timeout, MAX_DISPLAY)
             } ?: "run_python"
 
             "write_file" -> {
                 val path = field("path").orEmpty()
                 val body = field("content").orEmpty()
-                "$path\n\n${body.take(MAX_DISPLAY)}"
+                "$path\n\n${clipMiddle(body, MAX_DISPLAY)}"
             }
 
             "read_file", "list_files" -> buildString {
@@ -52,18 +52,13 @@ object ToolArgs {
         return shown.ifBlank { name }
     }
 
-    /** A short one-line summary for collapsed cards. */
-    fun summary(name: String, raw: String): String {
-        val obj = runCatching {
-            ApiJson.parseToJsonElement(raw.ifBlank { "{}" }) as? JsonObject
-        }.getOrNull()
-        val path = obj?.get("path")?.let { (it as? JsonPrimitive)?.contentOrNull }
-        return when (name) {
-            "run_python" -> obj?.get("code")?.let { (it as? JsonPrimitive)?.contentOrNull }
-                ?.lineSequence()?.firstOrNull()?.take(60)
-                ?: "Python"
-            else -> path ?: name
-        }
+    /** Keeps both the start and the end: the end of Python code is where results print. */
+    internal fun clipMiddle(value: String, limit: Int): String {
+        if (value.length <= limit) return value
+        val head = limit / 2
+        val tail = limit - head
+        val omitted = value.length - limit
+        return value.take(head) + "\n… [$omitted chars] …\n" + value.takeLast(tail)
     }
 
     /** The project-relative path a file-producing tool wrote, if any. */
