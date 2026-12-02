@@ -7,23 +7,50 @@ Semantic Versioning.
 
 ### Added
 
+- **Attachments in the chat.** A paperclip in the input opens the system picker; files are
+  copied into `uploads/` inside the project. Documents contribute their first 8000
+  characters to the message, so the model can answer without a tool call. Images (and the
+  first PDF pages) are sent as OpenAI `image_url` parts when the model supports images;
+  otherwise the message says so. The message and the attachment note are stored, so the
+  history keeps the context.
+- **Image support detection** from the catalog's `modalities.input`, shown as a badge in
+  Settings.
+- **Animations:** slide-and-fade screen transitions, expandable tool cards and file
+  previews, a fading jump-to-latest button, pressed-state scale on chips and send button.
+- **Detailed Settings:** key status, model with context/tools/images badges, reasoning
+  effort chips, export folder, usage bars with reset times, storage used by projects,
+  links to GitHub and the security policy, app version.
+- **Upload sizes capped at 20 MB**, with a message per rejected file.
+
+### Changed
+
+- One shared `ScreenHeader` on every screen: fixed 64/76 dp height, title on the same
+  baseline, actions on the right. Titles no longer jump between destinations.
+- Extra unused strings removed.
+
+## [0.1.1] — 2026-12-02
+
+Чат стал удобнее: ответы не теряются при уходе из чата, карточки инструментов компактные.
+
+### Added
+
 - **Runs survive leaving the chat.** Agent turns moved out of the screen into an app-wide
   `AgentRuns` with a foreground service, so switching screens or locking the phone no
   longer cancels the request. A low-priority notification shows while it works.
-- **Reasoning effort selector.** Levels come from the model catalog
-  (`low`/`high`/`max`), sent as `reasoning_effort`; "default" leaves it to the model.
+- **Reasoning effort selector.** Levels come from the model catalog (`low`/`high`/`max`),
+  sent as `reasoning_effort`; "default" leaves it to the model.
 - **Live timer** beside "Working…", counted from the moment of sending.
-- **Expandable tool cards.** One line with the tool name, its first argument and status;
-  tap for the full code and output. A run with many tools no longer buries the answer.
-- **File preview inside the chat.** Expanding a file card renders the first PDF page,
-  the image, or document text without leaving the conversation.
-- Larger type across the app: body 17sp, titles and labels one step up, more line height.
-- Round send button with the app mark inside the input field; Stop becomes a square.
+- **Expandable tool cards.** One line with the tool name, first argument and status; tap
+  for the full code and output.
+- **File preview inside the chat.** Expanding a file card renders the first PDF page, the
+  image, or document text without leaving the conversation.
+- Larger type: body 17sp, titles and labels one step up.
+- Round send button with the app mark; Stop becomes a square.
 
 ### Fixed
 
 - Leaving a chat cancelled the request, so no answer arrived.
-- Settings and Projects content slid under the status bar; both now respect system bars.
+- Settings and Projects slid under the status bar.
 
 ## [0.1.0] — 2026-12-02
 

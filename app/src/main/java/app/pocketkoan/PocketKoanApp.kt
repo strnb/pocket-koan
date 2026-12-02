@@ -14,6 +14,7 @@ import app.pocketkoan.data.SessionRepository
 import app.pocketkoan.data.SettingsStore
 import app.pocketkoan.data.db.PocketDatabase
 import app.pocketkoan.data.db.ProjectEntity
+import app.pocketkoan.files.AttachmentStore
 import app.pocketkoan.files.ExportStore
 import app.pocketkoan.security.SecretStore
 import app.pocketkoan.tools.ChaquopyExecutor
@@ -41,6 +42,7 @@ class AppContainer(context: Context) {
     val client = OpenCodeClient()
     val agent = AgentLoop(client, tools, sessions)
     val exports = ExportStore(appContext)
+    val attachments = AttachmentStore(appContext)
 
     /** App-wide agent runs: they survive leaving the chat screen. */
     val runs = AgentRuns(
@@ -51,6 +53,9 @@ class AppContainer(context: Context) {
         secrets = secrets,
         settings = settings,
         contextTokens = { model -> cachedModels()?.firstOrNull { it.id == model }?.contextTokens },
+        modelSupportsImages = { model ->
+            cachedModels()?.firstOrNull { it.id == model }?.supportsImages ?: false
+        },
         onModelMissing = { loadModels(force = true) },
     )
 

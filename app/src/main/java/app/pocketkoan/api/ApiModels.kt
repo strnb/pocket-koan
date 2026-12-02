@@ -32,12 +32,17 @@ data class StreamOptions(
     @SerialName("include_usage") val includeUsage: Boolean = true,
 )
 
-@Serializable
+@Serializable(with = WireMessageSerializer::class)
 data class WireMessage(
     val role: String,
     val content: String? = null,
     @SerialName("tool_calls") val toolCalls: List<WireToolCall>? = null,
     @SerialName("tool_call_id") val toolCallId: String? = null,
+    /**
+     * Data URLs (`data:image/jpeg;base64,...`) sent as `image_url` parts. Providers that
+     * accept images use the array form of `content`; everything else keeps a plain string.
+     */
+    val images: List<String> = emptyList(),
 )
 
 @Serializable

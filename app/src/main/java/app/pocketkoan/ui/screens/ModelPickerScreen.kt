@@ -43,6 +43,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import app.pocketkoan.AppContainer
+import app.pocketkoan.ui.components.ScreenHeader
 import app.pocketkoan.R
 import app.pocketkoan.api.ModelInfo
 import app.pocketkoan.ui.apiErrorText
@@ -68,30 +69,19 @@ fun ModelPickerScreen(
             .fillMaxSize()
             .systemBarsPadding(),
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(start = 4.dp, end = 4.dp, top = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            IconButton(onClick = onBack) {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                    contentDescription = stringResource(R.string.settings_back),
-                )
-            }
-            Text(
-                text = stringResource(R.string.models_title),
-                style = MaterialTheme.typography.titleLarge,
-            )
-            Spacer(Modifier.weight(1f))
-            IconButton(onClick = { vm.refresh() }, enabled = !ui.loading) {
-                Icon(
-                    imageVector = Icons.Filled.Refresh,
-                    contentDescription = stringResource(R.string.settings_refresh_models),
-                )
-            }
-        }
+        ScreenHeader(
+            title = stringResource(R.string.models_title),
+            onBack = onBack,
+            actions = {
+                IconButton(onClick = { vm.refresh() }, enabled = !ui.loading) {
+                    Icon(
+                        imageVector = Icons.Filled.Refresh,
+                        contentDescription = stringResource(R.string.settings_refresh_models),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            },
+        )
 
         OutlinedTextField(
             value = ui.query,

@@ -46,6 +46,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import app.pocketkoan.AppContainer
+import app.pocketkoan.ui.components.HeaderAction
+import app.pocketkoan.ui.components.HeaderIcon
+import app.pocketkoan.ui.components.ScreenHeader
 import app.pocketkoan.R
 import app.pocketkoan.data.db.SessionEntity
 import app.pocketkoan.ui.sessions.SessionsViewModel
@@ -86,38 +89,19 @@ fun SessionsScreen(
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(innerPadding)
-                .systemBarsPadding(),
+                .padding(innerPadding),
         ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(start = 4.dp, end = 8.dp, top = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                IconButton(onClick = onBack) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                        contentDescription = stringResource(R.string.settings_back),
+            ScreenHeader(
+                title = vm.projectName.ifBlank { stringResource(R.string.projects_untitled) },
+                subtitle = stringResource(R.string.sessions_subtitle),
+                onBack = onBack,
+                actions = {
+                    HeaderAction(
+                        text = stringResource(R.string.files_title),
+                        onClick = onOpenFiles,
                     )
-                }
-                Column(Modifier.weight(1f)) {
-                    Text(
-                        text = vm.projectName.ifBlank { stringResource(R.string.projects_untitled) },
-                        style = MaterialTheme.typography.titleLarge,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Text(
-                        text = stringResource(R.string.sessions_subtitle),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                TextButton(onClick = onOpenFiles) {
-                    Text(stringResource(R.string.files_title))
-                }
-            }
+                },
+            )
 
             if (vm.sessions.isEmpty()) {
                 Column(

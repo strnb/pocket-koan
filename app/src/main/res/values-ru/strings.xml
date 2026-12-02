@@ -1,14 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Pocket Koan</string>
-
     <string name="onboarding_title">Pocket Koan</string>
     <string name="onboarding_subtitle">Агент прямо на телефоне для OpenCode. Проекты и сессии остаются на устройстве.</string>
     <string name="onboarding_key_label">API-ключ OpenCode</string>
     <string name="onboarding_check">Проверить ключ и продолжить</string>
     <string name="onboarding_hint">Создайте personal API key на opencode.ai/console. Нужна активная подписка. Ключ хранится в Android Keystore и не покидает устройство.</string>
     <string name="onboarding_invalid_key">Сначала введите ключ.</string>
-
     <string name="projects_title">Проекты</string>
     <string name="projects_empty">Пока нет проектов. Создайте первый.</string>
     <string name="projects_new">Новый проект</string>
@@ -16,7 +14,6 @@
     <string name="projects_delete">Удалить</string>
     <string name="projects_untitled">Без названия</string>
     <string name="projects_create">Создать</string>
-
     <string name="chat_input_hint">Спросите что угодно…</string>
     <string name="chat_send">Отправить</string>
     <string name="chat_stop">Стоп</string>
@@ -24,11 +21,9 @@
     <string name="chat_empty">Задайте вопрос, решите задачу или поработайте с файлами проекта.</string>
     <string name="chat_error">Ошибка запроса</string>
     <string name="chat_retry">Повторить</string>
-
     <string name="tool_running">Выполняется</string>
     <string name="tool_done">Готово</string>
     <string name="tool_failed">Ошибка</string>
-
     <string name="settings_title">Настройки</string>
     <string name="settings_model">Модель</string>
     <string name="settings_no_model">Не выбрана</string>
@@ -44,12 +39,11 @@
     <string name="settings_usage_weekly">Неделя</string>
     <string name="settings_usage_monthly">Месяц</string>
     <string name="settings_back">Назад</string>
+    <string name="settings_about_title">О приложении</string>
     <string name="settings_about">Pocket Koan — неофициальный клиент OpenCode и не связан с OpenCode.</string>
     <string name="settings_delete_confirm">Удаление проекта стирает его файлы и историю с устройства.</string>
-
     <string name="common_cancel">Отмена</string>
     <string name="common_delete">Удалить</string>
-
     <string name="error_auth">Ключ не принят. Проверьте его в OpenCode Console.</string>
     <string name="error_forbidden">Нет доступа: у ключа нет подписки или кредитов для этой модели.</string>
     <string name="error_not_found">Модель или endpoint не найдены. Обновите список моделей.</string>
@@ -100,7 +94,8 @@
     <string name="chat_copy">Копировать</string>
     <string name="chat_copied">Скопировано</string>
     <string name="chat_show_files">Файлы</string>
-    <string name="chat_jump_to_end">К последнему сообщению</string>    <string name="chat_suggestion_ode">Реши дифференциальное уравнение и проверь ответ</string>
+    <string name="chat_jump_to_end">К последнему сообщению</string>
+    <string name="chat_suggestion_ode">Реши дифференциальное уравнение и проверь ответ</string>
     <string name="chat_suggestion_crypto">Посчитай 2^256 mod 1000000007 и покажи шаги</string>
     <string name="chat_suggestion_docx">Сделай Word-документ с таблицей</string>
     <string name="files_open">Открыть</string>
@@ -114,9 +109,47 @@
     <string name="preview_missing">Файл отсутствует</string>
     <string name="preview_unsupported">Для этого формата нет встроенного просмотра. Используйте «Открыть» или «Сохранить».</string>
     <string name="files_saved_fallback">Папка недоступна, сохранено в %1$s</string>
-    <string name="tool_stopped">Остановлено</string>    <string name="chat_working">Работаю… %1$s</string>
+    <string name="tool_stopped">Остановлено</string>
+    <string name="chat_working">Работаю… %1$s</string>
     <string name="effort_default">по умолчанию</string>
     <string name="file_show">Показать</string>
     <string name="file_hide">Скрыть</string>
     <string name="run_channel_name">Работа агента</string>
-    <string name="run_channel_description">Показывается, пока готовится ответ, чтобы работа не прервалась.</string></resources>
+    <string name="run_channel_description">Показывается, пока готовится ответ, чтобы работа не прервалась.</string>
+    <string name="settings_version">Pocket Koan %1$s</string>
+    <string name="settings_key_hint">Зашифрован ключом, который не покидает Android Keystore.</string>
+    <string name="settings_key_replace">Заменить ключ</string>
+    <string name="settings_model_context">контекст %1$s</string>
+    <string name="settings_model_tools">инструменты</string>
+    <string name="settings_model_images">картинки</string>
+    <string name="settings_effort">Усилие рассуждений</string>
+    <string name="settings_effort_hint">Выше усилие — дольше думает и больше тратит лимит.</string>
+    <string name="settings_usage_hint">Лимиты вашей подписки.</string>
+    <string name="settings_usage_resets">сброс %1$s UTC</string>
+    <string name="settings_storage">На телефоне</string>
+    <string name="settings_storage_size">%1$s занято проектами</string>
+    <plurals name="settings_projects">
+        <item quantity="one">%1$d проект</item>
+        <item quantity="few">%1$d проекта</item>
+        <item quantity="many">%1$d проектов</item>
+        <item quantity="other">%1$d проекта</item>
+    </plurals>
+    <plurals name="settings_files">
+        <item quantity="one">%1$d файл</item>
+        <item quantity="few">%1$d файла</item>
+        <item quantity="many">%1$d файлов</item>
+        <item quantity="other">%1$d файла</item>
+    </plurals>
+    <string name="settings_storage_hint">Удаление проекта стирает его файлы и чаты безвозвратно.</string>
+    <string name="settings_github">Проект на GitHub</string>
+    <string name="settings_security">Политика безопасности</string>
+    <string name="settings_license">Лицензия MIT. Не связан с OpenCode.</string>
+    <string name="chat_attach">Прикрепить файлы</string>
+    <string name="chat_attach_hint">Картинки и документы до 20 МБ</string>
+    <string name="attachments_title">Вложения</string>
+    <string name="attachment_remove">Убрать %1$s</string>
+    <string name="attachment_failed">Не удалось добавить %1$s</string>
+    <string name="attachment_too_big">%1$s больше 20 МБ</string>
+    <string name="attachment_note">Приложенный файл: %1$s (%2$s). Остальное при необходимости открой через read_file.</string>
+    <string name="attachment_image_note">Приложенное изображение: %1$s</string>
+    <string name="attachment_image_no_vision">Эта модель не видит изображения: попроси пользователя описать его или смени модель с поддержкой картинок.</string></resources>

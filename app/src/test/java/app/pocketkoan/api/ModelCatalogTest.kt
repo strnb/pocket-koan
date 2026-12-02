@@ -172,6 +172,23 @@ class ModelCatalogTest {
     }
 
     @Test
+    fun readsImageSupportFromModalities() {
+        val json = """
+            [{"id":"vision","name":"Vision","type":"chat",
+              "modalities":{"input":["text","image/png","image/jpeg"],"output":["text"]},
+              "api":{"chat-completions":{}}},
+             {"id":"textonly","name":"Text","type":"chat",
+              "modalities":{"input":["text"],"output":["text"]},
+              "api":{"chat-completions":{}}}]
+        """.trimIndent()
+
+        val models = ModelCatalog.parse(json)
+
+        assertThat(models.first { it.id == "vision" }.supportsImages).isTrue()
+        assertThat(models.first { it.id == "textonly" }.supportsImages).isFalse()
+    }
+
+    @Test
     fun deDuplicatesModelsById() {
         val models = ModelCatalog.parse(
             """[{"id":"x","name":"X"},{"id":"x","name":"X again"}]""",

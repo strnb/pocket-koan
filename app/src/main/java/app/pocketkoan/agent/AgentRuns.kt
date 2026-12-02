@@ -5,6 +5,7 @@ import app.pocketkoan.api.kind
 import app.pocketkoan.data.ProjectRepository
 import app.pocketkoan.data.SessionRepository
 import app.pocketkoan.data.SettingsStore
+import app.pocketkoan.files.Attachment
 import app.pocketkoan.security.SecretStore
 import app.pocketkoan.service.RunService
 import android.content.Context
@@ -36,6 +37,7 @@ class AgentRuns(
     private val secrets: SecretStore,
     private val settings: SettingsStore,
     private val contextTokens: (model: String) -> Long?,
+    private val modelSupportsImages: (model: String) -> Boolean,
     private val onModelMissing: suspend () -> Unit,
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
@@ -49,10 +51,10 @@ class AgentRuns(
         states.getOrPut(sessionId) { MutableStateFlow(RunState()) }
     }
 
-    fun send(sessionId: String, text: String) {
+    fun send(sessionId: String, text: String, attachments: List<Attachment> = emptyList()) {
         val trimmed = text.trim()
-        if (trimmed.isEmpty()) return
-        start(sessionId, userText = trimmed)
+        if (trimmed.isEmpty() && attachments.isEmpty()) return
+        start(sessionId, userText = trimmed, attachments = attachments)
     }
 
     /** Re-runs the stored history. The user's last message is already in the database. */
@@ -65,7 +67,11 @@ class AgentRuns(
 
     private val jobs = mutableMapOf<String, Job>()
 
-    private fun start(sessionId: String, userText: String?) {
+    private fun start(
+        sessionId: String,
+        userText: String?,
+        attachments: List<Attachment> = emptyList(),
+    ) {
         val model = settings.model
         val state = mutableState(sessionId)
         if (state.value.running) return
@@ -97,21 +103,30 @@ class AgentRuns(
                     }
                     val session = sessions.get(sessionId) ?: return@launch
                     val project = projects.get(session.projectId) ?: return@launch
-                    val projectRoot = project.dirName
+                    val root = java.io.File(context.filesDir, "projects/${project.dirName}")
+                        .apply { mkdirs() }
                     projects.touch(project.id)
 
-                    if (userText != null) sessions.addUserMessage(sessionId, userText)
+                    // Attachment notes go into the stored message so the history keeps the
+                    // context; images are request-only.
+                    val supportsImages = modelSupportsImages(model)
+                    var images: List<String> = emptyList()
+                    if (userText != null) {
+                        val content = buildUserContent(userText, attachments, root, supportsImages)
+                        sessions.addUserMessage(sessionId, content)
+                        images = withContext(Dispatchers.IO) {
+                            prepareImages(attachments, root, supportsImages)
+                        }
+                    }
 
                     agent.run(
                         sessionId = sessionId,
-                        projectRoot = java.io.File(
-                            context.filesDir,
-                            "projects/$projectRoot",
-                        ).apply { mkdirs() },
+                        projectRoot = root,
                         apiKey = apiKey,
                         model = model,
                         contextTokens = contextTokens(model),
                         reasoningEffort = settings.reasoningEffort(model),
+                        imageDataUrls = images,
                     ).collect { event ->
                         when (event) {
                             is AgentEvent.Text -> {
@@ -189,5 +204,67 @@ class AgentRuns(
 
     private fun releaseServiceIfIdle() {
         if (activeRuns == 0) RunService.stop(context)
+    }
+
+    /**
+     * Builds the user message: the typed text plus a description of every attachment and,
+     * for documents, the first few thousand characters so the model can answer at once.
+     */
+    internal fun buildUserContent(
+        text: String,
+        attachments: List<Attachment>,
+        root: java.io.File,
+        supportsImages: Boolean,
+    ): String {
+        if (attachments.isEmpty()) return text
+        val notes = attachments.joinToString("\n\n") { attachment ->
+            val file = java.io.File(root, attachment.relativePath)
+            val size = app.pocketkoan.files.ProjectFiles.formatSize(attachment.size)
+            val header = when {
+                attachment.isImage && supportsImages ->
+                    context.getString(app.pocketkoan.R.string.attachment_image_note, attachment.relativePath)
+                attachment.isImage ->
+                    context.getString(
+                        app.pocketkoan.R.string.attachment_image_note,
+                        attachment.relativePath,
+                    ) + " " + context.getString(app.pocketkoan.R.string.attachment_image_no_vision)
+                else ->
+                    context.getString(
+                        app.pocketkoan.R.string.attachment_note,
+                        attachment.relativePath,
+                        size,
+                    )
+            }
+
+            val excerpt = app.pocketkoan.files.AttachmentStore
+                .textExcerpt(file, attachment)
+                ?.trim()
+                ?.takeIf { it.isNotEmpty() }
+
+            if (excerpt == null) {
+                header
+            } else {
+                "$header\n\n```\n$excerpt\n```"
+            }
+        }
+        return if (text.isBlank()) notes else "$text\n\n$notes"
+    }
+
+    private fun prepareImages(
+        attachments: List<Attachment>,
+        root: java.io.File,
+        supportsImages: Boolean,
+    ): List<String> {
+        if (!supportsImages || attachments.isEmpty()) return emptyList()
+        val resolved = attachments.map { it to java.io.File(root, it.relativePath) }
+        val photos = app.pocketkoan.files.AttachmentStore.imageDataUrls(resolved)
+        val pdfPages = resolved
+            .filter { it.first.isPdf }
+            .flatMap { (_, file) -> app.pocketkoan.files.AttachmentStore.pdfPageDataUrls(file) }
+        return (photos + pdfPages).take(MAX_IMAGES)
+    }
+
+    private companion object {
+        const val MAX_IMAGES = 6
     }
 }

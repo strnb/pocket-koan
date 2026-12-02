@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import app.pocketkoan.AppContainer
 import app.pocketkoan.agent.RunState
 import app.pocketkoan.data.db.MessageEntity
+import app.pocketkoan.files.Attachment
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
 
@@ -20,7 +21,8 @@ class ChatViewModel(
 
     val messages: Flow<List<MessageEntity>> = container.sessions.observeMessages(sessionId)
 
-    fun send(text: String) = container.runs.send(sessionId, text)
+    fun send(text: String, attachments: List<Attachment> = emptyList()) =
+        container.runs.send(sessionId, text, attachments)
 
     fun retry() = container.runs.retry(sessionId)
 

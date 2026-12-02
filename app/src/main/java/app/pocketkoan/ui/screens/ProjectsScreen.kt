@@ -35,6 +35,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import app.pocketkoan.AppContainer
+import app.pocketkoan.ui.components.HeaderIcon
+import app.pocketkoan.ui.components.ScreenHeader
 import app.pocketkoan.R
 import app.pocketkoan.data.db.ProjectEntity
 import java.text.SimpleDateFormat
@@ -50,7 +52,8 @@ fun ProjectsScreen(
     onOpenChat: (String) -> Unit,
     onOpenSettings: () -> Unit,
 ) {
-    val projects by container.projects.observeAll().collectAsState(initial = emptyList())
+    // null until Room emits the first list, so the empty state does not flash on launch.
+    val projects by container.projects.observeAll().collectAsState(initial = null)
     val scope = rememberCoroutineScope()
     var showNewDialog by remember { mutableStateOf(false) }
     var pendingDelete by remember { mutableStateOf<ProjectEntity?>(null) }
@@ -67,23 +70,22 @@ fun ProjectsScreen(
             .fillMaxSize()
             .systemBarsPadding(),
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(start = 20.dp, end = 12.dp, top = 24.dp, bottom = 8.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                text = stringResource(R.string.projects_title),
-                style = MaterialTheme.typography.headlineSmall,
-            )
-            TextButton(onClick = onOpenSettings) {
-                Text(stringResource(R.string.settings_title))
-            }
-        }
+        ScreenHeader(
+            title = stringResource(R.string.projects_title),
+            actions = {
+                HeaderIcon(
+                    resource = R.drawable.ic_settings,
+                    description = stringResource(R.string.settings_title),
+                    onClick = onOpenSettings,
+                )
+            },
+        )
 
-        if (projects.isEmpty()) {
+        val list = projects
+        if (list == null) {
+            // First emission pending: keep the area empty instead of claiming "no projects".
+            Box(modifier = Modifier.fillMaxWidth().weight(1f))
+        } else if (list.isEmpty()) {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -102,7 +104,7 @@ fun ProjectsScreen(
                 contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                items(projects, key = { it.id }) { project ->
+                items(list, key = { it.id }) { project ->
                     ProjectCard(
                         project = project,
                         onOpen = { openProject(project) },

@@ -60,6 +60,13 @@ class SettingsStore(context: Context) {
             prefs.edit { putString(KEY_EXPORT_TREE, value) }
         }
 
+    /** True once the notification prompt was shown; asked in context, not at launch. */
+    var notificationAsked: Boolean
+        get() = prefs.getBoolean(KEY_NOTIFICATION_ASKED, false)
+        set(value) {
+            prefs.edit { putBoolean(KEY_NOTIFICATION_ASKED, value) }
+        }
+
     private companion object {
         const val KEY_MODEL = "model"
         const val KEY_RECENT = "recent_models"
@@ -67,6 +74,7 @@ class SettingsStore(context: Context) {
         const val KEY_MODELS_AT = "models_fetched_at"
         const val KEY_EFFORT_PREFIX = "effort:"
         const val KEY_EXPORT_TREE = "export_tree_uri"
+        const val KEY_NOTIFICATION_ASKED = "notification_asked"
         const val MAX_RECENT = 5
         const val SEPARATOR = "\u0001"
     }

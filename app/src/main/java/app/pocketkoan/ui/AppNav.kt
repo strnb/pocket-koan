@@ -1,5 +1,10 @@
 package app.pocketkoan.ui
 
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.runtime.Composable
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
@@ -34,6 +39,14 @@ fun AppNav(container: AppContainer, hasKey: Boolean) {
     NavHost(
         navController = nav,
         startDestination = if (hasKey) Routes.PROJECTS else Routes.ONBOARDING,
+        enterTransition = {
+            slideInHorizontally(tween(240)) { it / 8 } + fadeIn(tween(200))
+        },
+        exitTransition = { fadeOut(tween(120)) },
+        popEnterTransition = { fadeIn(tween(180)) },
+        popExitTransition = {
+            slideOutHorizontally(tween(200)) { it / 8 } + fadeOut(tween(160))
+        },
     ) {
         composable(Routes.ONBOARDING) {
             OnboardingScreen(

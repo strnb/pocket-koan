@@ -1,28 +1,34 @@
 package app.pocketkoan.ui.screens
 
 import android.content.Intent
+import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.KeyboardArrowRight
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -36,16 +42,31 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.pocketkoan.AppContainer
+import app.pocketkoan.BuildConfig
 import app.pocketkoan.R
 import app.pocketkoan.api.UsageMeter
 import app.pocketkoan.api.UsageReport
+import app.pocketkoan.files.ProjectFiles
+import app.pocketkoan.ui.components.HeaderIcon
+import app.pocketkoan.ui.components.ScreenHeader
+import java.io.File
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
+/**
+ * Everything that can be configured, in one place: key, model, effort, export folder,
+ * usage and storage. Each block states what it does instead of only showing a value.
+ */
 @Composable
 fun SettingsScreen(
     container: AppContainer,
@@ -55,12 +76,19 @@ fun SettingsScreen(
 ) {
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
-    var selected by remember { mutableStateOf(container.settings.model) }
-    var selectedName by remember { mutableStateOf("") }
+    var model by remember { mutableStateOf(container.settings.model) }
     var exportTree by remember { mutableStateOf(container.settings.exportTreeUri) }
     var usage by remember { mutableStateOf<UsageReport?>(null) }
     var loadingUsage by remember { mutableStateOf(false) }
+    var usedBytes by remember { mutableStateOf<Long?>(null) }
+    var projectCount by remember { mutableStateOf(0) }
+    var chatCount by remember { mutableStateOf(0) }
     val hasKey = container.secrets.hasKey()
+
+    val modelInfo = remember(model) {
+        container.cachedModels()?.firstOrNull { it.id == model }
+    }
+    var effort by remember { mutableStateOf(container.settings.reasoningEffort(model)) }
 
     val folderPicker = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocumentTree(),
@@ -86,13 +114,20 @@ fun SettingsScreen(
         }
     }
 
+    LaunchedEffect(model) {
+        model = container.settings.model
+        effort = container.settings.reasoningEffort(model)
+    }
+
     LaunchedEffect(Unit) {
-        selected = container.settings.model
-        selectedName = container.cachedModels()
-            ?.firstOrNull { it.id == selected }
-            ?.name
-            .orEmpty()
         loadUsage()
+        withContext(Dispatchers.IO) {
+            val projects = File(context.filesDir, "projects")
+            val projectDirs = projects.listFiles()?.filter { it.isDirectory }.orEmpty()
+            usedBytes = projectDirs.sumOf { dir -> dir.walkTopDown().filter { it.isFile }.sumOf { it.length() } }
+            projectCount = projectDirs.size
+            chatCount = projectDirs.sumOf { ProjectFiles.list(it).size }
+        }
     }
 
     Column(
@@ -100,51 +135,51 @@ fun SettingsScreen(
             .fillMaxSize()
             .systemBarsPadding(),
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 4.dp, vertical = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            IconButton(onClick = onBack) {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                    contentDescription = stringResource(R.string.settings_back),
-                )
-            }
-            Text(
-                text = stringResource(R.string.settings_title),
-                style = MaterialTheme.typography.titleLarge,
-            )
-        }
+        ScreenHeader(
+            title = stringResource(R.string.settings_title),
+            subtitle = stringResource(R.string.settings_version, BuildConfig.VERSION_NAME),
+            onBack = onBack,
+        )
 
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .weight(1f)
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 16.dp, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(20.dp),
+                .padding(horizontal = 16.dp, vertical = 4.dp),
+            verticalArrangement = Arrangement.spacedBy(18.dp),
         ) {
             SettingsSection(title = stringResource(R.string.settings_key)) {
-                Text(
-                    text = if (hasKey) {
+                InfoRow(
+                    title = if (hasKey) {
                         stringResource(R.string.settings_key_present)
                     } else {
                         stringResource(R.string.settings_key_missing)
                     },
-                    style = MaterialTheme.typography.bodyMedium,
+                    detail = stringResource(R.string.settings_key_hint),
+                    dotColor = if (hasKey) {
+                        MaterialTheme.colorScheme.primary
+                    } else {
+                        MaterialTheme.colorScheme.error
+                    },
                 )
                 if (hasKey) {
-                    Spacer(Modifier.height(4.dp))
-                    TextButton(
-                        onClick = {
-                            container.secrets.clear()
-                            container.forgetModels()
-                            onKeyRemoved()
-                        },
-                    ) {
-                        Text(stringResource(R.string.settings_remove_key))
+                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        TextButton(onClick = onKeyRemoved) {
+                            Text(stringResource(R.string.settings_key_replace))
+                        }
+                        TextButton(
+                            onClick = {
+                                container.secrets.clear()
+                                container.forgetModels()
+                                onKeyRemoved()
+                            },
+                        ) {
+                            Text(
+                                text = stringResource(R.string.settings_remove_key),
+                                color = MaterialTheme.colorScheme.error,
+                            )
+                        }
                     }
                 }
             }
@@ -153,31 +188,66 @@ fun SettingsScreen(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .clip(RoundedCornerShape(10.dp))
                         .clickable(onClick = onOpenModels)
-                        .padding(vertical = 4.dp),
+                        .padding(vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Column(Modifier.weight(1f)) {
                         Text(
-                            text = selectedName.ifBlank {
-                                selected.ifBlank { stringResource(R.string.settings_no_model) }
+                            text = modelInfo?.name ?: model.ifBlank {
+                                stringResource(R.string.settings_no_model)
                             },
-                            style = MaterialTheme.typography.bodyMedium,
+                            style = MaterialTheme.typography.titleMedium,
                         )
-                        if (selected.isNotBlank()) {
+                        if (model.isNotBlank() && modelInfo?.name != model) {
                             Spacer(Modifier.height(2.dp))
                             Text(
-                                text = selected,
+                                text = model,
                                 style = MaterialTheme.typography.bodySmall,
                                 fontFamily = FontFamily.Monospace,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
+                        }
+                        if (modelInfo != null) {
+                            Spacer(Modifier.height(4.dp))
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                modelInfo.contextLabel?.let { Badge(stringResource(R.string.settings_model_context, it)) }
+                                if (modelInfo.supportsTools) Badge(stringResource(R.string.settings_model_tools))
+                                if (modelInfo.supportsImages) Badge(stringResource(R.string.settings_model_images))
+                            }
                         }
                     }
                     Icon(
                         imageVector = Icons.Filled.KeyboardArrowRight,
                         contentDescription = null,
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+
+                val efforts = modelInfo?.reasoningEfforts.orEmpty()
+                if (efforts.isNotEmpty()) {
+                    Divider()
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        text = stringResource(R.string.settings_effort),
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    EffortChips(
+                        levels = efforts,
+                        selected = effort,
+                        onSelect = { level ->
+                            container.settings.setReasoningEffort(model, level)
+                            effort = level
+                        },
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        text = stringResource(R.string.settings_effort_hint),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
             }
@@ -188,7 +258,12 @@ fun SettingsScreen(
                     style = MaterialTheme.typography.bodyMedium,
                     fontFamily = FontFamily.Monospace,
                 )
-                Spacer(Modifier.height(6.dp))
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = stringResource(R.string.settings_export_hint),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     TextButton(onClick = { folderPicker.launch(null) }) {
                         Text(stringResource(R.string.settings_export_change))
@@ -204,21 +279,28 @@ fun SettingsScreen(
                         }
                     }
                 }
-                Text(
-                    text = stringResource(R.string.settings_export_hint),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
             }
 
             SettingsSection(title = stringResource(R.string.settings_usage)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = stringResource(R.string.settings_usage_hint),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.weight(1f),
+                    )
                     TextButton(onClick = { loadUsage() }, enabled = !loadingUsage) {
-                        Text(stringResource(R.string.settings_usage_refresh))
-                    }
-                    if (loadingUsage) {
-                        Spacer(Modifier.width(8.dp))
-                        CircularProgressIndicator(strokeWidth = 2.dp, modifier = Modifier.height(16.dp))
+                        if (loadingUsage) {
+                            CircularProgressIndicator(
+                                strokeWidth = 2.dp,
+                                modifier = Modifier.size(16.dp),
+                            )
+                        } else {
+                            Text(stringResource(R.string.settings_usage_refresh))
+                        }
                     }
                 }
                 val report = usage
@@ -229,17 +311,52 @@ fun SettingsScreen(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 } else {
-                    UsageRow(stringResource(R.string.settings_usage_rolling), report.rolling)
-                    UsageRow(stringResource(R.string.settings_usage_weekly), report.weekly)
-                    UsageRow(stringResource(R.string.settings_usage_monthly), report.monthly)
+                    UsageBar(stringResource(R.string.settings_usage_rolling), report.rolling)
+                    UsageBar(stringResource(R.string.settings_usage_weekly), report.weekly)
+                    UsageBar(stringResource(R.string.settings_usage_monthly), report.monthly)
                 }
             }
 
-            Text(
-                text = stringResource(R.string.settings_about),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+            SettingsSection(title = stringResource(R.string.settings_storage)) {
+                InfoRow(
+                    title = stringResource(R.string.settings_storage_size, formatSize(usedBytes)),
+                    detail = pluralStringResource(
+                        R.plurals.settings_projects,
+                        projectCount,
+                        projectCount,
+                    ) + " · " + pluralStringResource(
+                        R.plurals.settings_files,
+                        chatCount,
+                        chatCount,
+                    ),
+                )
+                Text(
+                    text = stringResource(R.string.settings_storage_hint),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+
+            SettingsSection(title = stringResource(R.string.settings_about_title)) {
+                Text(
+                    text = stringResource(R.string.settings_about),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Spacer(Modifier.height(6.dp))
+                LinkRow(stringResource(R.string.settings_github), "https://github.com/strnb/pocket-koan")
+                LinkRow(
+                    stringResource(R.string.settings_security),
+                    "https://github.com/strnb/pocket-koan/blob/main/SECURITY.md",
+                )
+                Text(
+                    text = stringResource(R.string.settings_license),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+
+            Spacer(Modifier.height(8.dp))
         }
     }
 }
@@ -251,41 +368,190 @@ private fun SettingsSection(title: String, content: @Composable () -> Unit) {
             text = title,
             style = MaterialTheme.typography.labelLarge,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(start = 4.dp, bottom = 6.dp),
         )
-        Spacer(Modifier.height(6.dp))
         Surface(
             modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(12.dp),
+            shape = RoundedCornerShape(14.dp),
             color = MaterialTheme.colorScheme.surface,
         ) {
-            Column(Modifier.padding(12.dp)) { content() }
+            Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) { content() }
         }
     }
 }
 
 @Composable
-private fun UsageRow(label: String, meter: UsageMeter?) {
-    Row(
-        modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
-        horizontalArrangement = Arrangement.SpaceBetween,
+private fun InfoRow(title: String, detail: String, dotColor: Color? = null) {
+    Row(verticalAlignment = Alignment.Top) {
+        if (dotColor != null) {
+            Box(
+                modifier = Modifier
+                    .padding(top = 6.dp, end = 10.dp)
+                    .size(8.dp)
+                    .clip(CircleShape)
+                    .background(dotColor),
+            )
+        }
+        Column {
+            Text(text = title, style = MaterialTheme.typography.bodyMedium)
+            Text(
+                text = detail,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+@Composable
+private fun Divider() {
+    HorizontalDivider(
+        modifier = Modifier.padding(vertical = 6.dp),
+        thickness = 0.5.dp,
+        color = MaterialTheme.colorScheme.outline.copy(alpha = 0.7f),
+    )
+}
+
+@Composable
+private fun Badge(text: String) {
+    Text(
+        text = text,
+        style = MaterialTheme.typography.labelSmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier
+            .background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(5.dp))
+            .padding(horizontal = 6.dp, vertical = 2.dp),
+    )
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun EffortChips(
+    levels: List<String>,
+    selected: String?,
+    onSelect: (String?) -> Unit,
+) {
+    FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        Text(text = label, style = MaterialTheme.typography.bodyMedium)
-        val value = meter?.let { "${it.percent}%" } ?: "—"
-        Text(
-            text = value,
-            style = MaterialTheme.typography.bodyMedium,
-            color = if (meter?.status == "rate-limited") {
-                MaterialTheme.colorScheme.error
-            } else {
-                MaterialTheme.colorScheme.onSurface
-            },
+        EffortChip(
+            label = stringResource(R.string.effort_default),
+            active = selected == null,
+            onClick = { onSelect(null) },
         )
+        levels.forEach { level ->
+            EffortChip(
+                label = level,
+                active = selected == level,
+                onClick = { onSelect(level) },
+            )
+        }
     }
-    meter?.resetsAt?.let { reset ->
-        Text(
-            text = reset.replace('T', ' ').take(16) + " UTC",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
+}
+
+@Composable
+private fun EffortChip(label: String, active: Boolean, onClick: () -> Unit) {
+    val background by androidx.compose.animation.animateColorAsState(
+        targetValue = if (active) {
+            MaterialTheme.colorScheme.primary
+        } else {
+            MaterialTheme.colorScheme.surfaceVariant
+        },
+        label = "effortChip",
+    )
+    Text(
+        text = label,
+        style = MaterialTheme.typography.labelMedium,
+        color = if (active) {
+            MaterialTheme.colorScheme.onPrimary
+        } else {
+            MaterialTheme.colorScheme.onSurfaceVariant
+        },
+        maxLines = 1,
+        softWrap = false,
+        modifier = Modifier
+            .clip(RoundedCornerShape(8.dp))
+            .background(background)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 10.dp, vertical = 6.dp),
+    )
+}
+
+/** Percent as a bar: the number alone does not show how close a limit is. */
+@Composable
+private fun UsageBar(label: String, meter: UsageMeter?) {
+    val percent = meter?.percent ?: 0
+    val limited = meter?.status == "rate-limited" || percent >= 100
+    val barColor = when {
+        limited -> MaterialTheme.colorScheme.error
+        percent >= 80 -> Color(0xFFE0A05A)
+        else -> MaterialTheme.colorScheme.primary
     }
+    Column(Modifier.padding(vertical = 4.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Text(text = label, style = MaterialTheme.typography.bodyMedium)
+            Text(
+                text = meter?.let { "$percent%" } ?: "—",
+                style = MaterialTheme.typography.bodyMedium,
+                color = if (limited) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
+            )
+        }
+        Spacer(Modifier.height(4.dp))
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(6.dp)
+                .clip(RoundedCornerShape(3.dp))
+                .background(MaterialTheme.colorScheme.surfaceVariant),
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth(percent.coerceIn(0, 100) / 100f)
+                    .height(6.dp)
+                    .clip(RoundedCornerShape(3.dp))
+                    .background(barColor),
+            )
+        }
+        meter?.resetsAt?.let { reset ->
+            Spacer(Modifier.height(2.dp))
+            Text(
+                text = stringResource(R.string.settings_usage_resets, reset.replace('T', ' ').take(16)),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+@Composable
+private fun LinkRow(label: String, url: String) {
+    val context = LocalContext.current
+    Text(
+        text = label,
+        style = MaterialTheme.typography.bodyMedium,
+        color = MaterialTheme.colorScheme.primary,
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(6.dp))
+            .clickable {
+                runCatching {
+                    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+                }
+            }
+            .padding(vertical = 6.dp),
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+    )
+}
+
+private fun formatSize(bytes: Long?): String = when {
+    bytes == null -> "—"
+    bytes >= 1024L * 1024 * 1024 -> String.format(java.util.Locale.ROOT, "%.1f GB", bytes / (1024.0 * 1024 * 1024))
+    bytes >= 1024L * 1024 -> String.format(java.util.Locale.ROOT, "%.1f MB", bytes / (1024.0 * 1024))
+    bytes >= 1024 -> "${bytes / 1024} KB"
+    else -> "$bytes B"
 }

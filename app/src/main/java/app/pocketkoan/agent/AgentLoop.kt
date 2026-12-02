@@ -29,6 +29,7 @@ class AgentLoop(
         model: String,
         contextTokens: Long? = null,
         reasoningEffort: String? = null,
+        imageDataUrls: List<String> = emptyList(),
     ): Flow<AgentEvent> = flow {
         val history = sessions.history(sessionId).mapNotNull { it.toWireMessage() }
         val budget = HistoryBudget.trimDetailed(
@@ -36,6 +37,15 @@ class AgentLoop(
             maxChars = HistoryBudget.maxChars(contextTokens),
         )
         val conversation = ToolPairRepair.repair(budget.messages).toMutableList()
+
+        // Images belong to this request only; persistence would need a schema change and
+        // the answer has already used them.
+        if (imageDataUrls.isNotEmpty()) {
+            val lastUser = conversation.indexOfLast { it.role == "user" }
+            if (lastUser >= 0) {
+                conversation[lastUser] = conversation[lastUser].copy(images = imageDataUrls)
+            }
+        }
         // Tell the model that the start of the conversation is gone, so it can ask again
         // instead of silently answering the wrong question.
         HistoryBudget.noticeFor(budget.droppedTurns, history)?.let { notice ->

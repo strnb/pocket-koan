@@ -1,14 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Pocket Koan</string>
-
     <string name="onboarding_title">Pocket Koan</string>
     <string name="onboarding_subtitle">An on-device agent for OpenCode. Your projects and sessions stay on this phone.</string>
     <string name="onboarding_key_label">OpenCode API key</string>
     <string name="onboarding_check">Check key and continue</string>
     <string name="onboarding_hint">Create a personal API key at opencode.ai/console. An active subscription is required. The key is stored in Android Keystore and never leaves the device.</string>
     <string name="onboarding_invalid_key">Enter a key first.</string>
-
     <string name="projects_title">Projects</string>
     <string name="projects_empty">No projects yet. Create one to start.</string>
     <string name="projects_new">New project</string>
@@ -16,7 +14,6 @@
     <string name="projects_delete">Delete</string>
     <string name="projects_untitled">Untitled project</string>
     <string name="projects_create">Create</string>
-
     <string name="chat_input_hint">Ask anything…</string>
     <string name="chat_send">Send</string>
     <string name="chat_stop">Stop</string>
@@ -24,11 +21,9 @@
     <string name="chat_empty">Ask a question, solve a problem, or work with project files.</string>
     <string name="chat_error">Request failed</string>
     <string name="chat_retry">Retry</string>
-
     <string name="tool_running">Running</string>
     <string name="tool_done">Done</string>
     <string name="tool_failed">Failed</string>
-
     <string name="settings_title">Settings</string>
     <string name="settings_model">Model</string>
     <string name="settings_no_model">Not selected</string>
@@ -44,12 +39,11 @@
     <string name="settings_usage_weekly">Week</string>
     <string name="settings_usage_monthly">Month</string>
     <string name="settings_back">Back</string>
+    <string name="settings_about_title">About</string>
     <string name="settings_about">Pocket Koan is an unofficial OpenCode client and is not affiliated with OpenCode.</string>
     <string name="settings_delete_confirm">Deleting a project removes its files and history from this device.</string>
-
     <string name="common_cancel">Cancel</string>
     <string name="common_delete">Delete</string>
-
     <string name="error_auth">The key was rejected. Check it in OpenCode Console.</string>
     <string name="error_forbidden">No access: this key has no subscription or credits for the model.</string>
     <string name="error_not_found">Model or endpoint not found. Refresh the model list.</string>
@@ -69,7 +63,8 @@
     <string name="models_empty">No models match.</string>
     <string name="models_badge_free">Free</string>
     <string name="models_requires_protocol">Requires %1$s</string>
-    <string name="models_other_apis_note">Models on Anthropic Messages, OpenAI Responses and Gemini are not supported yet, so they are listed but cannot be selected.</string>    <string name="models_retry">Retry</string>
+    <string name="models_other_apis_note">Models on Anthropic Messages, OpenAI Responses and Gemini are not supported yet, so they are listed but cannot be selected.</string>
+    <string name="models_retry">Retry</string>
     <string name="models_updated_now">Updated just now</string>
     <string name="models_updated_minutes">Updated %1$d min ago</string>
     <string name="models_updated_never">Not updated yet</string>
@@ -99,7 +94,8 @@
     <string name="chat_copy">Copy</string>
     <string name="chat_copied">Copied</string>
     <string name="chat_show_files">Files</string>
-    <string name="chat_jump_to_end">Jump to the latest</string>    <string name="chat_suggestion_ode">Solve a differential equation and verify the answer</string>
+    <string name="chat_jump_to_end">Jump to the latest</string>
+    <string name="chat_suggestion_ode">Solve a differential equation and verify the answer</string>
     <string name="chat_suggestion_crypto">Compute 2^256 mod 1000000007 and show the steps</string>
     <string name="chat_suggestion_docx">Make a Word document with a table</string>
     <string name="files_open">Open</string>
@@ -113,9 +109,43 @@
     <string name="preview_missing">File is missing</string>
     <string name="preview_unsupported">No in-app preview for this format. Use Open or Save.</string>
     <string name="files_saved_fallback">Folder unavailable, saved to %1$s</string>
-    <string name="tool_stopped">Stopped</string>    <string name="chat_working">Working… %1$s</string>
+    <string name="tool_stopped">Stopped</string>
+    <string name="chat_working">Working… %1$s</string>
     <string name="effort_default">default</string>
     <string name="file_show">Show</string>
     <string name="file_hide">Hide</string>
     <string name="run_channel_name">Agent runs</string>
-    <string name="run_channel_description">Shown while an answer is being generated, so it is not interrupted.</string></resources>
+    <string name="run_channel_description">Shown while an answer is being generated, so it is not interrupted.</string>
+    <string name="settings_version">Pocket Koan %1$s</string>
+    <string name="settings_key_hint">Encrypted with a key that never leaves Android Keystore.</string>
+    <string name="settings_key_replace">Replace key</string>
+    <string name="settings_model_context">%1$s context</string>
+    <string name="settings_model_tools">tools</string>
+    <string name="settings_model_images">images</string>
+    <string name="settings_effort">Reasoning effort</string>
+    <string name="settings_effort_hint">Higher effort thinks longer and costs more of the plan.</string>
+    <string name="settings_usage_hint">Limits of your subscription.</string>
+    <string name="settings_usage_resets">resets %1$s UTC</string>
+    <string name="settings_storage">On this phone</string>
+    <string name="settings_storage_size">%1$s used by projects</string>
+    <plurals name="settings_projects">
+        <item quantity="one">%1$d project</item>
+        <item quantity="other">%1$d projects</item>
+    </plurals>
+    <plurals name="settings_files">
+        <item quantity="one">%1$d file</item>
+        <item quantity="other">%1$d files</item>
+    </plurals>
+    <string name="settings_storage_hint">Deleting a project removes its files and chats for good.</string>
+    <string name="settings_github">Project on GitHub</string>
+    <string name="settings_security">Security policy</string>
+    <string name="settings_license">MIT license. Not affiliated with OpenCode.</string>
+    <string name="chat_attach">Attach files</string>
+    <string name="chat_attach_hint">Images and documents up to 20 MB</string>
+    <string name="attachments_title">Attachments</string>
+    <string name="attachment_remove">Remove %1$s</string>
+    <string name="attachment_failed">Could not add %1$s</string>
+    <string name="attachment_too_big">%1$s is larger than 20 MB</string>
+    <string name="attachment_note">Attached file: %1$s (%2$s). Use read_file if you need the rest.</string>
+    <string name="attachment_image_note">Attached image: %1$s</string>
+    <string name="attachment_image_no_vision">This model cannot see images: ask the user to describe it or switch to a model with image support.</string></resources>

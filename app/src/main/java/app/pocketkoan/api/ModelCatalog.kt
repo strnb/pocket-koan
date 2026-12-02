@@ -30,6 +30,8 @@ data class ModelInfo(
     val family: String? = null,
     /** Effort levels the model accepts, e.g. low/high/max. Empty means no choice. */
     val reasoningEfforts: List<String> = emptyList(),
+    /** True when the model accepts images and PDFs as input. */
+    val supportsImages: Boolean = false,
 ) {
     /**
      * An empty protocol set means models.dev metadata was unavailable, so we try
@@ -80,6 +82,7 @@ object ModelCatalog {
         val isFree: Boolean = false,
         val family: String? = null,
         val reasoningEfforts: List<String> = emptyList(),
+        val supportsImages: Boolean = false,
     )
 
     fun encode(models: List<ModelInfo>): String = ApiJson.encodeToString(
@@ -94,6 +97,7 @@ object ModelCatalog {
                 isFree = it.isFree,
                 family = it.family,
                 reasoningEfforts = it.reasoningEfforts,
+                supportsImages = it.supportsImages,
             )
         },
     )
@@ -109,6 +113,7 @@ object ModelCatalog {
                 isFree = it.isFree,
                 family = it.family,
                 reasoningEfforts = it.reasoningEfforts,
+                supportsImages = it.supportsImages,
             )
         }
     }.getOrDefault(emptyList())
@@ -184,6 +189,8 @@ object ModelCatalog {
         val tools = capabilities?.get("tools") as? JsonObject
         val reasoning = capabilities?.get("reasoning") as? JsonObject
         val api = obj["api"] as? JsonObject
+        val inputTypes = (obj["modalities"] as? JsonObject)
+            ?.get("input") as? JsonArray
 
         return ModelInfo(
             id = id,
@@ -196,6 +203,10 @@ object ModelCatalog {
             reasoningEfforts = (reasoning?.get("effort") as? JsonArray)
                 ?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull }
                 .orEmpty(),
+            supportsImages = inputTypes
+                ?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull }
+                ?.any { it.startsWith("image") }
+                ?: false,
         )
     }
 

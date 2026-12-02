@@ -44,6 +44,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import app.pocketkoan.AppContainer
+import app.pocketkoan.ui.components.ScreenHeader
 import app.pocketkoan.R
 import app.pocketkoan.files.FileActions
 import app.pocketkoan.files.ProjectFile
@@ -86,29 +87,10 @@ fun FilesScreen(
             .fillMaxSize()
             .systemBarsPadding(),
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(start = 4.dp, end = 8.dp, top = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            IconButton(onClick = onBack) {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                    contentDescription = stringResource(R.string.settings_back),
-                )
-            }
-            Text(
-                text = stringResource(R.string.files_title),
-                style = MaterialTheme.typography.titleLarge,
-            )
-        }
-
-        Text(
-            text = stringResource(R.string.files_saved_to, container.exportLocationLabel()),
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp),
+        ScreenHeader(
+            title = stringResource(R.string.files_title),
+            subtitle = container.exportLocationLabel(),
+            onBack = onBack,
         )
 
         outcome?.let { result ->
