@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Archive: a box on a page. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M7,2.5 H14 L18.5,7 V20.5 A1,1 0 0 1 17.5,21.5 H7 A1,1 0 0 1 6,20.5 V3.5 A1,1 0 0 1 7,2.5 Z M14,2.5 V7 H18.5 M8.8,12 H15.2 V19 H8.8 Z M8.8,14.6 H15.2"
+        android:strokeColor="#FF000000"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:strokeWidth="1.5" />
+</vector>
