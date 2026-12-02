@@ -21,6 +21,15 @@ class PdfWriter(private val imageFile: (String) -> File?) {
 
     fun build(title: String, blocks: List<DocBlock>): ByteArray {
         val document = PdfDocument()
+        try {
+            return render(document, blocks)
+        } finally {
+            // A throwing block must not leave the native document open: that crashes.
+            runCatching { document.close() }
+        }
+    }
+
+    private fun render(document: PdfDocument, blocks: List<DocBlock>): ByteArray {
         var page = newPage(document, 1)
         var cursor = MARGIN_TOP
 
@@ -113,7 +122,6 @@ class PdfWriter(private val imageFile: (String) -> File?) {
         document.finishPage(page.page)
         val bytes = ByteArrayOutputStream()
         document.writeTo(bytes)
-        document.close()
         return bytes.toByteArray()
     }
 
@@ -228,7 +236,8 @@ class PdfWriter(private val imageFile: (String) -> File?) {
 
         text.split('\n').forEachIndexed { index, paragraph ->
             if (index > 0) flush()
-            val words = paragraph.split(' ')
+            // Word documents use non-breaking spaces; treat them as normal breaks.
+            val words = paragraph.replace('\u00A0', ' ').split(' ')
             words.forEach { word ->
                 val candidate = if (current.isEmpty()) word else "$current $word"
                 if (paint.measureText(candidate) <= maxWidth) {

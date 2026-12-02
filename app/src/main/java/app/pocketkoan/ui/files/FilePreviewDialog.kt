@@ -181,11 +181,13 @@ private fun PdfPreviewBody(file: File) {
         )
         return
     }
+    // Each page bitmap is ~5 MB; rendering 50 at once would be killed by the system.
+    val shown = count.coerceAtMost(PREVIEW_PAGE_LIMIT)
     LazyColumn(
         modifier = Modifier.padding(8.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        items((0 until count).toList(), key = { it }) { index ->
+        items((0 until shown).toList(), key = { it }) { index ->
             val page by produceState<Bitmap?>(initialValue = null, file, index) {
                 value = PdfPreview.renderPage(file, index)
             }
@@ -200,8 +202,20 @@ private fun PdfPreviewBody(file: File) {
                 )
             }
         }
+        if (count > shown) {
+            item(key = "more") {
+                Text(
+                    text = stringResource(R.string.preview_more_pages, shown, count),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(8.dp),
+                )
+            }
+        }
     }
 }
+
+private const val PREVIEW_PAGE_LIMIT = 20
 
 @Composable
 private fun TextPreviewBody(file: File) {
