@@ -19,6 +19,17 @@
 | Compose Material Icons Core | BOM | Apache-2.0 | иконки |
 | AndroidX Room | 2.8.3 | Apache-2.0 | SQLite-обёртка |
 | OkHttp | 5.2.3 | Apache-2.0 | HTTP/SSE |
+| AndroidX DocumentFile | 1.1.0 | Apache-2.0 | SAF-доступ к выбранной папке |
+| Markwon (core, ext-latex, ext-tables) | 4.6.2 | Apache-2.0 | Markdown и LaTeX в чате |
+
+## Bundle
+
+| Компонент | Версия | Лицензия | Примечание |
+| --- | --- | --- | --- |
+| Chaquopy | 17.2.0 | MIT (плагин), CPython — PSF-2.0 | Python на Android |
+| CPython | 3.13 | PSF-2.0 | интерпретатор в APK |
+| SymPy | 1.14.0 | BSD-3-Clause | символьная математика |
+| mpmath | 1.3.x (зависимость SymPy) | BSD-3-Clause | произвольная точность |
 
 ## Build
 

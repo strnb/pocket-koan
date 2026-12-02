@@ -6,6 +6,7 @@ plugins {
     alias(libs.plugins.kotlin.compose)
     alias(libs.plugins.kotlin.serialization)
     alias(libs.plugins.ksp)
+    alias(libs.plugins.chaquopy)
 }
 
 android {
@@ -20,6 +21,15 @@ android {
         versionName = System.getenv("POCKETKOAN_VERSION_NAME") ?: "0.1.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables { useSupportLibrary = true }
+        // Release builds for a single ABI are much smaller: ./gradlew assembleRelease -Pabi=arm64-v8a
+        val singleAbi = (project.findProperty("abi") as String?)?.trim()
+        ndk {
+            abiFilters += if (singleAbi.isNullOrBlank()) {
+                listOf("arm64-v8a", "x86_64")
+            } else {
+                listOf(singleAbi)
+            }
+        }
     }
 
     val releaseKeystore = System.getenv("POCKETKOAN_KEYSTORE")
@@ -71,6 +81,16 @@ kotlin {
 ksp {
     arg("room.schemaLocation", "$projectDir/schemas")
     arg("room.generateKotlin", "true")
+}
+
+chaquopy {
+    defaultConfig {
+        version = "3.13"
+        pip {
+            // Pure-Python math stack: no native wheels, no extra ABI size.
+            install("sympy==1.14.0")
+        }
+    }
 }
 
 dependencies {
