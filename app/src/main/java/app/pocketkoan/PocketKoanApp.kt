@@ -4,6 +4,7 @@ import android.app.Application
 import android.content.Context
 import androidx.room.Room
 import app.pocketkoan.agent.AgentLoop
+import app.pocketkoan.agent.AgentRuns
 import app.pocketkoan.api.ApiException
 import app.pocketkoan.api.ModelCatalog
 import app.pocketkoan.api.ModelInfo
@@ -40,6 +41,18 @@ class AppContainer(context: Context) {
     val client = OpenCodeClient()
     val agent = AgentLoop(client, tools, sessions)
     val exports = ExportStore(appContext)
+
+    /** App-wide agent runs: they survive leaving the chat screen. */
+    val runs = AgentRuns(
+        context = appContext,
+        sessions = sessions,
+        projects = projects,
+        agent = agent,
+        secrets = secrets,
+        settings = settings,
+        contextTokens = { model -> cachedModels()?.firstOrNull { it.id == model }?.contextTokens },
+        onModelMissing = { loadModels(force = true) },
+    )
 
     init {
         // Python scratch folders are temporary by definition; do not let them pile up.

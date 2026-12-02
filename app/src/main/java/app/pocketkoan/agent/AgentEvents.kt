@@ -20,8 +20,7 @@ sealed interface AgentEvent {
         val outputPreview: String,
     ) : AgentEvent
     data class Failed(val error: RunError) : AgentEvent
-    data object Done : AgentEvent
-}
+    data object Done : AgentEvent}
 
 /**
  * Why a run stopped early. Kept as data, not a finished sentence, so the UI can

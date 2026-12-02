@@ -3,11 +3,12 @@ package app.pocketkoan.ui
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.res.stringResource
 import app.pocketkoan.R
+import app.pocketkoan.agent.LocalReason
 import app.pocketkoan.agent.RunError
+import app.pocketkoan.agent.RunFailure
 import app.pocketkoan.api.ApiErrorKind
 import app.pocketkoan.api.ApiException
 import app.pocketkoan.api.kind
-import app.pocketkoan.ui.chat.ChatViewModel
 import java.io.IOException
 
 @Composable
@@ -46,11 +47,11 @@ fun runErrorText(error: RunError): String = when (error) {
 }
 
 @Composable
-fun chatFailureText(failure: ChatViewModel.UiFailure): String = when (failure) {
-    is ChatViewModel.UiFailure.Agent -> runErrorText(failure.error)
-    is ChatViewModel.UiFailure.Unexpected -> apiErrorText(failure.throwable)
-    is ChatViewModel.UiFailure.Local -> when (failure.reason) {
-        ChatViewModel.LocalReason.NO_KEY -> stringResource(R.string.error_no_key)
-        ChatViewModel.LocalReason.NO_MODEL -> stringResource(R.string.error_no_model)
+fun chatFailureText(failure: RunFailure): String = when (failure) {
+    is RunFailure.Api -> runErrorText(failure.error)
+    is RunFailure.Unexpected -> apiErrorText(failure.throwable)
+    is RunFailure.Local -> when (failure.reason) {
+        LocalReason.NO_KEY -> stringResource(R.string.error_no_key)
+        LocalReason.NO_MODEL -> stringResource(R.string.error_no_model)
     }
 }
