@@ -28,6 +28,8 @@ data class ModelInfo(
     val protocols: Set<String> = emptySet(),
     val isFree: Boolean = false,
     val family: String? = null,
+    /** Effort levels the model accepts, e.g. low/high/max. Empty means no choice. */
+    val reasoningEfforts: List<String> = emptyList(),
 ) {
     /**
      * An empty protocol set means models.dev metadata was unavailable, so we try
@@ -77,6 +79,7 @@ object ModelCatalog {
         val protocols: List<String> = emptyList(),
         val isFree: Boolean = false,
         val family: String? = null,
+        val reasoningEfforts: List<String> = emptyList(),
     )
 
     fun encode(models: List<ModelInfo>): String = ApiJson.encodeToString(
@@ -90,6 +93,7 @@ object ModelCatalog {
                 protocols = it.protocols.toList(),
                 isFree = it.isFree,
                 family = it.family,
+                reasoningEfforts = it.reasoningEfforts,
             )
         },
     )
@@ -104,6 +108,7 @@ object ModelCatalog {
                 protocols = it.protocols.toSet(),
                 isFree = it.isFree,
                 family = it.family,
+                reasoningEfforts = it.reasoningEfforts,
             )
         }
     }.getOrDefault(emptyList())
@@ -177,6 +182,7 @@ object ModelCatalog {
         val limit = obj["limit"] as? JsonObject
         val capabilities = obj["capabilities"] as? JsonObject
         val tools = capabilities?.get("tools") as? JsonObject
+        val reasoning = capabilities?.get("reasoning") as? JsonObject
         val api = obj["api"] as? JsonObject
 
         return ModelInfo(
@@ -187,6 +193,9 @@ object ModelCatalog {
             protocols = api?.keys ?: emptySet(),
             isFree = isFree(obj["cost"] as? JsonObject),
             family = obj.string("family"),
+            reasoningEfforts = (reasoning?.get("effort") as? JsonArray)
+                ?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull }
+                .orEmpty(),
         )
     }
 

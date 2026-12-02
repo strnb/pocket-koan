@@ -23,6 +23,8 @@ data class ChatRequest(
     val stream: Boolean = true,
     @SerialName("stream_options") val streamOptions: StreamOptions = StreamOptions(),
     val tools: List<WireTool> = emptyList(),
+    /** null means "let the model use its default"; OpenAI-compatible field. */
+    @SerialName("reasoning_effort") val reasoningEffort: String? = null,
 )
 
 @Serializable

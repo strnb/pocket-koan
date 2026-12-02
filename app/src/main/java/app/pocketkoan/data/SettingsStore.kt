@@ -36,6 +36,23 @@ class SettingsStore(context: Context) {
             prefs.edit { putLong(KEY_MODELS_AT, value) }
         }
 
+    /**
+     * Reasoning effort chosen for a model, or null for the model default.
+     * Stored per model because the allowed levels differ between models.
+     */
+    fun reasoningEffort(model: String): String? =
+        prefs.getString(KEY_EFFORT_PREFIX + model, "").orEmpty().ifBlank { null }
+
+    fun setReasoningEffort(model: String, effort: String?) {
+        prefs.edit {
+            if (effort.isNullOrBlank()) {
+                remove(KEY_EFFORT_PREFIX + model)
+            } else {
+                putString(KEY_EFFORT_PREFIX + model, effort)
+            }
+        }
+    }
+
     /** SAF tree chosen by the user; empty means the default Downloads folder. */
     var exportTreeUri: String
         get() = prefs.getString(KEY_EXPORT_TREE, "").orEmpty()
@@ -48,6 +65,7 @@ class SettingsStore(context: Context) {
         const val KEY_RECENT = "recent_models"
         const val KEY_MODELS = "models_json"
         const val KEY_MODELS_AT = "models_fetched_at"
+        const val KEY_EFFORT_PREFIX = "effort:"
         const val KEY_EXPORT_TREE = "export_tree_uri"
         const val MAX_RECENT = 5
         const val SEPARATOR = "\u0001"

@@ -152,6 +152,26 @@ class ModelCatalogTest {
     }
 
     @Test
+    fun parsesReasoningEffortLevels() {
+        val json = """
+            [{"id":"deepseek-v4.1-flash","name":"DeepSeek","type":"chat",
+              "capabilities":{"reasoning":{"supported":true,"effort":["low","high","max"]}},
+              "api":{"chat-completions":{}}}]
+        """.trimIndent()
+
+        val model = ModelCatalog.parse(json).single()
+
+        assertThat(model.reasoningEfforts).containsExactly("low", "high", "max").inOrder()
+    }
+
+    @Test
+    fun modelsWithoutReasoningHaveNoEffortLevels() {
+        val json = """[{"id":"plain","name":"Plain","type":"chat","api":{"chat-completions":{}}}]"""
+
+        assertThat(ModelCatalog.parse(json).single().reasoningEfforts).isEmpty()
+    }
+
+    @Test
     fun deDuplicatesModelsById() {
         val models = ModelCatalog.parse(
             """[{"id":"x","name":"X"},{"id":"x","name":"X again"}]""",

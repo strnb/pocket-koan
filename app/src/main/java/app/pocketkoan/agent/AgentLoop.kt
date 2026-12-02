@@ -28,6 +28,7 @@ class AgentLoop(
         apiKey: String,
         model: String,
         contextTokens: Long? = null,
+        reasoningEffort: String? = null,
     ): Flow<AgentEvent> = flow {
         val history = sessions.history(sessionId).mapNotNull { it.toWireMessage() }
         val budget = HistoryBudget.trimDetailed(
@@ -54,6 +55,7 @@ class AgentLoop(
                     model = model,
                     messages = listOf(WireMessage(role = "system", content = SYSTEM_PROMPT)) + conversation,
                     tools = tools.specs,
+                    reasoningEffort = reasoningEffort,
                 ),
             ).collect { event ->
                 when (event) {
