@@ -3,6 +3,28 @@
 All notable changes are documented here. Format follows Keep a Changelog; versions follow
 Semantic Versioning.
 
+## [Unreleased]
+
+### Added
+
+- **Runs survive leaving the chat.** Agent turns moved out of the screen into an app-wide
+  `AgentRuns` with a foreground service, so switching screens or locking the phone no
+  longer cancels the request. A low-priority notification shows while it works.
+- **Reasoning effort selector.** Levels come from the model catalog
+  (`low`/`high`/`max`), sent as `reasoning_effort`; "default" leaves it to the model.
+- **Live timer** beside "Working…", counted from the moment of sending.
+- **Expandable tool cards.** One line with the tool name, its first argument and status;
+  tap for the full code and output. A run with many tools no longer buries the answer.
+- **File preview inside the chat.** Expanding a file card renders the first PDF page,
+  the image, or document text without leaving the conversation.
+- Larger type across the app: body 17sp, titles and labels one step up, more line height.
+- Round send button with the app mark inside the input field; Stop becomes a square.
+
+### Fixed
+
+- Leaving a chat cancelled the request, so no answer arrived.
+- Settings and Projects content slid under the status bar; both now respect system bars.
+
 ## [0.1.0] — 2026-12-02
 
 Первый публичный APK на GitHub Releases: `PocketKoan-0.1.0-arm64.apk`, 36,5 МБ,
