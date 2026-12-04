@@ -7,6 +7,28 @@ Semantic Versioning.
 
 ### Added
 
+- **Web access.** `fetch_url` reads one HTTPS page the user named; `web_search` returns
+  keyless Bing RSS results with a Wikipedia fallback. Both are guarded by `UrlGuard`, which
+  also runs as the OkHttp `Dns`, so private and loopback addresses are refused before a
+  socket is opened — on the first request and on every redirect.
+- **Share to Pocket Koan.** Share a page from any browser, or select text and pick the app
+  from the context menu; the text arrives as a user message in the last opened project.
+- **Current date and honesty rules in the prompt.** Date, time, zone and network
+  availability are built into every request, plus explicit rules: no "I checked online"
+  without a tool result, ask for a link when freshness is needed, cite the URL used.
+- **Web tools switch** in Settings: off removes both tools from the request and tells the
+  model the network is unavailable.
+- 70 new unit tests: URL guard ranges, HTML extraction, fetcher with a mock server, Bing
+  RSS, Wikipedia JSON, provider chain, prompt contents, share parsing.
+
+### Fixed
+
+- A share that arrives before onboarding is no longer lost.
+
+## [0.1.2] — 2026-12-02
+
+### Added
+
 - **Attachments in the chat.** A paperclip in the input opens the system picker; files are
   copied into `uploads/` inside the project. Documents contribute their first 8000
   characters to the message, so the model can answer without a tool call. Images (and the
@@ -24,13 +46,20 @@ Semantic Versioning.
 
 ### Changed
 
-- One shared `ScreenHeader` on every screen: fixed 64/76 dp height, title on the same
-  baseline, actions on the right. Titles no longer jump between destinations.
-- Extra unused strings removed.
+- One shared `ScreenHeader` on every screen: fixed height, title on the same baseline,
+  actions on the right. Titles no longer jump between destinations.
+- Tool cards are collapsed by default and remember their state per call.
+
+### Fixed
+
+- Leaving a chat cancelled the request, so no answer arrived.
+- Settings and Projects slid under the status bar.
+- A file card in the chat was missing when the tool call had no text: arguments are now
+  read from every assistant turn, not only the visible ones.
+- Effort chips wrapped mid-word; they now wrap between chips.
+- The notification permission was requested on first launch, over onboarding.
 
 ## [0.1.1] — 2026-12-02
-
-Чат стал удобнее: ответы не теряются при уходе из чата, карточки инструментов компактные.
 
 ### Added
 
@@ -57,7 +86,7 @@ Semantic Versioning.
 Первый публичный APK на GitHub Releases: `PocketKoan-0.1.0-arm64.apk`, 36,5 МБ,
 подписан, SHA-256 в релизе.
 
-### Подсчёт по возможностям
+### Возможности
 
 - Чат с моделями OpenCode (Go, Go Plus, Go Teams), потоковый ответ, отмена, повтор.
 - Проекты, чаты и история в Room; список чатов, переименование, удаление.
@@ -80,43 +109,17 @@ Semantic Versioning.
 ### Безопасность
 
 - `PathGuard` на каждом пути: абсолютные пути, `..` и симлинки наружу отклоняются.
-- Ссылки из ответов модели открываются только `http(s)`; `intent:`, `javascript:`,
-  `file:`, `content:` игнорируются.
-- Имена файлов при сохранении санитизируются: разделители, управляющие символы,
-  ведущие точки, длина.
+- Ссылки из ответов модели открываются только `http(s)`.
+- Имена файлов при сохранении санитизируются.
 - Перед перезаписью существующего файла сохраняется копия в `.koan/backup`.
-- Python не может импортировать сетевые модули и запускать процессы; `os.system`
-  и `subprocess.*` отключены. Это защита в глубину, не песочница — см. `docs/security-plan.md`.
-- `dataExtractionRules`: ни облачный бэкап, ни перенос на новое устройство не копируют
-  ключ, проекты и чаты.
-- CI проверяет коммиты на `oc_sk_`-токены, `.env`, `key.txt` и keystore.
-
-### Исправлено по ходу
-
-- «Стоп» больше не теряет недописанный ответ и не показывает ложную ошибку.
-- Прерванный tool call чинится перед следующим запросом, поэтому сессия не ломается.
-- Длинная история обрезается целыми ходами, а модель получает уведомление об этом.
-- Чат не выдёргивает из чтения при стриме.
-- Формулы в Markdown правильного размера, inline `$...$` рендерится.
-- Чат не падает при открытии (не хватало inline-парсера Markwon).
-- Превью PDF ограничено 20 страницами, чтобы не съесть память.
-- Убрана destructive migration: изменение схемы обязано привезти миграцию.
-- Исчезнувшая папка сохранения откатывается на Downloads и сбрасывает настройку.
+- Python не может импортировать сетевые модули и запускать процессы.
+- `dataExtractionRules`: ни бэкап, ни перенос не копируют ключ, проекты и чаты.
+- CI проверяет коммиты на токены, `.env`, `key.txt` и keystore.
 
 ### Проверено
 
 - 110+ unit-тестов и 25 instrumented-тестов на эмуляторе API 36.
-- Живой ключ: 35 моделей, `/v1/usage`, стрим, цикл `list_files` → `write_file`
-  на `deepseek-v4.1-flash`; `billing_source = "go"`, `cost = 0`.
-- Python: `dsolve` для `y'' + 2y' + y = 0` за 3,4 с с импортом SymPy;
-  `2**256 mod 1_000_000_007 = 792845266`; таймаут останавливает `while True` за 2,0 с.
+- Живой ключ: 35 моделей, `/v1/usage`, стрим, цикл `list_files` → `write_file`.
+- Python: `dsolve` для `y'' + 2y' + y = 0` за 3,4 с; таймаут останавливает `while True`.
 - `.docx` открыт в Microsoft Word без запроса восстановления.
-- PDF отрендерен системным `PdfRenderer` в превью приложения.
-- Release APK: arm64-v8a, 36,5 МБ, подпись проверена `apksigner`, SHA-256 совпадает.
-
-### Планируется
-
-- Подтверждения записи файлов и foreground service для длинных прогонов.
-- Вложения и vision, `fetch_url` с защитой от SSRF.
-- Шаблоны документов, формулы как объекты Word.
-- Адаптеры Anthropic Messages / OpenAI Responses / Gemini.
+- Release APK: arm64-v8a, 36,5 МБ, подпись проверена `apksigner`.

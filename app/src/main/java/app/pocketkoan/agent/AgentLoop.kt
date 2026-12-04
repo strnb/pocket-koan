@@ -30,6 +30,7 @@ class AgentLoop(
         contextTokens: Long? = null,
         reasoningEffort: String? = null,
         imageDataUrls: List<String> = emptyList(),
+        networkToolsEnabled: Boolean = true,
     ): Flow<AgentEvent> = flow {
         val history = sessions.history(sessionId).mapNotNull { it.toWireMessage() }
         val budget = HistoryBudget.trimDetailed(
@@ -63,8 +64,22 @@ class AgentLoop(
                 sessionId = "ses_${sessionId.replace("-", "")}",
                 request = ChatRequest(
                     model = model,
-                    messages = listOf(WireMessage(role = "system", content = SYSTEM_PROMPT)) + conversation,
-                    tools = tools.specs,
+                    messages = listOf(
+                        WireMessage(
+                            role = "system",
+                            content = buildSystemPrompt(
+                                now = java.time.ZonedDateTime.now(),
+                                networkTools = networkToolsEnabled,
+                            ),
+                        ),
+                    ) + conversation,
+                    tools = if (networkToolsEnabled) {
+                        tools.specs
+                    } else {
+                        // The tool list is what tells the model what exists; removing the
+                        // entry is stronger than any instruction to ignore it.
+                        tools.specs.filter { it.function.name !in NETWORK_TOOLS }
+                    },
                     reasoningEffort = reasoningEffort,
                 ),
             ).collect { event ->
@@ -139,5 +154,8 @@ class AgentLoop(
 
     private companion object {
         const val MAX_STEPS = 16
+
+        /** Removed from the request when the user turns web access off in Settings. */
+        val NETWORK_TOOLS = setOf("fetch_url", "web_search")
     }
 }

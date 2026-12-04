@@ -127,6 +127,7 @@ class AgentRuns(
                         contextTokens = contextTokens(model),
                         reasoningEffort = settings.reasoningEffort(model),
                         imageDataUrls = images,
+                        networkToolsEnabled = settings.networkToolsEnabled,
                     ).collect { event ->
                         when (event) {
                             is AgentEvent.Text -> {

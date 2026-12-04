@@ -50,6 +50,9 @@ import app.pocketkoan.files.FileActions
 import app.pocketkoan.files.ProjectFile
 import app.pocketkoan.files.ProjectFiles
 import app.pocketkoan.ui.files.FilePreviewDialog
+import app.pocketkoan.ui.files.FileSection
+import app.pocketkoan.ui.files.FileSections
+import app.pocketkoan.ui.files.ProjectFileView
 import app.pocketkoan.ui.files.FilesViewModel
 import app.pocketkoan.ui.files.SaveOutcome
 import app.pocketkoan.ui.files.rememberSaveToPhone
@@ -135,23 +138,40 @@ fun FilesScreen(
                 modifier = Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(bottom = 24.dp),
             ) {
-                items(ui.files, key = { it.relativePath }) { file ->
-                    FileRow(
-                        file = file,
-                        onSave = { save(file.file) },
-                        onShare = { FileActions.share(context, file.file) },
-                        onOpen = {
-                            if (!FileActions.open(context, file.file)) {
-                                Toast.makeText(context, noViewer, Toast.LENGTH_LONG).show()
-                            }
-                        },
-                        onPreview = { preview = file },
-                    )
-                    HorizontalDivider(
-                        thickness = 0.5.dp,
-                        color = MaterialTheme.colorScheme.outline.copy(alpha = 0.6f),
-                        modifier = Modifier.padding(start = 16.dp),
-                    )
+                val sections = FileSections.split(
+                    ui.files.map {
+                        ProjectFileView(
+                            relativePath = it.relativePath,
+                            name = it.file.name,
+                            size = it.size,
+                        )
+                    },
+                )
+                sections.forEach { section ->
+                    if (section.kind == FileSection.Kind.WORKING) {
+                        item(key = "working-header") {
+                            WorkingFilesHeader(count = section.items.size)
+                        }
+                    }
+                    items(section.items, key = { it.relativePath }) { view ->
+                        val file = ui.files.first { it.relativePath == view.relativePath }
+                        FileRow(
+                            file = file,
+                            onSave = { save(file.file) },
+                            onShare = { FileActions.share(context, file.file) },
+                            onOpen = {
+                                if (!FileActions.open(context, file.file)) {
+                                    Toast.makeText(context, noViewer, Toast.LENGTH_LONG).show()
+                                }
+                            },
+                            onPreview = { preview = file },
+                        )
+                        HorizontalDivider(
+                            thickness = 0.5.dp,
+                            color = MaterialTheme.colorScheme.outline.copy(alpha = 0.6f),
+                            modifier = Modifier.padding(start = 16.dp),
+                        )
+                    }
                 }
             }
         }
@@ -169,6 +189,27 @@ fun FilesScreen(
             },
             onShare = { FileActions.share(context, file.file) },
             onSave = { save(file.file) },
+        )
+    }
+}
+
+/** Divider between the deliverables and the intermediate files the agent left behind. */
+@Composable
+private fun WorkingFilesHeader(count: Int) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(start = 16.dp, end = 16.dp, top = 20.dp, bottom = 6.dp),
+    ) {
+        Text(
+            text = stringResource(R.string.files_working_title),
+            style = MaterialTheme.typography.labelLarge,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Text(
+            text = stringResource(R.string.files_working_hint, count),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
     }
 }

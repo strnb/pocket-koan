@@ -92,7 +92,9 @@ Pocket Koan честно говорит об ограничении и пред�
 | PDF (чтение/экспорт) | — | — | ✅ | оглавление | ✅ |
 | Встроенный просмотр PDF/Word/картинок | — | — | ✅ | поиск по документу | ✅ |
 | Картинки/vision | — | — | — | ✅ | ✅ |
-| `fetch_url` | — | — | — | ✅ | ✅ |
+| `fetch_url` | — | ✅ | ✅ | ✅ | ✅ |
+| `web_search` (Bing RSS + Wikipedia) | — | ✅ | ✅ | ✅ | ✅ |
+| «Поделиться» из браузера в чат | — | ✅ | ✅ | ✅ | ✅ |
 | Foreground service | — | — | — | ✅ | ✅ |
 | Компактация контекста | — | — | — | ✅ | ✅ |
 | Ретраи, локализация ошибок | — | — | — | ✅ | ✅ |
@@ -173,7 +175,8 @@ Room (projects, sessions, messages) + filesDir/projects/<id>/
 
 Добавляются, не ломая контракт:
 
-- `tools/`: `edit_file`, `run_python`, `create_docx`, `create_pdf`, `fetch_url`, вложения.
+- `tools/`: `edit_file`, `run_python`, `create_docx`, `create_pdf`, `fetch_url`,
+  `web_search`, вложения.
 - `agent/`: компактация контекста, политика разрешений, ретраи, бюджет шагов/времени.
 - `service/`: foreground service для длинных задач.
 - `data/`: сессии на проект, экспорт/импорт, миграции.
@@ -258,7 +261,8 @@ MVP: вся история сессии без обрезки. До 1.0:
 | `run_python` | code, timeout 1–60 с | 20 КБ кода, 32 КБ вывода | 0.2 |
 | `create_docx` | path, title, blocks | 200 блоков, 20 МБ картинка | 0.3 |
 | `create_pdf` | path, blocks | 100 страниц | 0.3 |
-| `fetch_url` | url | 2 МБ, таймаут 20 с, SSRF-фильтр | 0.4 |
+| `fetch_url` | url, max_chars | 2 МБ, 5 редиректов, SSRF-фильтр | ✅ |
+| `web_search` | query, limit | Bing RSS + Wikipedia, без ключа | ✅ |
 
 ### 6.5. Разрешения (план на 0.2–0.3)
 
@@ -616,12 +620,15 @@ GitHub Releases остаётся основным каналом.
 - [ ] Approvals и доверенные проекты.
 - [ ] Список сессий, файловый браузер, артефакты.
 - [ ] Вложения/камера, vision.
-- [ ] `fetch_url` + SSRF-защита.
+- [x] `fetch_url` + SSRF-защита.
+- [x] `web_search` без ключа (Bing RSS + Wikipedia).
+- [x] «Поделиться» из браузера в чат.
+- [x] Дата и правила честности в промпте.
 - [ ] Компактация контекста.
-- [ ] Foreground service + уведомление.
+- [x] Foreground service + уведомление.
 - [ ] Ретраи, локализация ошибок.
 - [ ] Экспорт/импорт ZIP.
-- [ ] Markdown/LaTeX-рендер.
+- [x] Markdown/LaTeX-рендер.
 
 **DoD:** S5–S7, матрица ошибок и восстановление после process death.
 

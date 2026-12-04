@@ -82,7 +82,7 @@
     <string name="sessions_delete_confirm">The chat and its history will be removed. Files in the project stay.</string>
     <string name="files_title">Files</string>
     <string name="files_empty">No files yet. Ask the agent to create one.</string>
-    <string name="files_save">Save to phone</string>
+    <string name="files_save">Download</string>
     <string name="files_share">Share</string>
     <string name="files_saved_to">Saving to: %1$s</string>
     <string name="files_saved">Saved %1$s to %2$s</string>
@@ -124,6 +124,10 @@
     <string name="settings_model_images">images</string>
     <string name="settings_effort">Reasoning effort</string>
     <string name="settings_effort_hint">Higher effort thinks longer and costs more of the plan.</string>
+    <string name="settings_web_tools">Web tools</string>
+    <string name="settings_web_tools_on">Web access is on</string>
+    <string name="settings_web_tools_off">Web access is off</string>
+    <string name="settings_web_tools_hint">Lets the agent open a link you give it and run a keyword search. There is no browser, and local network addresses are blocked.</string>
     <string name="settings_usage_hint">Limits of your subscription.</string>
     <string name="settings_usage_resets">resets %1$s UTC</string>
     <string name="settings_storage">On this phone</string>
@@ -141,6 +145,8 @@
     <string name="settings_security">Security policy</string>
     <string name="settings_license">MIT license. Not affiliated with OpenCode.</string>
     <string name="chat_attach">Attach files</string>
+    <string name="share_saving">Opening the shared text…</string>
+    <string name="share_project">Saved to %1$s</string>
     <string name="chat_attach_hint">Images and documents up to 20 MB</string>
     <string name="attachments_title">Attachments</string>
     <string name="attachment_remove">Remove %1$s</string>
@@ -148,4 +154,7 @@
     <string name="attachment_too_big">%1$s is larger than 20 MB</string>
     <string name="attachment_note">Attached file: %1$s (%2$s). Use read_file if you need the rest.</string>
     <string name="attachment_image_note">Attached image: %1$s</string>
-    <string name="attachment_image_no_vision">This model cannot see images: ask the user to describe it or switch to a model with image support.</string></resources>
+    <string name="attachment_image_no_vision">This model cannot see images: ask the user to describe it or switch to a model with image support.</string>    <string name="files_working_title">Working files</string>
+    <string name="files_working_hint">%1$d drafts the agent used along the way. Safe to delete.</string>
+    <string name="tools_steps">%1$d steps</string>
+</resources>

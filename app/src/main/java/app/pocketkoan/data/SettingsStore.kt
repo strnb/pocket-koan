@@ -36,6 +36,13 @@ class SettingsStore(context: Context) {
             prefs.edit { putLong(KEY_MODELS_AT, value) }
         }
 
+    /** When false, network tools are not offered at all and the prompt says so. */
+    var networkToolsEnabled: Boolean
+        get() = prefs.getBoolean(KEY_NETWORK_TOOLS, true)
+        set(value) {
+            prefs.edit { putBoolean(KEY_NETWORK_TOOLS, value) }
+        }
+
     /**
      * Reasoning effort chosen for a model, or null for the model default.
      * Stored per model because the allowed levels differ between models.
@@ -72,6 +79,7 @@ class SettingsStore(context: Context) {
         const val KEY_RECENT = "recent_models"
         const val KEY_MODELS = "models_json"
         const val KEY_MODELS_AT = "models_fetched_at"
+        const val KEY_NETWORK_TOOLS = "network_tools_enabled"
         const val KEY_EFFORT_PREFIX = "effort:"
         const val KEY_EXPORT_TREE = "export_tree_uri"
         const val KEY_NOTIFICATION_ASKED = "notification_asked"

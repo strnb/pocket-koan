@@ -107,6 +107,9 @@ import app.pocketkoan.ui.chat.ChatViewModel
 import app.pocketkoan.ui.chat.CreatedFileCard
 import app.pocketkoan.ui.chat.FILE_TOOLS
 import app.pocketkoan.ui.chat.ToolArgs
+import app.pocketkoan.ui.chat.ToolGrouping
+import app.pocketkoan.ui.chat.ToolItem
+import app.pocketkoan.ui.chat.ToolStatus
 import app.pocketkoan.ui.chat.WorkingRow
 import app.pocketkoan.ui.chatFailureText
 import app.pocketkoan.ui.components.HeaderIcon
@@ -252,9 +255,48 @@ fun ChatScreen(
     val liveTools = run.tools.filter { tool ->
         visible.none { it.role == "tool" && it.toolCallId == tool.id }
     }
-    val total = visible.size +
+    // Consecutive tool calls become one card: a run with six run_python steps should read
+    // as "6 steps · run_python ×5, write_file", not as six nearly identical rows.
+    val feed: List<FeedRow> = remember(visible, liveTools) {
+        val rows = mutableListOf<FeedRow>()
+        val pending = mutableListOf<ToolCallRow>()
+
+        fun flush() {
+            if (pending.isNotEmpty()) {
+                rows += FeedRow.Tools(pending.toList())
+                pending.clear()
+            }
+        }
+
+        visible.forEach { message ->
+            if (message.role == "tool") {
+                pending += message.toToolCallRow(message.toolCallId?.let { toolArgs[it] })
+            } else {
+                flush()
+                rows += FeedRow.Message(
+                    message = message,
+                    toolArgs = message.toolCallId?.let { toolArgs[it] },
+                )
+            }
+        }
+        liveTools.forEach { tool ->
+            pending += ToolCallRow(
+                id = tool.id,
+                name = tool.name,
+                args = tool.arguments,
+                output = tool.output,
+                status = when (tool.status) {
+                    ToolRun.ToolStatus.RUNNING -> ToolStatus.RUNNING
+                    ToolRun.ToolStatus.DONE -> ToolStatus.DONE
+                    ToolRun.ToolStatus.FAILED -> ToolStatus.FAILED
+                },
+            )
+        }
+        flush()
+        rows
+    }
+    val total = feed.size +
         (if (run.streaming.isNotEmpty()) 1 else 0) +
-        liveTools.size +
         (if (run.error != null) 1 else 0)
 
     LaunchedEffect(total, run.streaming.length) {
@@ -313,37 +355,35 @@ fun ChatScreen(
                     contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    items(visible, key = { it.id }) { message ->
+                    items(feed, key = { row -> rowKey(row) }) { row ->
                         Box(Modifier.animateItem()) {
-                            MessageBubble(
-                                message = message,
-                                markwon = markwon,
-                                toolArgs = message.toolCallId?.let { toolArgs[it] },
-                                projectId = projectId,
-                                container = container,
-                                onSaveFile = saveFile,
-                                onPreviewFile = { file, path -> preview = file to path },
-                                onCopy = {
-                                    clipboard.setText(AnnotatedString(message.content))
-                                    copied = true
-                                },
-                            )
+                            when (row) {
+                                is FeedRow.Message -> MessageBubble(
+                                    message = row.message,
+                                    markwon = markwon,
+                                    toolArgs = row.toolArgs,
+                                    projectId = projectId,
+                                    container = container,
+                                    onSaveFile = saveFile,
+                                    onPreviewFile = { file, path -> preview = file to path },
+                                    onCopy = {
+                                        clipboard.setText(AnnotatedString(row.message.content))
+                                        copied = true
+                                    },
+                                )
+                                is FeedRow.Tools -> ToolRunCard(
+                                    calls = row.calls,
+                                    projectId = projectId,
+                                    container = container,
+                                    onSaveFile = saveFile,
+                                    onPreviewFile = { file, path -> preview = file to path },
+                                )
+                            }
                         }
                     }
                     if (run.streaming.isNotEmpty()) {
                         item(key = "streaming") {
                             AssistantBubble(run.streaming, markwon)
-                        }
-                    }
-                    items(liveTools, key = { "tool-${it.id}" }) { tool ->
-                        Box(Modifier.animateItem()) {
-                            LiveToolCard(
-                                tool = tool,
-                                projectId = projectId,
-                                container = container,
-                                onSaveFile = saveFile,
-                                onPreviewFile = { file, path -> preview = file to path },
-                            )
                         }
                     }
                     run.error?.let { error ->
@@ -561,7 +601,8 @@ private fun SelectorsRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 12.dp)
+            .background(MaterialTheme.colorScheme.background)
+            .padding(horizontal = 12.dp, vertical = 4.dp)
             .wrapContentWidth(Alignment.Start),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -678,10 +719,6 @@ private fun MessageBubble(
     onPreviewFile: (File, String) -> Unit,
     onCopy: () -> Unit,
 ) {
-    if (message.role == "tool") {
-        HistoryToolCard(message, toolArgs, projectId, container, onSaveFile, onPreviewFile)
-        return
-    }
     val isUser = message.role == "user"
     Row(
         modifier = Modifier.fillMaxWidth(),
@@ -721,122 +758,38 @@ private fun MessageBubble(
     }
 }
 
-@Composable
-private fun HistoryToolCard(
-    message: MessageEntity,
-    args: String?,
-    projectId: String?,
-    container: AppContainer,
-    onSaveFile: (File) -> Unit,
-    onPreviewFile: (File, String) -> Unit,
-) {
-    val stopped = message.content.startsWith("ERROR: the previous run stopped")
-    val failed = message.content.startsWith("ERROR") && !stopped
-    val status = ToolStatusUi(
-        label = stringResource(
-            when {
-                stopped -> R.string.tool_stopped
-                failed -> R.string.tool_failed
-                else -> R.string.tool_done
-            },
-        ),
-        color = when {
-            stopped -> MaterialTheme.colorScheme.onSurfaceVariant
-            failed -> MaterialTheme.colorScheme.error
-            else -> MaterialTheme.colorScheme.primary
+/**
+ * One message from the Room history, reduced to what a card needs.
+ */
+private fun MessageEntity.toToolCallRow(args: String?): ToolCallRow {
+    val text = content
+    val stopped = text.startsWith("ERROR: the previous run stopped")
+    val failed = text.startsWith("ERROR") && !stopped
+    return ToolCallRow(
+        id = toolCallId ?: id,
+        name = toolName.orEmpty(),
+        args = args,
+        output = text,
+        status = when {
+            stopped -> ToolStatus.STOPPED
+            failed -> ToolStatus.FAILED
+            else -> ToolStatus.DONE
         },
     )
-    CollapsibleToolCard(
-        name = message.toolName.orEmpty(),
-        status = status,
-        summary = ToolArgs.display(message.toolName.orEmpty(), args.orEmpty()),
-        details = buildString {
-            if (!args.isNullOrBlank()) append(ToolArgs.display(message.toolName.orEmpty(), args))
-            if (message.content.isNotBlank()) {
-                if (isNotEmpty()) append("\n\n")
-                append(message.content.take(1_500))
-            }
-        },
-    ) {
-        if (!failed && message.toolName in FILE_TOOLS) {
-            ToolFileCard(
-                toolName = message.toolName.orEmpty(),
-                args = args,
-                projectId = projectId,
-                container = container,
-                onSaveFile = onSaveFile,
-                onPreviewFile = onPreviewFile,
-            )
-        }
-    }
 }
 
 @Composable
-private fun LiveToolCard(
-    tool: ToolRun,
+private fun ToolRunCard(
+    calls: List<ToolCallRow>,
     projectId: String?,
     container: AppContainer,
     onSaveFile: (File) -> Unit,
     onPreviewFile: (File, String) -> Unit,
 ) {
-    val status = when (tool.status) {
-        ToolRun.ToolStatus.RUNNING -> ToolStatusUi(
-            stringResource(R.string.tool_running),
-            MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        ToolRun.ToolStatus.DONE -> ToolStatusUi(
-            stringResource(R.string.tool_done),
-            MaterialTheme.colorScheme.primary,
-        )
-        ToolRun.ToolStatus.FAILED -> ToolStatusUi(
-            stringResource(R.string.tool_failed),
-            MaterialTheme.colorScheme.error,
-        )
-    }
-    CollapsibleToolCard(
-        name = tool.name,
-        status = status,
-        summary = ToolArgs.display(tool.name, tool.arguments),
-        details = buildString {
-            if (tool.arguments.isNotBlank() && tool.arguments != "{}") {
-                append(ToolArgs.display(tool.name, tool.arguments))
-            }
-            if (tool.output.isNotBlank()) {
-                if (isNotEmpty()) append("\n\n")
-                append(tool.output.take(1_500))
-            }
-        },
-    ) {
-        if (tool.status == ToolRun.ToolStatus.DONE && tool.name in FILE_TOOLS) {
-            ToolFileCard(
-                toolName = tool.name,
-                args = tool.arguments,
-                projectId = projectId,
-                container = container,
-                onSaveFile = onSaveFile,
-                onPreviewFile = onPreviewFile,
-            )
-        }
-    }
-}
-
-private data class ToolStatusUi(val label: String, val color: Color)
-
-/**
- * One quiet line per tool call: name, status, and the first line of the call. The full
- * code and output are behind a tap, so a run with twenty tools does not bury the answer.
- */
-@Composable
-private fun CollapsibleToolCard(
-    name: String,
-    status: ToolStatusUi,
-    summary: String,
-    details: String,
-    content: @Composable () -> Unit,
-) {
-    var expanded by remember(name, summary) { mutableStateOf(false) }
-    val oneLine = summary.lineSequence().firstOrNull { it.isNotBlank() }.orEmpty()
+    if (calls.isEmpty()) return
+    var expanded by remember(calls.map { it.id }) { mutableStateOf(false) }
     val chevron by animateFloatAsState(if (expanded) 180f else 0f, label = "chevron")
+    val overall = overallStatus(calls)
 
     Card(
         modifier = Modifier
@@ -852,14 +805,26 @@ private fun CollapsibleToolCard(
                     .clickable { expanded = !expanded },
                 verticalAlignment = Alignment.CenterVertically,
             ) {
+                if (calls.size == 1) {
+                    Text(
+                        text = calls.first().name,
+                        style = MaterialTheme.typography.titleSmall,
+                        fontFamily = FontFamily.Monospace,
+                    )
+                    Spacer(Modifier.width(8.dp))
+                } else {
+                    Text(
+                        text = stringResource(R.string.tools_steps, calls.size),
+                        style = MaterialTheme.typography.titleSmall,
+                    )
+                    Spacer(Modifier.width(8.dp))
+                }
                 Text(
-                    text = name,
-                    style = MaterialTheme.typography.titleSmall,
-                    fontFamily = FontFamily.Monospace,
-                )
-                Spacer(Modifier.width(8.dp))
-                Text(
-                    text = oneLine,
+                    text = if (calls.size == 1) {
+                        firstLine(ToolArgs.display(calls.first().name, calls.first().args.orEmpty()))
+                    } else {
+                        summarize(calls)
+                    },
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
@@ -867,9 +832,9 @@ private fun CollapsibleToolCard(
                     modifier = Modifier.weight(1f),
                 )
                 Text(
-                    text = status.label,
+                    text = statusLabel(overall),
                     style = MaterialTheme.typography.labelSmall,
-                    color = status.color,
+                    color = statusColor(overall),
                 )
                 Icon(
                     imageVector = Icons.Filled.KeyboardArrowDown,
@@ -882,29 +847,122 @@ private fun CollapsibleToolCard(
             }
 
             AnimatedVisibility(
-                visible = expanded && details.isNotBlank(),
+                visible = expanded,
                 enter = fadeIn() + expandVertically(),
                 exit = fadeOut() + shrinkVertically(),
             ) {
                 Column {
-                    Spacer(Modifier.height(8.dp))
-                    Surface(
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(8.dp),
-                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
-                    ) {
-                        Text(
-                            text = details,
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
-                            style = MaterialTheme.typography.bodySmall,
-                            fontFamily = FontFamily.Monospace,
-                        )
+                    calls.forEachIndexed { index, call ->
+                        if (index > 0) {
+                            HorizontalDivider(
+                                modifier = Modifier.padding(vertical = 8.dp),
+                                thickness = 0.5.dp,
+                                color = MaterialTheme.colorScheme.outline.copy(alpha = 0.6f),
+                            )
+                        }
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                text = call.name,
+                                style = MaterialTheme.typography.labelLarge,
+                                fontFamily = FontFamily.Monospace,
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                text = statusLabel(call.status),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = statusColor(call.status),
+                            )
+                        }
+                        val details = buildToolDetails(call)
+                        if (details.isNotBlank()) {
+                            Spacer(Modifier.height(6.dp))
+                            Surface(
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = RoundedCornerShape(8.dp),
+                                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+                            ) {
+                                Text(
+                                    text = details,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    fontFamily = FontFamily.Monospace,
+                                )
+                            }
+                        }
                     }
                 }
             }
 
-            content()
+            // Files a tool wrote stay visible; the user needs them without expanding code.
+            calls.filter { it.name in FILE_TOOLS && it.status == ToolStatus.DONE }
+                .forEach { call ->
+                    ToolFileCard(
+                        toolName = call.name,
+                        args = call.args,
+                        projectId = projectId,
+                        container = container,
+                        onSaveFile = onSaveFile,
+                        onPreviewFile = onPreviewFile,
+                    )
+                }
         }
+    }
+}
+
+private data class ToolCallRow(
+    val id: String,
+    val name: String,
+    val args: String?,
+    val output: String?,
+    val status: ToolStatus,
+)
+
+private sealed interface FeedRow {
+    data class Message(val message: MessageEntity, val toolArgs: String?) : FeedRow
+    data class Tools(val calls: List<ToolCallRow>) : FeedRow
+}
+
+private fun rowKey(row: FeedRow): String = when (row) {
+    is FeedRow.Message -> "m-${row.message.id}"
+    is FeedRow.Tools -> "g-${row.calls.first().id}"
+}
+
+private fun firstLine(text: String): String =
+    text.lineSequence().firstOrNull { it.isNotBlank() }.orEmpty()
+
+/** "run_python ×3, write_file" for the collapsed header. */
+private fun summarize(calls: List<ToolCallRow>): String =
+    ToolGrouping.summarize(calls.map { ToolItem(it.id, it.name, it.status) })
+
+private fun overallStatus(calls: List<ToolCallRow>): ToolStatus =
+    ToolGrouping.overallStatus(calls.map { ToolItem(it.id, it.name, it.status) })
+
+@Composable
+private fun statusLabel(status: ToolStatus): String = stringResource(
+    when (status) {
+        ToolStatus.RUNNING -> R.string.tool_running
+        ToolStatus.DONE -> R.string.tool_done
+        ToolStatus.FAILED -> R.string.tool_failed
+        ToolStatus.STOPPED -> R.string.tool_stopped
+    },
+)
+
+@Composable
+private fun statusColor(status: ToolStatus): Color = when (status) {
+    ToolStatus.RUNNING -> MaterialTheme.colorScheme.onSurfaceVariant
+    ToolStatus.DONE -> MaterialTheme.colorScheme.primary
+    ToolStatus.FAILED -> MaterialTheme.colorScheme.error
+    ToolStatus.STOPPED -> MaterialTheme.colorScheme.onSurfaceVariant
+}
+
+private fun buildToolDetails(call: ToolCallRow): String = buildString {
+    if (!call.args.isNullOrBlank() && call.args != "{}") {
+        append(ToolArgs.display(call.name, call.args))
+    }
+    val output = call.output.orEmpty()
+    if (output.isNotBlank()) {
+        if (isNotEmpty()) append("\n\n")
+        append(output.take(1_500))
     }
 }
 

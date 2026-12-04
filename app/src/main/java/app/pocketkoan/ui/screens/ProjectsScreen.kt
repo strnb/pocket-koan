@@ -35,6 +35,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import app.pocketkoan.AppContainer
+import app.pocketkoan.ui.Dates
 import app.pocketkoan.ui.components.HeaderIcon
 import app.pocketkoan.ui.components.ScreenHeader
 import app.pocketkoan.R
@@ -127,6 +128,9 @@ fun ProjectsScreen(
     if (showNewDialog) {
         AlertDialog(
             onDismissRequest = { showNewDialog = false },
+            containerColor = MaterialTheme.colorScheme.background,
+            tonalElevation = 0.dp,
+            shape = RoundedCornerShape(16.dp),
             title = { Text(stringResource(R.string.projects_new)) },
             text = {
                 OutlinedTextField(
@@ -163,6 +167,9 @@ fun ProjectsScreen(
     pendingDelete?.let { project ->
         AlertDialog(
             onDismissRequest = { pendingDelete = null },
+            containerColor = MaterialTheme.colorScheme.background,
+            tonalElevation = 0.dp,
+            shape = RoundedCornerShape(16.dp),
             title = { Text(stringResource(R.string.projects_delete)) },
             text = { Text(stringResource(R.string.settings_delete_confirm)) },
             confirmButton = {
@@ -193,7 +200,6 @@ private fun ProjectCard(
     onOpen: () -> Unit,
     onDelete: () -> Unit,
 ) {
-    val formatter = remember { SimpleDateFormat("d MMM yyyy, HH:mm", Locale.getDefault()) }
     Card(
         modifier = Modifier
             .fillMaxWidth()
@@ -214,7 +220,7 @@ private fun ProjectCard(
                 )
                 Spacer(Modifier.height(2.dp))
                 Text(
-                    text = formatter.format(Date(project.lastOpenedAt)),
+                    text = Dates.short(project.lastOpenedAt),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

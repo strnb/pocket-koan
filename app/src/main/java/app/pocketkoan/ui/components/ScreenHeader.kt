@@ -68,7 +68,7 @@ fun ScreenHeader(
                         painter = painterResource(R.drawable.ic_koan_mark),
                         contentDescription = null,
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(20.dp),
+                        modifier = Modifier.size(30.dp),
                     )
                 }
             }

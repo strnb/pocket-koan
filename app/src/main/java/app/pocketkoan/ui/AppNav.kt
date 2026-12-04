@@ -6,6 +6,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
@@ -17,12 +18,15 @@ import app.pocketkoan.ui.screens.OnboardingScreen
 import app.pocketkoan.ui.screens.ProjectsScreen
 import app.pocketkoan.ui.screens.SessionsScreen
 import app.pocketkoan.ui.screens.SettingsScreen
+import app.pocketkoan.ui.share.ShareViewModel
+import app.pocketkoan.ui.share.SharedText
 
 private object Routes {
     const val ONBOARDING = "onboarding"
     const val PROJECTS = "projects"
     const val SETTINGS = "settings"
     const val MODELS = "models"
+    const val SHARE = "share"
     const val SESSIONS = "sessions/{projectId}"
     const val FILES = "files/{projectId}"
     const val CHAT = "chat/{sessionId}"
@@ -33,12 +37,21 @@ private object Routes {
 }
 
 @Composable
-fun AppNav(container: AppContainer, hasKey: Boolean) {
+fun AppNav(
+    container: AppContainer,
+    hasKey: Boolean,
+    pendingShare: SharedText? = null,
+    onSharedConsumed: () -> Unit = {},
+) {
     val nav = rememberNavController()
 
     NavHost(
         navController = nav,
-        startDestination = if (hasKey) Routes.PROJECTS else Routes.ONBOARDING,
+        startDestination = when {
+            !hasKey -> Routes.ONBOARDING
+            pendingShare != null -> Routes.SHARE
+            else -> Routes.PROJECTS
+        },
         enterTransition = {
             slideInHorizontally(tween(240)) { it / 8 } + fadeIn(tween(200))
         },
@@ -52,7 +65,9 @@ fun AppNav(container: AppContainer, hasKey: Boolean) {
             OnboardingScreen(
                 container = container,
                 onDone = {
-                    nav.navigate(Routes.PROJECTS) {
+                    // A share that arrived before onboarding must not be lost.
+                    val target = if (pendingShare != null) Routes.SHARE else Routes.PROJECTS
+                    nav.navigate(target) {
                         popUpTo(Routes.ONBOARDING) { inclusive = true }
                     }
                 },
@@ -64,6 +79,28 @@ fun AppNav(container: AppContainer, hasKey: Boolean) {
                 onOpenProject = { projectId -> nav.navigate(Routes.sessions(projectId)) },
                 onOpenChat = { sessionId -> nav.navigate(Routes.chat(sessionId)) },
                 onOpenSettings = { nav.navigate(Routes.SETTINGS) },
+            )
+        }
+        composable(Routes.SHARE) {
+            val shared = pendingShare
+            if (shared == null) {
+                // Nothing to share (state was restored without an intent): go home.
+                LaunchedEffect(Unit) {
+                    nav.navigate(Routes.PROJECTS) {
+                        popUpTo(Routes.SHARE) { inclusive = true }
+                    }
+                }
+                return@composable
+            }
+            ShareLanding(
+                container = container,
+                shared = shared,
+                onReady = { sessionId ->
+                    onSharedConsumed()
+                    nav.navigate(Routes.chat(sessionId)) {
+                        popUpTo(Routes.SHARE) { inclusive = true }
+                    }
+                },
             )
         }
         composable(Routes.SESSIONS) { entry ->

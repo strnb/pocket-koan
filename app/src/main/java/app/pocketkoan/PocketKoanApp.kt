@@ -19,6 +19,9 @@ import app.pocketkoan.files.ExportStore
 import app.pocketkoan.security.SecretStore
 import app.pocketkoan.tools.ChaquopyExecutor
 import app.pocketkoan.tools.ToolRegistry
+import app.pocketkoan.tools.WebTools
+import app.pocketkoan.tools.net.WebFetcher
+import app.pocketkoan.tools.net.WebSearch
 import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -38,7 +41,10 @@ class AppContainer(context: Context) {
     val sessions = SessionRepository(database.sessionDao(), database.messageDao())
     val settings = SettingsStore(appContext)
     val secrets = SecretStore(appContext)
-    val tools = ToolRegistry(ChaquopyExecutor(appContext))
+    val tools = ToolRegistry(
+        python = ChaquopyExecutor(appContext),
+        web = WebTools(fetcher = WebFetcher(), search = WebSearch()),
+    )
     val client = OpenCodeClient()
     val agent = AgentLoop(client, tools, sessions)
     val exports = ExportStore(appContext)

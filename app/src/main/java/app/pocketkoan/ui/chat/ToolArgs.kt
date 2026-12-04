@@ -46,6 +46,10 @@ object ToolArgs {
                 listOf(path, title).filter { it.isNotBlank() }.joinToString(" — ")
             }
 
+            "fetch_url" -> field("url").orEmpty().ifBlank { "fetch_url" }
+
+            "web_search" -> field("query").orEmpty().ifBlank { "web_search" }
+
             else -> raw.take(MAX_DISPLAY)
         }
         // "{}" carries no information; the tool name tells the user more.

@@ -82,7 +82,7 @@
     <string name="sessions_delete_confirm">Чат и его история будут удалены. Файлы проекта останутся.</string>
     <string name="files_title">Файлы</string>
     <string name="files_empty">Файлов пока нет. Попросите агента создать файл.</string>
-    <string name="files_save">Сохранить на телефон</string>
+    <string name="files_save">Скачать</string>
     <string name="files_share">Поделиться</string>
     <string name="files_saved_to">Сохраняем в: %1$s</string>
     <string name="files_saved">Сохранено: %1$s → %2$s</string>
@@ -124,6 +124,10 @@
     <string name="settings_model_images">картинки</string>
     <string name="settings_effort">Усилие рассуждений</string>
     <string name="settings_effort_hint">Выше усилие — дольше думает и больше тратит лимит.</string>
+    <string name="settings_web_tools">Интернет-инструменты</string>
+    <string name="settings_web_tools_on">Доступ к сети включён</string>
+    <string name="settings_web_tools_off">Доступ к сети выключен</string>
+    <string name="settings_web_tools_hint">Агент может открыть ссылку, которую вы дали, и выполнить поиск по словам. Браузера нет, локальные адреса заблокированы.</string>
     <string name="settings_usage_hint">Лимиты вашей подписки.</string>
     <string name="settings_usage_resets">сброс %1$s UTC</string>
     <string name="settings_storage">На телефоне</string>
@@ -145,6 +149,8 @@
     <string name="settings_security">Политика безопасности</string>
     <string name="settings_license">Лицензия MIT. Не связан с OpenCode.</string>
     <string name="chat_attach">Прикрепить файлы</string>
+    <string name="share_saving">Открываю присланный текст…</string>
+    <string name="share_project">Сохранено в %1$s</string>
     <string name="chat_attach_hint">Картинки и документы до 20 МБ</string>
     <string name="attachments_title">Вложения</string>
     <string name="attachment_remove">Убрать %1$s</string>
@@ -152,4 +158,7 @@
     <string name="attachment_too_big">%1$s больше 20 МБ</string>
     <string name="attachment_note">Приложенный файл: %1$s (%2$s). Остальное при необходимости открой через read_file.</string>
     <string name="attachment_image_note">Приложенное изображение: %1$s</string>
-    <string name="attachment_image_no_vision">Эта модель не видит изображения: попроси пользователя описать его или смени модель с поддержкой картинок.</string></resources>
+    <string name="attachment_image_no_vision">Эта модель не видит изображения: попроси пользователя описать его или смени модель с поддержкой картинок.</string>    <string name="files_working_title">Рабочие файлы</string>
+    <string name="files_working_hint">%1$d черновиков, которые агент использовал по пути. Можно удалить.</string>
+    <string name="tools_steps">%1$d шагов</string>
+</resources>

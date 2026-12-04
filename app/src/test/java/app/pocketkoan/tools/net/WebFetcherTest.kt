@@ -1,0 +1,211 @@
+package app.pocketkoan.tools.net
+
+import com.google.common.truth.Truth.assertThat
+import java.net.Proxy
+import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.runBlocking
+import mockwebserver3.MockResponse
+import mockwebserver3.MockWebServer
+import okhttp3.OkHttpClient
+import org.junit.After
+import org.junit.Before
+import org.junit.Test
+
+class WebFetcherTest {
+
+    private lateinit var server: MockWebServer
+
+    @Before
+    fun startServer() {
+        server = MockWebServer()
+        server.start()
+    }
+
+    @After
+    fun stopServer() {
+        server.close()
+    }
+
+    @Test
+    fun fetchesHtmlAndExtractsTitleAndText() {
+        server.enqueue(
+            htmlResponse(
+                """
+                <html><head><title>Hello</title></head>
+                <body><main><p>First paragraph.</p><p>Second paragraph.</p></main></body>
+                </html>
+                """.trimIndent(),
+            ),
+        )
+
+        val outcome = runBlocking { fetcher().fetch(baseUrl) }
+
+        assertThat(outcome.ok).isTrue()
+        assertThat(outcome.error).isNull()
+        assertThat(outcome.title).isEqualTo("Hello")
+        assertThat(outcome.text).contains("First paragraph.")
+        assertThat(outcome.text).contains("Second paragraph.")
+        assertThat(outcome.contentType).isEqualTo("text/html")
+        assertThat(outcome.finalUrl).isEqualTo(baseUrl)
+        assertThat(outcome.bytes).isGreaterThan(0)
+    }
+
+    @Test
+    fun followsRedirect() {
+        server.enqueue(
+            MockResponse.Builder()
+                .code(302)
+                .addHeader("Location", "/next")
+                .build(),
+        )
+        server.enqueue(
+            htmlResponse(
+                "<html><head><title>Next</title></head><body><p>Arrived.</p></body></html>",
+            ),
+        )
+
+        val outcome = runBlocking { fetcher().fetch(baseUrl) }
+
+        assertThat(outcome.ok).isTrue()
+        assertThat(outcome.finalUrl).isEqualTo(server.url("/next").toString())
+        assertThat(outcome.title).isEqualTo("Next")
+        assertThat(outcome.text).contains("Arrived.")
+        assertThat(server.requestCount).isEqualTo(2)
+    }
+
+    @Test
+    fun tooManyRedirectsFail() {
+        repeat(6) { index ->
+            server.enqueue(
+                MockResponse.Builder()
+                    .code(302)
+                    .addHeader("Location", "/redirect-$index")
+                    .build(),
+            )
+        }
+
+        val outcome = runBlocking { fetcher(maxRedirects = 5).fetch(baseUrl) }
+
+        assertThat(outcome.ok).isFalse()
+        assertThat(outcome.error).isInstanceOf(FetchError.RedirectLimit::class.java)
+        assertThat(server.requestCount).isAtLeast(6)
+    }
+
+    @Test
+    fun rejectsNonTextContentType() {
+        server.enqueue(
+            MockResponse.Builder()
+                .code(200)
+                .addHeader("Content-Type", "application/pdf")
+                .body("%PDF-1.4")
+                .build(),
+        )
+
+        val outcome = runBlocking { fetcher().fetch(baseUrl) }
+
+        assertThat(outcome.ok).isFalse()
+        val error = outcome.error
+        assertThat(error).isInstanceOf(FetchError.UnsupportedType::class.java)
+        val unsupported = error as FetchError.UnsupportedType
+        assertThat(unsupported.mime).isEqualTo("application/pdf")
+        assertThat(unsupported.message).contains("attach")
+    }
+
+    @Test
+    fun rejectsBodyOverTheCap() {
+        server.enqueue(
+            MockResponse.Builder()
+                .code(200)
+                .addHeader("Content-Type", "text/plain; charset=utf-8")
+                .chunkedBody("x".repeat(2048), 256)
+                .build(),
+        )
+
+        val outcome = runBlocking { fetcher(maxBytes = 1024).fetch(baseUrl) }
+
+        assertThat(outcome.ok).isFalse()
+        assertThat(outcome.error).isInstanceOf(FetchError.TooLarge::class.java)
+    }
+
+    @Test
+    fun mapsHttpErrorsToCodes() {
+        val fetcher = fetcher()
+        for (code in listOf(404, 403, 429, 500)) {
+            server.enqueue(
+                MockResponse.Builder()
+                    .code(code)
+                    .body("error")
+                    .build(),
+            )
+
+            val outcome = runBlocking { fetcher.fetch("$baseUrl?code=$code") }
+
+            assertThat(outcome.ok).isFalse()
+            val error = outcome.error
+            assertThat(error).isInstanceOf(FetchError.Http::class.java)
+            val http = error as FetchError.Http
+            assertThat(http.code).isEqualTo(code)
+            assertThat(http.message).isNotEmpty()
+        }
+    }
+
+    @Test
+    fun delayedResponseTimesOut() {
+        server.enqueue(
+            MockResponse.Builder()
+                .code(200)
+                .addHeader("Content-Type", "text/html")
+                .headersDelay(2, TimeUnit.SECONDS)
+                .body("<p>late</p>")
+                .build(),
+        )
+        val client = OkHttpClient.Builder()
+            .proxy(Proxy.NO_PROXY)
+            .readTimeout(300, TimeUnit.MILLISECONDS)
+            .callTimeout(5, TimeUnit.SECONDS)
+            .build()
+
+        val outcome = runBlocking { fetcher(client = client).fetch(baseUrl) }
+
+        assertThat(outcome.ok).isFalse()
+        assertThat(outcome.error).isInstanceOf(FetchError.Timeout::class.java)
+    }
+
+    @Test
+    fun rejectsLoopbackLiteralBeforeNetwork() {
+        val outcome = runBlocking {
+            WebFetcher(OkHttpClient.Builder().proxy(Proxy.NO_PROXY).build())
+                .fetch("https://127.0.0.1/")
+        }
+
+        assertThat(outcome.ok).isFalse()
+        assertThat(outcome.error).isInstanceOf(FetchError.BlockedAddress::class.java)
+    }
+
+    private val baseUrl: String
+        get() = server.url("/page").toString()
+
+    /**
+     * MockWebServer listens on a loopback address and a random port, both of which the strict
+     * UrlGuard rejects. testMode is the explicit test seam; production leaves it false.
+     */
+    private fun fetcher(
+        client: OkHttpClient = OkHttpClient.Builder().proxy(Proxy.NO_PROXY).build(),
+        maxBytes: Int = 2 * 1024 * 1024,
+        maxRedirects: Int = 5,
+    ): WebFetcher = WebFetcher(
+        client = client,
+        policy = AddressPolicy { true },
+        maxBytes = maxBytes,
+        maxRedirects = maxRedirects,
+        allowedPort = server.port,
+        testMode = true,
+    )
+
+    private fun htmlResponse(html: String): MockResponse =
+        MockResponse.Builder()
+            .code(200)
+            .addHeader("Content-Type", "text/html; charset=utf-8")
+            .body(html)
+            .build()
+}

@@ -36,7 +36,7 @@ object FileKinds {
      * to an answer should not fill the conversation with file cards.
      */
     private val deliverable = setOf(
-        "docx", "doc", "odt", "pdf", "md", "txt", "csv", "xlsx", "pptx",
+        "docx", "doc", "odt", "pdf", "md", "txt", "csv", "xlsx", "xls", "pptx",
         "png", "jpg", "jpeg", "svg", "html", "zip",
     )
 

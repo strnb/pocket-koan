@@ -80,6 +80,7 @@ fun SettingsScreen(
     var exportTree by remember { mutableStateOf(container.settings.exportTreeUri) }
     var usage by remember { mutableStateOf<UsageReport?>(null) }
     var loadingUsage by remember { mutableStateOf(false) }
+    var webTools by remember { mutableStateOf(container.settings.networkToolsEnabled) }
     var usedBytes by remember { mutableStateOf<Long?>(null) }
     var projectCount by remember { mutableStateOf(0) }
     var chatCount by remember { mutableStateOf(0) }
@@ -248,6 +249,46 @@ fun SettingsScreen(
                         text = stringResource(R.string.settings_effort_hint),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+
+            SettingsSection(title = stringResource(R.string.settings_web_tools)) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable {
+                            container.settings.networkToolsEnabled =
+                                !container.settings.networkToolsEnabled
+                            webTools = container.settings.networkToolsEnabled
+                        }
+                        .padding(vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            text = stringResource(
+                                if (webTools) {
+                                    R.string.settings_web_tools_on
+                                } else {
+                                    R.string.settings_web_tools_off
+                                },
+                            ),
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
+                        Text(
+                            text = stringResource(R.string.settings_web_tools_hint),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Spacer(Modifier.width(12.dp))
+                    androidx.compose.material3.Switch(
+                        checked = webTools,
+                        onCheckedChange = { enabled ->
+                            container.settings.networkToolsEnabled = enabled
+                            webTools = enabled
+                        },
                     )
                 }
             }

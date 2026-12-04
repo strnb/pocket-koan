@@ -46,6 +46,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import app.pocketkoan.AppContainer
+import app.pocketkoan.ui.Dates
 import app.pocketkoan.ui.components.HeaderAction
 import app.pocketkoan.ui.components.HeaderIcon
 import app.pocketkoan.ui.components.ScreenHeader
@@ -140,6 +141,9 @@ fun SessionsScreen(
         var title by remember(session.id) { mutableStateOf(session.title) }
         AlertDialog(
             onDismissRequest = { renaming = null },
+            containerColor = MaterialTheme.colorScheme.background,
+            tonalElevation = 0.dp,
+            shape = RoundedCornerShape(16.dp),
             title = { Text(stringResource(R.string.sessions_rename)) },
             text = {
                 OutlinedTextField(
@@ -170,6 +174,9 @@ fun SessionsScreen(
     deleting?.let { session ->
         AlertDialog(
             onDismissRequest = { deleting = null },
+            containerColor = MaterialTheme.colorScheme.background,
+            tonalElevation = 0.dp,
+            shape = RoundedCornerShape(16.dp),
             title = { Text(stringResource(R.string.sessions_delete)) },
             text = { Text(stringResource(R.string.sessions_delete_confirm)) },
             confirmButton = {
@@ -198,7 +205,6 @@ private fun SessionCard(
     onRename: () -> Unit,
     onDelete: () -> Unit,
 ) {
-    val formatter = remember { SimpleDateFormat("d MMM yyyy, HH:mm", Locale.getDefault()) }
     var menuOpen by remember { mutableStateOf(false) }
 
     Card(
@@ -223,7 +229,7 @@ private fun SessionCard(
                 )
                 Spacer(Modifier.height(2.dp))
                 Text(
-                    text = formatter.format(Date(session.updatedAt)),
+                    text = Dates.short(session.updatedAt),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

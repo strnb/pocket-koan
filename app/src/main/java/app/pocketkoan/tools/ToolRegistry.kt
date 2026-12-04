@@ -27,7 +27,10 @@ data class ToolResult(val ok: Boolean, val output: String)
  * large file cannot flood the model context. `run_python` is only offered when the
  * device runtime is available.
  */
-class ToolRegistry(private val python: PythonExecutor? = null) {
+class ToolRegistry(
+    private val python: PythonExecutor? = null,
+    private val web: WebTools? = null,
+) {
     val specs: List<WireTool> = buildList {
         add(
             tool(
@@ -86,6 +89,8 @@ class ToolRegistry(private val python: PythonExecutor? = null) {
         }
         add(createDocxTool())
         add(createPdfTool())
+        if (web?.hasFetcher == true) add(fetchUrlTool())
+        if (web?.hasSearch == true) add(webSearchTool())
     }
 
     suspend fun execute(name: String, argumentsJson: String, root: File): ToolResult = withContext(Dispatchers.IO) {
@@ -97,6 +102,8 @@ class ToolRegistry(private val python: PythonExecutor? = null) {
                 "run_python" -> runPython(argumentsJson, root)
                 "create_docx" -> createDocx(argumentsJson, root)
                 "create_pdf" -> createPdf(argumentsJson, root)
+                "fetch_url" -> fetchUrl(argumentsJson)
+                "web_search" -> webSearch(argumentsJson)
                 else -> ToolResult(false, "ERROR: unknown tool \"$name\"")
             }
         }.getOrElse { error ->
@@ -387,6 +394,52 @@ class ToolRegistry(private val python: PythonExecutor? = null) {
         },
         required = listOf("path", "blocks"),
     )
+
+    private fun fetchUrlTool(): WireTool = tool(
+        name = "fetch_url",
+        description = "Read one public web page over HTTPS and return its main text. Use it " +
+            "when the user gives a link, or when a current fact can be settled by a link " +
+            "they named. You cannot browse: one page per call, no cookies, no login. " +
+            "Local and private network addresses are blocked.",
+        properties = buildJsonObject {
+            put("url", prop("string", "Absolute https link. Plain http is upgraded to https."))
+            put(
+                "max_chars",
+                prop("integer", "Text limit, 2000-32000. Defaults to 20000."),
+            )
+        },
+        required = listOf("url"),
+    )
+
+    private fun webSearchTool(): WireTool = tool(
+        name = "web_search",
+        description = "Search the web for keywords and return a short list of links with " +
+            "snippets. This is not a browser: open promising results with fetch_url before " +
+            "trusting them. Use it when the user asks about something current and gave no link.",
+        properties = buildJsonObject {
+            put("query", prop("string", "Search keywords."))
+            put("limit", prop("integer", "Number of results, 1-10. Defaults to 8."))
+        },
+        required = listOf("query"),
+    )
+
+    private suspend fun fetchUrl(args: String): ToolResult {
+        val client = web ?: return ToolResult(false, "ERROR: fetch_url is unavailable")
+        val obj = parseArgs(args)
+        val url = obj["url"]?.jsonPrimitive?.contentOrNull
+            ?: return ToolResult(false, "ERROR: url is required")
+        val maxChars = obj["max_chars"]?.jsonPrimitive?.contentOrNull?.toIntOrNull()
+        return client.fetch(url, maxChars)
+    }
+
+    private suspend fun webSearch(args: String): ToolResult {
+        val client = web ?: return ToolResult(false, "ERROR: web_search is unavailable")
+        val obj = parseArgs(args)
+        val query = obj["query"]?.jsonPrimitive?.contentOrNull
+            ?: return ToolResult(false, "ERROR: query is required")
+        val limit = obj["limit"]?.jsonPrimitive?.contentOrNull?.toIntOrNull() ?: 8
+        return client.search(query, limit)
+    }
 
     private companion object {
         const val MAX_ENTRIES = 400
