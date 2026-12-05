@@ -74,6 +74,31 @@ class SettingsStore(context: Context) {
             prefs.edit { putBoolean(KEY_NOTIFICATION_ASKED, value) }
         }
 
+    /**
+     * Keep the agent running while the app is in the background. Android requires a
+     * visible notification for that, so turning this off means the run stops when the
+     * screen leaves the foreground.
+     */
+    var keepRunningInBackground: Boolean
+        get() = prefs.getBoolean(KEY_BACKGROUND_RUNS, true)
+        set(value) {
+            prefs.edit { putBoolean(KEY_BACKGROUND_RUNS, value) }
+        }
+
+    /** 0 = follow the system, 1 = dark, 2 = light. */
+    var themeMode: Int
+        get() = prefs.getInt(KEY_THEME, THEME_SYSTEM)
+        set(value) {
+            prefs.edit { putInt(KEY_THEME, value) }
+        }
+
+    /** Empty = follow the system, otherwise a BCP-47 language tag such as "ru". */
+    var languageTag: String
+        get() = prefs.getString(KEY_LANGUAGE, "").orEmpty()
+        set(value) {
+            prefs.edit { putString(KEY_LANGUAGE, value) }
+        }
+
     private companion object {
         const val KEY_MODEL = "model"
         const val KEY_RECENT = "recent_models"
@@ -83,7 +108,13 @@ class SettingsStore(context: Context) {
         const val KEY_EFFORT_PREFIX = "effort:"
         const val KEY_EXPORT_TREE = "export_tree_uri"
         const val KEY_NOTIFICATION_ASKED = "notification_asked"
+        const val KEY_BACKGROUND_RUNS = "background_runs"
+        const val KEY_THEME = "theme_mode"
+        const val KEY_LANGUAGE = "language_tag"
         const val MAX_RECENT = 5
         const val SEPARATOR = "\u0001"
+
+        /** Duplicated in SettingsStore.ThemeMode so the store stays Android-free. */
+        const val THEME_SYSTEM = 0
     }
 }

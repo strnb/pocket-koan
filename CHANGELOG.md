@@ -3,7 +3,37 @@
 All notable changes are documented here. Format follows Keep a Changelog; versions follow
 Semantic Versioning.
 
-## [Unreleased]
+## [0.1.4] — 2026-12-05
+
+### Added
+
+- **Chat drawer.** A menu button in the chat header opens a side sheet: project name, a
+  full-width "New chat" button, the project's chats with a bold title, a one-line preview
+  of the last message and the time, then Files and Settings. The current chat is
+  highlighted. One query fetches all previews, not one per row.
+- **Session export and import.** Export writes a versioned JSON with the title and every
+  message through the system file picker. Import validates size, schema, count and each
+  message, then creates a new chat in the current project. Invalid files are refused
+  before anything touches the database.
+- **Appearance settings.** Theme: system / dark / light, switchable without restart. The
+  light palette is checked against WCAG in tests; the accent was darkened to `#A6631F`
+  because white text on the previous value failed at 3.77:1.
+- **Language setting.** System / English / Русский through `attachBaseContext`, without
+  AppCompat. Known limit: the app label and the notification channel follow the system.
+- **Background runs switch** with an honest note: Android needs a visible notification for
+  a foreground service, so turning it off stops a run when the app leaves the foreground.
+- **In-app photo picker.** 3-column grid of device photos, numbered multi-select up to 10,
+  `loadThumbnail` with an LRU cache, partial-access support on Android 14, permission and
+  empty states. The paperclip is now a menu: Photo / File.
+- 25 new unit tests: light-theme contrast, export codec, permissions per SDK.
+
+### Changed
+
+- The chat header has a menu button; the back arrow stays on screens without a drawer.
+- Empty-chat hints no longer suggest differential equations or crypto, which read as
+  sample prompts rather than help.
+
+## [0.1.3] — 2026-12-05
 
 ### Added
 

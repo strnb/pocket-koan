@@ -37,6 +37,8 @@ fun ScreenHeader(
     title: String,
     modifier: Modifier = Modifier,
     onBack: (() -> Unit)? = null,
+    /** Shown instead of the back arrow: opens a navigation drawer. */
+    onMenu: (() -> Unit)? = null,
     subtitle: String? = null,
     actions: @Composable RowScope.() -> Unit = {},
 ) {
@@ -56,15 +58,20 @@ fun ScreenHeader(
                 modifier = Modifier.size(48.dp),
                 contentAlignment = Alignment.Center,
             ) {
-                if (onBack != null) {
-                    IconButton(onClick = onBack) {
+                when {
+                    onMenu != null -> IconButton(onClick = onMenu) {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_menu),
+                            contentDescription = stringResource(R.string.chat_open_menu),
+                        )
+                    }
+                    onBack != null -> IconButton(onClick = onBack) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.ArrowBack,
                             contentDescription = stringResource(R.string.settings_back),
                         )
                     }
-                } else {
-                    Icon(
+                    else -> Icon(
                         painter = painterResource(R.drawable.ic_koan_mark),
                         contentDescription = null,
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,

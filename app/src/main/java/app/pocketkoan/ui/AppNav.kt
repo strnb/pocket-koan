@@ -10,6 +10,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
+import kotlinx.coroutines.launch
 import app.pocketkoan.AppContainer
 import app.pocketkoan.ui.screens.ChatScreen
 import app.pocketkoan.ui.screens.FilesScreen
@@ -129,6 +130,13 @@ fun AppNav(
                 onBack = { nav.popBackStack() },
                 onOpenModels = { nav.navigate(Routes.MODELS) },
                 onOpenFiles = { projectId -> nav.navigate(Routes.files(projectId)) },
+                onOpenChat = { id ->
+                    // Replacing the current chat keeps the back stack from growing.
+                    nav.navigate(Routes.chat(id)) {
+                        popUpTo(Routes.CHAT) { inclusive = true }
+                    }
+                },
+                onOpenSettings = { nav.navigate(Routes.SETTINGS) },
             )
         }
         composable(Routes.MODELS) {

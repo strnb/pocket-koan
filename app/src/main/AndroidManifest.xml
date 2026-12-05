@@ -10,6 +10,13 @@
         android:name="android.permission.WRITE_EXTERNAL_STORAGE"
         android:maxSdkVersion="28" />
 
+    <!-- Reading the user's photos for the in-app picker. Android 14 adds a partial grant. -->
+    <uses-permission
+        android:name="android.permission.READ_EXTERNAL_STORAGE"
+        android:maxSdkVersion="32" />
+    <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />
+    <uses-permission android:name="android.permission.READ_MEDIA_VISUAL_USER_SELECTED" />
+
     <!--
       Android 11+ hides other apps unless an intent filter is declared. Without these,
       "Open" would report that no viewer exists even when Word or a PDF reader is installed.

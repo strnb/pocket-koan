@@ -5,6 +5,11 @@ import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import app.pocketkoan.ui.ThemeMode
+import androidx.core.content.ContextCompat
+import android.os.Build
+import android.content.pm.PackageManager
+import android.Manifest
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -81,6 +86,21 @@ fun SettingsScreen(
     var usage by remember { mutableStateOf<UsageReport?>(null) }
     var loadingUsage by remember { mutableStateOf(false) }
     var webTools by remember { mutableStateOf(container.settings.networkToolsEnabled) }
+    var themeMode by remember { mutableStateOf(ThemeMode.from(container.settings.themeMode)) }
+    var languageTag by remember { mutableStateOf(container.settings.languageTag) }
+    var keepInBackground by remember {
+        mutableStateOf(container.settings.keepRunningInBackground)
+    }
+    val notificationsAllowed = remember {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
+            true
+        } else {
+            ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.POST_NOTIFICATIONS,
+            ) == PackageManager.PERMISSION_GRANTED
+        }
+    }
     var usedBytes by remember { mutableStateOf<Long?>(null) }
     var projectCount by remember { mutableStateOf(0) }
     var chatCount by remember { mutableStateOf(0) }
@@ -249,6 +269,83 @@ fun SettingsScreen(
                         text = stringResource(R.string.settings_effort_hint),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+
+            SettingsSection(title = stringResource(R.string.settings_appearance)) {
+                Text(
+                    text = stringResource(R.string.settings_theme),
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+                Spacer(Modifier.height(6.dp))
+                ChoiceChips(
+                    options = listOf(
+                        ThemeMode.SYSTEM to stringResource(R.string.theme_system),
+                        ThemeMode.DARK to stringResource(R.string.theme_dark),
+                        ThemeMode.LIGHT to stringResource(R.string.theme_light),
+                    ),
+                    selected = themeMode,
+                    onSelect = { mode ->
+                        themeMode = mode
+                        container.settings.themeMode = mode.storageValue
+                    },
+                )
+
+                Divider()
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    text = stringResource(R.string.settings_language),
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+                Spacer(Modifier.height(6.dp))
+                ChoiceChips(
+                    options = listOf(
+                        "" to stringResource(R.string.language_system),
+                        "en" to "English",
+                        "ru" to "Русский",
+                    ),
+                    selected = languageTag,
+                    onSelect = { tag ->
+                        languageTag = tag
+                        container.settings.languageTag = tag
+                        // A locale change can only take effect after recreation.
+                        (context as? android.app.Activity)?.recreate()
+                    },
+                )
+
+                Divider()
+                Spacer(Modifier.height(8.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            text = stringResource(R.string.settings_background_runs),
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
+                        Text(
+                            text = stringResource(R.string.settings_background_runs_hint),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Spacer(Modifier.width(12.dp))
+                    androidx.compose.material3.Switch(
+                        checked = keepInBackground,
+                        onCheckedChange = { enabled ->
+                            keepInBackground = enabled
+                            container.settings.keepRunningInBackground = enabled
+                        },
+                    )
+                }
+                if (!notificationsAllowed) {
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        text = stringResource(R.string.settings_notifications_blocked),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
                     )
                 }
             }

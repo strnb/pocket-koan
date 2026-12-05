@@ -56,3 +56,9 @@ data class MessageEntity(
     val toolName: String? = null,
     val createdAt: Long,
 )
+
+/** Projection for the drawer preview: one line of the newest message per session. */
+data class SessionPreview(
+    val sessionId: String,
+    val content: String,
+)

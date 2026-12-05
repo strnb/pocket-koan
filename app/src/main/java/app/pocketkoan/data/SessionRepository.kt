@@ -99,4 +99,44 @@ class SessionRepository(
     }
 
     suspend fun delete(sessionId: String) = sessions.delete(sessionId)
+
+    /** One-line previews for a list of sessions, keyed by session id. */
+    suspend fun previews(sessionIds: List<String>): Map<String, String> {
+        if (sessionIds.isEmpty()) return emptyMap()
+        return messages.lastMessages(sessionIds).associate { preview ->
+            preview.sessionId to preview.content
+                .lineSequence()
+                .firstOrNull { it.isNotBlank() }
+                ?.trim()
+                ?.take(120)
+                .orEmpty()
+        }
+    }
+
+    /**
+     * Inserts a message restored from an export file. Keeps the original timestamp and the
+     * tool fields, so a resumed conversation still has its tool pairs intact.
+     */
+    suspend fun addImportedMessage(
+        sessionId: String,
+        role: String,
+        content: String,
+        createdAt: Long,
+        toolCallsJson: String?,
+        toolCallId: String?,
+        toolName: String?,
+    ) {
+        messages.insert(
+            MessageEntity(
+                id = UUID.randomUUID().toString(),
+                sessionId = sessionId,
+                role = role,
+                content = content,
+                toolCallsJson = toolCallsJson,
+                toolCallId = toolCallId,
+                toolName = toolName,
+                createdAt = createdAt,
+            ),
+        )
+    }
 }

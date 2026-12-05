@@ -35,6 +35,9 @@ private val PocketColors = darkColorScheme(
     onError = Background,
 )
 
+/** Exposed so tests can check contrast without copying hex values around. */
+internal fun darkPocketColors() = PocketColors
+
 /**
  * Material defaults read too small on a phone held at arm's length, especially the muted
  * secondary text. Every step is one size up with more line height.
@@ -81,9 +84,12 @@ private val PocketTypography = Typography().run {
 }
 
 @Composable
-fun PocketKoanTheme(content: @Composable () -> Unit) {
+fun PocketKoanTheme(
+    darkTheme: Boolean = true,
+    content: @Composable () -> Unit,
+) {
     MaterialTheme(
-        colorScheme = PocketColors,
+        colorScheme = if (darkTheme) PocketColors else lightPocketColors(),
         typography = PocketTypography,
         content = content,
     )

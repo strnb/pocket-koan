@@ -85,6 +85,8 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -112,11 +114,16 @@ import app.pocketkoan.ui.chat.ToolItem
 import app.pocketkoan.ui.chat.ToolStatus
 import app.pocketkoan.ui.chat.WorkingRow
 import app.pocketkoan.ui.chatFailureText
+import app.pocketkoan.ui.components.ChatDrawerSheet
+import app.pocketkoan.ui.components.DrawerSession
 import app.pocketkoan.ui.components.HeaderIcon
 import app.pocketkoan.ui.components.ScreenHeader
 import app.pocketkoan.ui.files.FilePreviewDialog
 import app.pocketkoan.ui.files.SaveOutcome
 import app.pocketkoan.ui.files.rememberSaveToPhone
+import app.pocketkoan.ui.photos.PhotoPickerScreen
+import app.pocketkoan.ui.photos.PhotoPickerScreen
+import app.pocketkoan.ui.photos.PhotoPickerScreen
 import app.pocketkoan.ui.rememberMarkwon
 import app.pocketkoan.ui.viewModelFactoryFor
 import io.noties.markwon.Markwon
@@ -134,6 +141,8 @@ fun ChatScreen(
     onBack: () -> Unit,
     onOpenModels: () -> Unit,
     onOpenFiles: (String) -> Unit,
+    onOpenChat: (String) -> Unit = {},
+    onOpenSettings: () -> Unit = {},
 ) {
     val vm: ChatViewModel = viewModel(
         factory = remember(sessionId) {
@@ -152,11 +161,16 @@ fun ChatScreen(
     var input by rememberSaveable { mutableStateOf("") }
     var title by remember { mutableStateOf("") }
     var projectId by remember { mutableStateOf<String?>(null) }
+    var projectName by remember { mutableStateOf("") }
+    val drawerState = androidx.compose.material3.rememberDrawerState(
+        androidx.compose.material3.DrawerValue.Closed,
+    )
     var copied by remember { mutableStateOf(false) }
     var saveOutcome by remember { mutableStateOf<SaveOutcome?>(null) }
     var preview by remember { mutableStateOf<Pair<File, String>?>(null) }
     var attachments by remember { mutableStateOf<List<Attachment>>(emptyList()) }
     var attachmentError by remember { mutableStateOf<String?>(null) }
+    var showPhotoPicker by remember { mutableStateOf(false) }
     val saveFile = rememberSaveToPhone(container) { saveOutcome = it }
 
     // Asked the first time the user sends something: at that moment the reason is clear,
@@ -224,6 +238,7 @@ fun ChatScreen(
         val project = session?.let { container.projects.get(it.projectId) }
         title = project?.name.orEmpty()
         projectId = project?.id
+        projectName = project?.name.orEmpty()
     }
 
     val visible = messages.filter { message ->
@@ -309,6 +324,59 @@ fun ChatScreen(
         if (nearEnd) listState.scrollToItem(total - 1)
     }
 
+    val currentProjectId = projectId
+    val drawerSessions = remember(currentProjectId) {
+        if (currentProjectId.isNullOrBlank()) {
+            kotlinx.coroutines.flow.flowOf(emptyList())
+        } else {
+            container.sessions.observeAll(currentProjectId)
+        }
+    }
+    val sessions by drawerSessions.collectAsState(initial = emptyList())
+    // Previews are fetched once per session list change, not per row.
+    var previews by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
+    LaunchedEffect(sessions.map { it.id to it.updatedAt }) {
+        previews = container.sessions.previews(sessions.map { it.id })
+    }
+
+    androidx.compose.material3.ModalNavigationDrawer(
+        drawerState = drawerState,
+        gesturesEnabled = drawerState.isOpen,
+        drawerContent = {
+            ChatDrawerSheet(
+                projectName = projectName.ifBlank { title },
+                sessions = sessions.map {
+                    DrawerSession(
+                        id = it.id,
+                        title = it.title.ifBlank { "New chat" },
+                        updatedAt = it.updatedAt,
+                        preview = previews[it.id].orEmpty(),
+                    )
+                },
+                currentSessionId = sessionId,
+                onSelect = { id ->
+                    scope.launch { drawerState.close() }
+                    if (id != sessionId) onOpenChat(id)
+                },
+                onNewChat = {
+                    scope.launch {
+                        drawerState.close()
+                        val currentProject = projectId ?: return@launch
+                        val created = container.sessions.create(currentProject)
+                        onOpenChat(created.id)
+                    }
+                },
+                onOpenFiles = {
+                    scope.launch { drawerState.close() }
+                    projectId?.let(onOpenFiles)
+                },
+                onOpenSettings = {
+                    scope.launch { drawerState.close() }
+                    onOpenSettings()
+                },
+            )
+        },
+    ) {
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -318,6 +386,7 @@ fun ChatScreen(
         ScreenHeader(
             title = title.ifBlank { stringResource(R.string.app_name) },
             onBack = onBack,
+            onMenu = { scope.launch { drawerState.open() } },
             actions = {
                 HeaderIcon(
                     resource = R.drawable.ic_folder,
@@ -343,8 +412,6 @@ fun ChatScreen(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 Spacer(Modifier.height(16.dp))
-                SuggestionChip(text = stringResource(R.string.chat_suggestion_ode)) { input = it }
-                SuggestionChip(text = stringResource(R.string.chat_suggestion_crypto)) { input = it }
                 SuggestionChip(text = stringResource(R.string.chat_suggestion_docx)) { input = it }
             }
         } else {
@@ -509,6 +576,7 @@ fun ChatScreen(
             running = run.running,
             canSend = input.isNotBlank() || attachments.isNotEmpty(),
             canAttach = projectId != null,
+            onPickPhoto = { showPhotoPicker = true },
             onAttach = { filePicker.launch(arrayOf("*/*")) },
             onSend = {
                 val text = input
@@ -520,6 +588,44 @@ fun ChatScreen(
             },
             onStop = vm::stop,
         )
+    }
+    }
+
+    if (showPhotoPicker) {
+        Dialog(
+            onDismissRequest = { showPhotoPicker = false },
+            properties = DialogProperties(usePlatformDefaultWidth = false),
+        ) {
+            Surface(
+                modifier = Modifier.fillMaxSize(),
+                color = MaterialTheme.colorScheme.background,
+            ) {
+                PhotoPickerScreen(
+                    container = container,
+                    onBack = { showPhotoPicker = false },
+                    onPicked = { picked ->
+                        showPhotoPicker = false
+                        val currentProject = projectId
+                        if (currentProject != null && picked.isNotEmpty()) {
+                            scope.launch {
+                                val root = container.projectDirById(currentProject)
+                                val added = withContext(Dispatchers.IO) {
+                                    picked.mapNotNull { photo ->
+                                        runCatching {
+                                            container.attachments.import(
+                                                android.net.Uri.parse(photo.uri),
+                                                root,
+                                            )
+                                        }.getOrNull()
+                                    }
+                                }
+                                attachments = attachments + added
+                            }
+                        }
+                    },
+                )
+            }
+        }
     }
 
     preview?.let { (file, path) ->
@@ -1053,10 +1159,12 @@ private fun Composer(
     running: Boolean,
     canSend: Boolean,
     canAttach: Boolean,
+    onPickPhoto: () -> Unit,
     onAttach: () -> Unit,
     onSend: () -> Unit,
     onStop: () -> Unit,
 ) {
+    var attachMenu by remember { mutableStateOf(false) }
     OutlinedTextField(
         value = value,
         onValueChange = onValueChange,
@@ -1069,16 +1177,37 @@ private fun Composer(
         shape = RoundedCornerShape(22.dp),
         leadingIcon = {
             if (canAttach) {
-                IconButton(onClick = onAttach, enabled = !running) {
-                    Icon(
-                        painter = painterResource(R.drawable.ic_attach),
-                        contentDescription = stringResource(R.string.chat_attach),
-                        tint = if (running) {
-                            MaterialTheme.colorScheme.outline
-                        } else {
-                            MaterialTheme.colorScheme.onSurfaceVariant
-                        },
-                    )
+                Box {
+                    IconButton(onClick = { attachMenu = true }, enabled = !running) {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_attach),
+                            contentDescription = stringResource(R.string.chat_attach),
+                            tint = if (running) {
+                                MaterialTheme.colorScheme.outline
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            },
+                        )
+                    }
+                    DropdownMenu(
+                        expanded = attachMenu,
+                        onDismissRequest = { attachMenu = false },
+                    ) {
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.attach_menu_photo)) },
+                            onClick = {
+                                attachMenu = false
+                                onPickPhoto()
+                            },
+                        )
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.attach_menu_file)) },
+                            onClick = {
+                                attachMenu = false
+                                onAttach()
+                            },
+                        )
+                    }
                 }
             }
         },

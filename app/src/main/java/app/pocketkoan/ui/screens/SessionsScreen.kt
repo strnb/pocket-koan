@@ -75,6 +75,19 @@ fun SessionsScreen(
     )
     var renaming by remember { mutableStateOf<SessionEntity?>(null) }
     var deleting by remember { mutableStateOf<SessionEntity?>(null) }
+    var transferMessage by remember { mutableStateOf<String?>(null) }
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val transfer = app.pocketkoan.ui.files.rememberSessionTransfer(container) { outcome ->
+        transferMessage = when (outcome) {
+            is app.pocketkoan.ui.files.TransferOutcome.Exported ->
+                context.getString(R.string.chat_export_done, outcome.fileName)
+            is app.pocketkoan.ui.files.TransferOutcome.Imported ->
+                context.getString(R.string.chat_import_done, outcome.messages)
+            is app.pocketkoan.ui.files.TransferOutcome.Failed ->
+                context.getString(R.string.chat_import_failed, outcome.reason.orEmpty())
+        }
+    }
+    var menuOpen by remember { mutableStateOf(false) }
 
     Scaffold(
         floatingActionButton = {
@@ -97,12 +110,45 @@ fun SessionsScreen(
                 subtitle = stringResource(R.string.sessions_subtitle),
                 onBack = onBack,
                 actions = {
-                    HeaderAction(
-                        text = stringResource(R.string.files_title),
-                        onClick = onOpenFiles,
-                    )
+                    Box {
+                        IconButton(onClick = { menuOpen = true }) {
+                            Icon(
+                                imageVector = Icons.Filled.MoreVert,
+                                contentDescription = stringResource(R.string.sessions_actions),
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        DropdownMenu(
+                            expanded = menuOpen,
+                            onDismissRequest = { menuOpen = false },
+                        ) {
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.chat_import)) },
+                                onClick = {
+                                    menuOpen = false
+                                    transfer.import(projectId)
+                                },
+                            )
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.files_title)) },
+                                onClick = {
+                                    menuOpen = false
+                                    onOpenFiles()
+                                },
+                            )
+                        }
+                    }
                 },
             )
+
+            transferMessage?.let { message ->
+                Text(
+                    text = message,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                )
+            }
 
             if (vm.sessions.isEmpty()) {
                 Column(
@@ -129,6 +175,7 @@ fun SessionsScreen(
                             session = session,
                             onOpen = { onOpenChat(session.id) },
                             onRename = { renaming = session },
+                            onExport = { transfer.export(session.id, session.title.ifBlank { "chat" }) },
                             onDelete = { deleting = session },
                         )
                     }
@@ -204,6 +251,7 @@ private fun SessionCard(
     onOpen: () -> Unit,
     onRename: () -> Unit,
     onDelete: () -> Unit,
+    onExport: () -> Unit,
 ) {
     var menuOpen by remember { mutableStateOf(false) }
 
@@ -243,6 +291,13 @@ private fun SessionCard(
                     )
                 }
                 DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                    DropdownMenuItem(
+                        text = { Text(stringResource(R.string.chat_export)) },
+                        onClick = {
+                            menuOpen = false
+                            onExport()
+                        },
+                    )
                     DropdownMenuItem(
                         text = { Text(stringResource(R.string.sessions_rename)) },
                         onClick = {

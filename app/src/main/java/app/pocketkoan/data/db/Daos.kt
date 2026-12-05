@@ -50,6 +50,22 @@ interface SessionDao {
 
 @Dao
 interface MessageDao {
+    /** Last message text per session, for the drawer preview. One query, not N. */
+    @Query(
+        """
+        SELECT m.sessionId AS sessionId, m.content AS content
+        FROM messages m
+        INNER JOIN (
+            SELECT sessionId, MAX(createdAt) AS ts
+            FROM messages
+            WHERE sessionId IN (:sessionIds)
+            GROUP BY sessionId
+        ) latest
+        ON m.sessionId = latest.sessionId AND m.createdAt = latest.ts
+        """,
+    )
+    suspend fun lastMessages(sessionIds: List<String>): List<SessionPreview>
+
     @Query("SELECT * FROM messages WHERE sessionId = :sessionId ORDER BY createdAt ASC, rowid ASC")
     fun observe(sessionId: String): Flow<List<MessageEntity>>
 

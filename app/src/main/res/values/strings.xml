@@ -84,7 +84,6 @@
     <string name="files_empty">No files yet. Ask the agent to create one.</string>
     <string name="files_save">Download</string>
     <string name="files_share">Share</string>
-    <string name="files_saved_to">Saving to: %1$s</string>
     <string name="files_saved">Saved %1$s to %2$s</string>
     <string name="files_save_failed">Could not save: %1$s</string>
     <string name="settings_export">Where files are saved</string>
@@ -95,8 +94,6 @@
     <string name="chat_copied">Copied</string>
     <string name="chat_show_files">Files</string>
     <string name="chat_jump_to_end">Jump to the latest</string>
-    <string name="chat_suggestion_ode">Solve a differential equation and verify the answer</string>
-    <string name="chat_suggestion_crypto">Compute 2^256 mod 1000000007 and show the steps</string>
     <string name="chat_suggestion_docx">Make a Word document with a table</string>
     <string name="files_open">Open</string>
     <string name="chat_file_created_size">%1$s · %2$s · ready</string>
@@ -147,8 +144,6 @@
     <string name="chat_attach">Attach files</string>
     <string name="share_saving">Opening the shared text…</string>
     <string name="share_project">Saved to %1$s</string>
-    <string name="chat_attach_hint">Images and documents up to 20 MB</string>
-    <string name="attachments_title">Attachments</string>
     <string name="attachment_remove">Remove %1$s</string>
     <string name="attachment_failed">Could not add %1$s</string>
     <string name="attachment_too_big">%1$s is larger than 20 MB</string>
@@ -157,4 +152,32 @@
     <string name="attachment_image_no_vision">This model cannot see images: ask the user to describe it or switch to a model with image support.</string>    <string name="files_working_title">Working files</string>
     <string name="files_working_hint">%1$d drafts the agent used along the way. Safe to delete.</string>
     <string name="tools_steps">%1$d steps</string>
+    <string name="settings_appearance">Appearance and language</string>
+    <string name="settings_theme">Theme</string>
+    <string name="theme_system">System</string>
+    <string name="theme_dark">Dark</string>
+    <string name="theme_light">Light</string>
+    <string name="settings_language">Language</string>
+    <string name="language_system">System</string>
+    <string name="settings_background_runs">Keep running in background</string>
+    <string name="settings_background_runs_hint">Keeps the answer coming if you leave the app. Android shows a silent notification for this; without it, a run stops when the app goes to the background.</string>
+    <string name="settings_notifications_blocked">Notifications are blocked in Android settings, so background runs cannot show progress.</string>    <string name="chat_export">Export chat</string>
+    <string name="chat_export_done">Saved %1$s</string>
+    <string name="chat_import">Import chat</string>
+    <string name="chat_import_done">Imported %1$d messages</string>
+    <string name="chat_import_failed">Import failed: %1$s</string>
+    <string name="import_not_json">this is not a Pocket Koan export</string>
+    <string name="import_wrong_schema">this file was made by a newer version</string>
+    <string name="import_too_large">the file is larger than 10 MB</string>
+    <string name="import_too_many">too many messages</string>
+    <string name="import_empty">the file has no messages</string>
+    <string name="import_bad_message">a message in the file is invalid</string>    <string name="photos_title">Photos</string>
+    <string name="photos_selected">%1$d selected</string>
+    <string name="photos_permission">Pocket Koan needs access to your photos to attach them to a message.</string>
+    <string name="photos_grant">Allow access</string>
+    <string name="photos_empty">No photos found on this device.</string>
+    <string name="photos_partial_hint">You allowed access to selected photos only, so only those are shown.</string>
+    <string name="photos_done">Done (%1$d)</string>
+    <string name="attach_menu_photo">Photo</string>
+    <string name="attach_menu_file">File</string>    <string name="chat_open_menu">Open chat list</string>
 </resources>
