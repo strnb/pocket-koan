@@ -20,16 +20,18 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 
 /**
- * Client for the OpenCode inference gateway used by subscription plans.
- * Pay-as-you-go credits are out of scope for now; see docs/api-notes.md.
+ * Client for an OpenAI-compatible chat API. By default it talks to the OpenCode
+ * inference gateway used by subscription plans; a [ProviderConfig] supplier lets the
+ * same code talk to any other endpoint without touching the call sites.
  */
 class OpenCodeClient(
     private val http: OkHttpClient = defaultClient(),
+    private val provider: () -> ProviderConfig = { ProviderConfig() },
 ) {
     suspend fun listModels(apiKey: String): List<ModelInfo> = withContext(Dispatchers.IO) {
         val body = execute(
             Request.Builder()
-                .url("$API_BASE_URL/v1/models")
+                .url(provider().modelsUrl)
                 .header("Authorization", "Bearer $apiKey")
                 .header("User-Agent", APP_USER_AGENT)
                 .get()
@@ -39,10 +41,11 @@ class OpenCodeClient(
     }
 
     suspend fun usage(apiKey: String): UsageReport? = withContext(Dispatchers.IO) {
+        val url = provider().usageUrl ?: return@withContext null
         val body = runCatching {
             execute(
                 Request.Builder()
-                    .url("$API_BASE_URL/v1/usage")
+                    .url(url)
                     .header("Authorization", "Bearer $apiKey")
                     .header("User-Agent", APP_USER_AGENT)
                     .get()
@@ -67,10 +70,36 @@ class OpenCodeClient(
         apiKey: String,
         sessionId: String,
         request: ChatRequest,
+        modelInfo: ModelInfo? = null,
     ): Flow<StreamEvent> = flow {
-        val payload = ApiJson.encodeToString(ChatRequest.serializer(), request)
+        val protocol = modelInfo?.protocol ?: PROTOCOL_CHAT_COMPLETIONS
+        val base = modelInfo?.protocolBaseUrl
+        // The gateway exposes one base URL per protocol; when the catalog names it,
+        // speak that protocol on that URL. Otherwise use the provider preset.
+        val adapter = when (protocol) {
+            PROTOCOL_MESSAGES -> app.pocketkoan.api.protocol.AnthropicMessagesAdapter()
+            PROTOCOL_RESPONSES -> app.pocketkoan.api.protocol.OpenAiResponsesAdapter()
+            PROTOCOL_GENERATE_CONTENT -> app.pocketkoan.api.protocol.GeminiAdapter()
+            else -> null
+        }
+        if (adapter != null && base != null) {
+            streamWithAdapter(adapter, base, apiKey, sessionId, request)
+            return@flow
+        }
+
+        // Anthropic's OpenAI-compatible layer expects max_tokens; the field stays
+        // absent for providers that do not need it.
+        val outbound = if (
+            provider().preset == ProviderPreset.ANTHROPIC &&
+            request.maxTokens == null
+        ) {
+            request.copy(maxTokens = ANTHROPIC_DEFAULT_MAX_TOKENS)
+        } else {
+            request
+        }
+        val payload = ApiJson.encodeToString(ChatRequest.serializer(), outbound)
         val httpRequest = Request.Builder()
-            .url("$API_BASE_URL/openai/v1/chat/completions")
+            .url(provider().chatUrl)
             .header("Authorization", "Bearer $apiKey")
             .header("Content-Type", "application/json")
             .header("Accept", "text/event-stream")
@@ -105,6 +134,66 @@ class OpenCodeClient(
             }
         }
     }.flowOn(Dispatchers.IO)
+
+    /** Same streaming loop, but request bodies and events go through [adapter]. */
+    private suspend fun kotlinx.coroutines.flow.FlowCollector<StreamEvent>.streamWithAdapter(
+        adapter: app.pocketkoan.api.protocol.ProtocolAdapter,
+        base: String,
+        apiKey: String,
+        sessionId: String,
+        request: ChatRequest,
+    ) {
+        val builder = Request.Builder()
+            .url(adapter.url(base, request.model))
+            .header("Authorization", "Bearer $apiKey")
+            .header("Content-Type", "application/json")
+            .header("Accept", "text/event-stream")
+            .header("User-Agent", APP_USER_AGENT)
+            .header("x-opencode-session", sessionId)
+        adapter.headers().forEach { (name, value) -> builder.header(name, value) }
+        val httpRequest = builder
+            .post(adapter.body(request).toRequestBody(JSON_MEDIA_TYPE))
+            .build()
+
+        val call = http.newCall(httpRequest)
+        currentCoroutineContext()[Job]?.invokeOnCompletion { call.cancel() }
+
+        call.execute().use { response ->
+            if (!response.isSuccessful) {
+                val body = runCatching { response.body.string() }.getOrDefault("")
+                emit(
+                    StreamEvent.Failed(
+                        error = ApiException(response.code, parseServerDetail(body)),
+                        retryable = response.code >= 500,
+                    ),
+                )
+                return@use
+            }
+            val source = response.body.source()
+            val parser = SseParser()
+            while (true) {
+                currentCoroutineContext().ensureActive()
+                val line = source.readUtf8Line() ?: break
+                val event = parser.feed(line) ?: continue
+                if (event == "[DONE]") break
+                // A malformed chunk must not kill the run silently: surface it as a
+                // protocol failure the user can see and retry.
+                val parsed = runCatching { adapter.parse(event) }.getOrElse { error ->
+                    emit(
+                        StreamEvent.Failed(
+                            error = ApiException(
+                                502,
+                                "protocol error: ${error.message ?: "bad chunk"}",
+                            ),
+                            retryable = false,
+                        ),
+                    )
+                    continue
+                }
+                parsed.forEach { emit(it) }
+            }
+        }
+    }
 
     private fun parseChunk(raw: String): StreamEvent? {
         val root = runCatching { ApiJson.parseToJsonElement(raw).jsonObject }.getOrNull() ?: return null
@@ -151,6 +240,8 @@ class OpenCodeClient(
 
     companion object {
         private val JSON_MEDIA_TYPE = "application/json; charset=utf-8".toMediaType()
+
+        private const val ANTHROPIC_DEFAULT_MAX_TOKENS = 8192
 
         fun defaultClient(): OkHttpClient = OkHttpClient.Builder()
             .connectTimeout(20, TimeUnit.SECONDS)

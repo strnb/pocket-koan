@@ -1,6 +1,7 @@
 package app.pocketkoan.agent
 
 import app.pocketkoan.api.ChatRequest
+import app.pocketkoan.api.ModelInfo
 import app.pocketkoan.api.OpenCodeClient
 import app.pocketkoan.api.StreamEvent
 import app.pocketkoan.api.WireMessage
@@ -27,6 +28,8 @@ class AgentLoop(
         projectRoot: File,
         apiKey: String,
         model: String,
+        /** Catalog entry for the model, when known: decides the wire protocol. */
+        modelInfo: ModelInfo? = null,
         contextTokens: Long? = null,
         reasoningEffort: String? = null,
         imageDataUrls: List<String> = emptyList(),
@@ -62,6 +65,7 @@ class AgentLoop(
             client.streamChat(
                 apiKey = apiKey,
                 sessionId = "ses_${sessionId.replace("-", "")}",
+                modelInfo = modelInfo,
                 request = ChatRequest(
                     model = model,
                     messages = listOf(

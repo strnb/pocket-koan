@@ -23,26 +23,26 @@ class SecretStore(context: Context) {
      * lost (restored backup, vendor reset); reporting a key that no longer works would
      * send the user into a chat that fails with "key not found".
      */
-    fun hasKey(): Boolean {
-        if (!prefs.contains(KEY_CIPHERTEXT)) return false
-        if (load() != null) return true
-        clear()
+    fun hasKey(slot: String = ""): Boolean {
+        if (!prefs.contains(key(KEY_CIPHERTEXT, slot))) return false
+        if (load(slot) != null) return true
+        clear(slot)
         return false
     }
 
-    fun save(apiKey: String) {
+    fun save(apiKey: String, slot: String = "") {
         val cipher = Cipher.getInstance(TRANSFORMATION)
         cipher.init(Cipher.ENCRYPT_MODE, secretKey())
         val ciphertext = cipher.doFinal(apiKey.toByteArray(Charsets.UTF_8))
         prefs.edit {
-            putString(KEY_IV, Base64.encodeToString(cipher.iv, Base64.NO_WRAP))
-            putString(KEY_CIPHERTEXT, Base64.encodeToString(ciphertext, Base64.NO_WRAP))
+            putString(key(KEY_IV, slot), Base64.encodeToString(cipher.iv, Base64.NO_WRAP))
+            putString(key(KEY_CIPHERTEXT, slot), Base64.encodeToString(ciphertext, Base64.NO_WRAP))
         }
     }
 
-    fun load(): String? {
-        val iv = prefs.getString(KEY_IV, null) ?: return null
-        val ciphertext = prefs.getString(KEY_CIPHERTEXT, null) ?: return null
+    fun load(slot: String = ""): String? {
+        val iv = prefs.getString(key(KEY_IV, slot), null) ?: return null
+        val ciphertext = prefs.getString(key(KEY_CIPHERTEXT, slot), null) ?: return null
         return runCatching {
             val cipher = Cipher.getInstance(TRANSFORMATION)
             cipher.init(
@@ -54,16 +54,18 @@ class SecretStore(context: Context) {
         }.getOrNull()
     }
 
-    fun clear() {
+    /**
+     * Removes the ciphertext for one provider. The Keystore entry is left in place: it
+     * cannot be used without ciphertext, and the other provider may still need it.
+     */
+    fun clear(slot: String = "") {
         prefs.edit {
-            remove(KEY_IV)
-            remove(KEY_CIPHERTEXT)
-        }
-        runCatching {
-            val keyStore = keyStore()
-            if (keyStore.containsAlias(ALIAS)) keyStore.deleteEntry(ALIAS)
+            remove(key(KEY_IV, slot))
+            remove(key(KEY_CIPHERTEXT, slot))
         }
     }
+
+    private fun key(base: String, slot: String) = if (slot.isEmpty()) base else "$slot:$base"
 
     private fun secretKey(): SecretKey {
         val keyStore = keyStore()

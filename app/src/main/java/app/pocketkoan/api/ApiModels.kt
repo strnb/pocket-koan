@@ -11,8 +11,8 @@ val ApiJson: Json = Json {
     isLenient = true
 }
 
-/** Inference gateway for subscription plans (Go, Go Plus, Go Teams). */
-const val API_BASE_URL = "https://opencode.ai/inference/go"
+/** Base URL of the OpenCode subscription gateway. Kept for docs and release notes. */
+const val API_BASE_URL = ProviderPreset.OPENCODE_BASE_URL
 
 const val APP_USER_AGENT = "pocket-koan/0.1"
 
@@ -25,6 +25,8 @@ data class ChatRequest(
     val tools: List<WireTool> = emptyList(),
     /** null means "let the model use its default"; OpenAI-compatible field. */
     @SerialName("reasoning_effort") val reasoningEffort: String? = null,
+    /** Required by Anthropic's compatibility layer; omitted elsewhere when null. */
+    @SerialName("max_tokens") val maxTokens: Int? = null,
 )
 
 @Serializable
