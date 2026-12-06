@@ -17,7 +17,7 @@ okhttp = "5.2.3"
 
 junit = "4.13.2"
 truth = "1.4.4"
-robolectric = "4.16"
+robolectric = "4.18.1"
 mlkit-text-recognition = "16.0.1"
 turbine = "1.2.1"
 
