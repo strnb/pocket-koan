@@ -44,4 +44,15 @@ class SessionsViewModel(
     fun delete(sessionId: String) {
         viewModelScope.launch { container.sessions.delete(sessionId) }
     }
+
+    fun setPinned(sessionId: String, pinned: Boolean) {
+        viewModelScope.launch { container.sessions.setPinned(sessionId, pinned) }
+    }
+
+    /** Deletes every selected chat; used by the multi-select header action. */
+    fun deleteMany(sessionIds: Collection<String>) {
+        viewModelScope.launch {
+            sessionIds.forEach { container.sessions.delete(it) }
+        }
+    }
 }
