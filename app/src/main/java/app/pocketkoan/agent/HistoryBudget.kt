@@ -9,7 +9,7 @@ import app.pocketkoan.api.WireMessage
 internal object HistoryBudget {
 
     /** Rough chars-per-token for mixed English, Russian and code. */
-    private const val CHARS_PER_TOKEN = 3
+    internal const val CHARS_PER_TOKEN = 3
 
     /** Share of the context window the history may use. */
     private const val HISTORY_SHARE = 0.6
@@ -92,5 +92,7 @@ internal object HistoryBudget {
     // rejecting requests that fit this estimate.
     private const val ROLE_OVERHEAD = 24
 
-    private const val DEFAULT_CONTEXT_TOKENS = 128_000L
+    /** Window assumed when the catalogue does not say, shared with the context meter. */
+    internal const val DEFAULT_CONTEXT_TOKENS = 128_000L
+
 }

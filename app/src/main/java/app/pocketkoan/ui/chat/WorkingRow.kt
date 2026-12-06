@@ -25,11 +25,16 @@ import kotlinx.coroutines.delay
 /** "Работаю… 0:12" with a live clock, so a long run never looks frozen. */
 @Composable
 fun WorkingRow(startedAt: Long, modifier: Modifier = Modifier) {
-    var elapsed by remember(startedAt) { mutableLongStateOf(0L) }
+    // A zero anchor (state from before the run recorded its start) would print 57 years;
+    // fall back to the first composition instead.
+    val anchor = remember(startedAt) {
+        if (startedAt > 0L) startedAt else System.currentTimeMillis()
+    }
+    var elapsed by remember(anchor) { mutableLongStateOf(0L) }
 
-    LaunchedEffect(startedAt) {
+    LaunchedEffect(anchor) {
         while (true) {
-            elapsed = ((System.currentTimeMillis() - startedAt) / 1000L).coerceAtLeast(0L)
+            elapsed = ((System.currentTimeMillis() - anchor) / 1000L).coerceAtLeast(0L)
             delay(1_000)
         }
     }

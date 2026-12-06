@@ -3,6 +3,7 @@ package app.pocketkoan.agent
 import app.pocketkoan.api.ApiErrorKind
 import app.pocketkoan.api.kind
 import app.pocketkoan.data.ProjectRepository
+import app.pocketkoan.api.ModelInfo
 import app.pocketkoan.data.SessionRepository
 import app.pocketkoan.data.SettingsStore
 import app.pocketkoan.files.Attachment
@@ -39,13 +40,25 @@ class AgentRuns(
     private val contextTokens: (model: String) -> Long?,
     private val modelSupportsImages: (model: String) -> Boolean,
     private val onModelMissing: suspend () -> Unit,
+    /** Catalog entry for a model id, needed to pick the wire protocol. */
+    private val modelInfo: (model: String) -> ModelInfo? = { null },
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val lock = Any()
     private val states = mutableMapOf<String, MutableStateFlow<RunState>>()
+    private val queues = mutableMapOf<String, TurnQueue>()
     private var activeRuns = 0
 
     fun state(sessionId: String): StateFlow<RunState> = mutableState(sessionId)
+
+    private fun queue(sessionId: String): TurnQueue = synchronized(lock) {
+        queues.getOrPut(sessionId) { TurnQueue() }
+    }
+
+    /** Messages typed while a run is active, in the order they will be sent. */
+    fun queued(sessionId: String): StateFlow<List<QueuedTurn>> = queue(sessionId).state()
+
+    fun removeQueued(sessionId: String, id: Int) = queue(sessionId).remove(id)
 
     private fun mutableState(sessionId: String): MutableStateFlow<RunState> = synchronized(lock) {
         states.getOrPut(sessionId) { MutableStateFlow(RunState()) }
@@ -54,6 +67,18 @@ class AgentRuns(
     fun send(sessionId: String, text: String, attachments: List<Attachment> = emptyList()) {
         val trimmed = text.trim()
         if (trimmed.isEmpty() && attachments.isEmpty()) return
+        // A run is in flight (or its coroutine is still unwinding): hold the message and
+        // send it after the current turn ends. The check and the add share the lock with
+        // the drain in the run's `finally`, so a message cannot slip between them.
+        val queuedNow = synchronized(lock) {
+            val busy = mutableState(sessionId).value.running ||
+                jobs[sessionId]?.isActive == true
+            if (busy) {
+                queue(sessionId).add(trimmed, attachments)
+            }
+            busy
+        }
+        if (queuedNow) return
         start(sessionId, userText = trimmed, attachments = attachments)
     }
 
@@ -61,6 +86,9 @@ class AgentRuns(
     fun retry(sessionId: String) = start(sessionId, userText = null)
 
     fun stop(sessionId: String) {
+        // Stop cancels the queue too: keeping it would surprise the user with a turn
+        // they thought they had cancelled.
+        queue(sessionId).clear()
         synchronized(lock) { jobs[sessionId]?.cancel() }
         // `running` clears when the coroutine unwinds, so the partial answer is saved first.
     }
@@ -82,17 +110,27 @@ class AgentRuns(
         }
 
         synchronized(lock) {
-            if (jobs[sessionId]?.isActive == true) return
+            if (jobs[sessionId]?.isActive == true) {
+                // The previous turn is still unwinding; queue instead of dropping it.
+                if (userText != null) queue(sessionId).add(userText, attachments)
+                return
+            }
             state.value = RunState(running = true, startedAt = System.currentTimeMillis())
-            releaseServiceIfIdle()
             activeRuns++
-            RunService.start(context, "Работаю…")
+            // The switch in Settings is the user's choice: honour it instead of always
+            // starting a foreground service.
+            if (settings.keepRunningInBackground) {
+                RunService.start(
+                    context,
+                    context.getString(app.pocketkoan.R.string.chat_thinking),
+                )
+            }
 
             jobs[sessionId] = scope.launch {
                 val partial = StringBuilder()
                 var persistedByAgent = false
                 try {
-                    val apiKey = secrets.load()
+                    val apiKey = secrets.load(settings.keySlot())
                     if (apiKey.isNullOrBlank()) {
                         state.value = state.value.copy(
                             running = false,
@@ -193,18 +231,29 @@ class AgentRuns(
                         }
                     }
                     state.value = RunState()
-                    synchronized(lock) {
+                    // Removing the job and taking the next turn share one lock with send(),
+                    // so a message typed in this exact moment is either already visible or
+                    // queued for the next turn, never lost.
+                    val next = synchronized(lock) {
                         jobs.remove(sessionId)
                         activeRuns = (activeRuns - 1).coerceAtLeast(0)
-                        if (activeRuns == 0) RunService.stop(context)
+                        queue(sessionId).poll()
+                    }
+                    if (next != null) {
+                        // Continue straight into the queued turn; the service keeps running.
+                        start(sessionId, userText = next.text, attachments = next.attachments)
+                    } else {
+                        synchronized(lock) {
+                            // A chat that has gone quiet no longer needs any state kept.
+                            if (states[sessionId]?.value?.running != true) {
+                                states.remove(sessionId)
+                            }
+                            if (activeRuns == 0) RunService.stop(context)
+                        }
                     }
                 }
             }
         }
-    }
-
-    private fun releaseServiceIfIdle() {
-        if (activeRuns == 0) RunService.stop(context)
     }
 
     /**
