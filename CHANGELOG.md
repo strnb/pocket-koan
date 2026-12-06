@@ -3,6 +3,17 @@
 All notable changes are documented here. Format follows Keep a Changelog; versions follow
 Semantic Versioning.
 
+## [0.2.1] — 2026-12-06
+
+### Fixed
+
+- **Dictation did nothing.** The microphone button never asked for `RECORD_AUDIO`, the
+  `SecurityException` was swallowed, and the icon simply blinked. It now asks for the
+  permission on first use, starts listening afterwards, and shows a toast when the
+  permission is refused or nothing was recognised.
+- **The microphone looked like a camera.** The vector was a lens in a body. Redrawn as a
+  capsule with a stand.
+
 ## [0.2.0] — 2026-12-06
 
 ### Added

@@ -267,4 +267,5 @@
     <string name="models_requires">Нужен протокол %1$s</string>
     <string name="chat_info_context_value">%1$s из %2$s</string>
     <string name="settings_key_add">Добавить ключ</string>
-</resources>
+    <string name="voice_permission">Для диктовки нужен доступ к микрофону. Разрешите его в настройках Android.</string>
+    <string name="voice_unavailable">Речь не распознана. Проверьте, что диктовка работает на устройстве.</string></resources>

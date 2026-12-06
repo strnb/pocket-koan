@@ -32,6 +32,7 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.scaleIn
+import app.pocketkoan.ui.chat.VoiceError
 import app.pocketkoan.ui.chat.rememberVoiceInput
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
@@ -1494,7 +1495,38 @@ private fun Composer(
     onStop: () -> Unit,
 ) {
     var attachMenu by remember { mutableStateOf(false) }
-    val voice = rememberVoiceInput(onResult = onDictate)
+    val context = LocalContext.current
+    val microphone = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission(),
+    ) { granted ->
+        if (!granted) {
+            Toast.makeText(
+                context,
+                context.getString(R.string.voice_permission),
+                Toast.LENGTH_LONG,
+            ).show()
+        }
+    }
+    fun hasMicrophone(): Boolean = ContextCompat.checkSelfPermission(
+        context,
+        Manifest.permission.RECORD_AUDIO,
+    ) == PackageManager.PERMISSION_GRANTED
+
+    val voice = rememberVoiceInput(
+        onResult = onDictate,
+        onError = { error ->
+            Toast.makeText(
+                context,
+                context.getString(
+                    when (error) {
+                        VoiceError.MissingPermission -> R.string.voice_permission
+                        VoiceError.NotRecognised -> R.string.voice_unavailable
+                    },
+                ),
+                Toast.LENGTH_LONG,
+            ).show()
+        },
+    )
     OutlinedTextField(
         value = value,
         onValueChange = onValueChange,
@@ -1548,7 +1580,11 @@ private fun Composer(
                     )
                     IconButton(
                         onClick = {
-                            if (voice.listening.value) voice.stop() else voice.start()
+                            when {
+                                voice.listening.value -> voice.stop()
+                                hasMicrophone() -> voice.start()
+                                else -> microphone.launch(Manifest.permission.RECORD_AUDIO)
+                            }
                         },
                     ) {
                         Icon(

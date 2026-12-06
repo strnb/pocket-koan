@@ -25,6 +25,8 @@ class VoiceInputState internal constructor(
     private val recognizer: SpeechRecognizer?,
     private val intent: Intent,
     private val onResult: (String) -> Unit,
+    /** Called for a missing permission or a recogniser error, with a reason for the user. */
+    private val onError: (VoiceError) -> Unit = {},
 ) {
     private val listeningState = mutableStateOf(false)
 
@@ -46,6 +48,13 @@ class VoiceInputState internal constructor(
 
         override fun onError(error: Int) {
             listeningState.value = false
+            // Insufficient permission arrives as a plain error code, so it is separated
+            // here to give the user the one instruction that actually helps.
+            onError(if (error == SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS) {
+                VoiceError.MissingPermission
+            } else {
+                VoiceError.NotRecognised
+            })
         }
 
         override fun onEndOfSpeech() {
@@ -64,12 +73,21 @@ class VoiceInputState internal constructor(
         runCatching { recognizer?.setRecognitionListener(listener) }
     }
 
-    /** Starts listening; does nothing when no recogniser is available. */
+    /** Starts listening; does nothing when no recogniser is available or permission is absent. */
     fun start() {
         val recognizer = recognizer ?: return
         listeningState.value = true
         runCatching { recognizer.startListening(intent) }
-            .onFailure { listeningState.value = false }
+            .onFailure {
+                listeningState.value = false
+                onError(
+                    if (it is SecurityException) {
+                        VoiceError.MissingPermission
+                    } else {
+                        VoiceError.NotRecognised
+                    },
+                )
+            }
     }
 
     /** Stops listening and lets the recogniser deliver what it already heard. */
@@ -95,11 +113,17 @@ class VoiceInputState internal constructor(
  *
  * @param onResult receives trimmed, non-blank recognised text; the latest lambda is
  * always used, even after a recomposition.
+ * @param onError receives a reason when nothing was recognised; the caller decides
+ * whether to show a toast or ask for the microphone permission.
  */
 @Composable
-fun rememberVoiceInput(onResult: (String) -> Unit): VoiceInputState {
+fun rememberVoiceInput(
+    onResult: (String) -> Unit,
+    onError: (VoiceError) -> Unit = {},
+): VoiceInputState {
     val context = LocalContext.current
     val latestResult = rememberUpdatedState(onResult)
+    val latestError = rememberUpdatedState(onError)
     val state = remember(context) {
         val recognizer = runCatching {
             if (SpeechRecognizer.isRecognitionAvailable(context)) {
@@ -108,15 +132,27 @@ fun rememberVoiceInput(onResult: (String) -> Unit): VoiceInputState {
                 null
             }
         }.getOrNull()
-        VoiceInputState(recognizer, recognitionIntent()) { text ->
-            latestResult.value(text)
-        }
+        VoiceInputState(
+            recognizer = recognizer,
+            intent = recognitionIntent(),
+            onResult = { text -> latestResult.value(text) },
+            onError = { error -> latestError.value(error) },
+        )
     }
 
     DisposableEffect(Unit) {
         onDispose { state.release() }
     }
     return state
+}
+
+/** Why dictation produced no text. */
+enum class VoiceError {
+    /** The microphone permission is missing or was refused. */
+    MissingPermission,
+
+    /** The recogniser heard nothing, or the device has no speech service. */
+    NotRecognised,
 }
 
 private fun recognitionIntent(): Intent =

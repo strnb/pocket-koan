@@ -263,4 +263,5 @@
     <string name="models_requires">Requires %1$s</string>
     <string name="chat_info_context_value">%1$s / %2$s</string>
     <string name="settings_key_add">Add key</string>
-</resources>
+    <string name="voice_permission">Microphone access is needed for dictation. Allow it in Android settings.</string>
+    <string name="voice_unavailable">No speech was recognised. Check that dictation works on this device.</string></resources>
