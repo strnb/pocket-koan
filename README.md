@@ -6,6 +6,8 @@
 
 **Русский** · [English](README.en.md)
 
+<img src="docs/brand/cover-ru.png" alt="Pocket Koan: агент на Android с Python, Word и веб-поиском, без сервера">
+
 **Агент для Android, который работает прямо на телефоне и использует вашу подписку OpenCode.
 Без компьютера, без сервера, без удалённого воркспейса.**
 
@@ -18,9 +20,9 @@ Pocket Koan крутит весь агентский цикл на телефо�
 > подпиской (Go, Go Plus или Go Teams).
 
 <p>
-  <img src="docs/screenshots/ru/chat.png" width="240" alt="Чат: решение уравнения, формула и готовая карточка документа">
-  <img src="docs/screenshots/ru/search.png" width="240" alt="Поиск по всем чатам с подсветкой совпадений">
+  <img src="docs/screenshots/ru/info.png" width="240" alt="Шторка чата: модель, усилие, контекст и действия">
   <img src="docs/screenshots/ru/drawer.png" width="240" alt="Боковое меню чатов с превью последнего сообщения">
+  <img src="docs/screenshots/ru/settings.png" width="240" alt="Настройки: провайдер, ключ, модель, тема и язык">
 </p>
 
 ---

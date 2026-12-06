@@ -6,6 +6,8 @@
 
 [Русский](README.md) · **English**
 
+<img src="docs/brand/cover-en.png" alt="Pocket Koan: an Android agent with Python, Word and web search, no server">
+
 **An Android agent that runs on the phone itself, powered by your OpenCode subscription.
 No computer, no server, no remote workspace.**
 
@@ -18,9 +20,9 @@ PC, because there is no PC in the loop.
 > active subscription (Go, Go Plus or Go Teams).
 
 <p>
-  <img src="docs/screenshots/chat.png" width="240" alt="Chat: solving an ODE, a formula and a finished Word document">
-  <img src="docs/screenshots/search.png" width="240" alt="Search across every chat with highlighted matches">
+  <img src="docs/screenshots/info.png" width="240" alt="Chat sheet: model, reasoning effort, context usage">
   <img src="docs/screenshots/drawer.png" width="240" alt="Chat drawer with last-message previews">
+  <img src="docs/screenshots/settings.png" width="240" alt="Settings: provider, key, model, theme and language">
 </p>
 
 ---
