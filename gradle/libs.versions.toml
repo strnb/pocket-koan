@@ -16,7 +16,7 @@ serialization = "1.9.0"
 okhttp = "5.2.3"
 
 junit = "4.13.2"
-truth = "1.4.4"
+truth = "1.4.5"
 robolectric = "4.16"
 mlkit-text-recognition = "16.0.1"
 turbine = "1.2.1"
