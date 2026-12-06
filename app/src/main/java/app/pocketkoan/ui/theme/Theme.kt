@@ -8,27 +8,62 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 
-private val Background = Color(0xFF101011)
-private val Surface = Color(0xFF18181A)
-private val SurfaceVariant = Color(0xFF212124)
-private val Border = Color(0xFF2E2E33)
-private val TextPrimary = Color(0xFFE8E8EA)
-private val TextMuted = Color(0xFF9A9AA2)
+private val Background = Color(0xFF0A0A0A)
+private val Surface = Color(0xFF1C1C1C)
+private val SurfaceVariant = Color(0xFF262626)
+private val Border = Color(0xFF333333)
+private val TextPrimary = Color(0xFFEDEDED)
+private val TextMuted = Color(0xFF9E9E9E)
 private val Accent = Color(0xFFE3A566)
 private val AccentInk = Color(0xFF1C1207)
+private val AccentContainer = Color(0xFF3A2A16)
+private val AccentOnContainer = Color(0xFFF2DCC0)
 private val Danger = Color(0xFFF87171)
+
+/**
+ * Material's default `surfaceContainer*` and `surfaceDim/Bright` roles are violet-tinted,
+ * which shows on every Card and menu as a purple cast. Every one of them is an exactly
+ * neutral grey here: R, G and B are the same number, so no blue can leak in.
+ */
+private val ContainerLowest = Color(0xFF121212)
+private val ContainerLow = Color(0xFF171717)
+private val Container = Color(0xFF202020)
+private val ContainerHigh = Color(0xFF262626)
+private val ContainerHighest = Color(0xFF2B2B2B)
 
 private val PocketColors = darkColorScheme(
     primary = Accent,
     onPrimary = AccentInk,
+    primaryContainer = AccentContainer,
+    onPrimaryContainer = AccentOnContainer,
     secondary = TextMuted,
     onSecondary = Background,
+    secondaryContainer = ContainerHigh,
+    onSecondaryContainer = TextPrimary,
+    tertiary = TextMuted,
+    onTertiary = Background,
+    tertiaryContainer = Container,
+    onTertiaryContainer = TextPrimary,
     background = Background,
     onBackground = TextPrimary,
     surface = Surface,
     onSurface = TextPrimary,
     surfaceVariant = SurfaceVariant,
     onSurfaceVariant = TextMuted,
+    surfaceContainerLowest = ContainerLowest,
+    surfaceContainerLow = ContainerLow,
+    surfaceContainer = Container,
+    surfaceContainerHigh = ContainerHigh,
+    surfaceContainerHighest = ContainerHighest,
+    surfaceDim = Background,
+    surfaceBright = Container,
+    // No elevation tint at all: an amber or violet tint on a dark grey reads as a
+    // colour cast, and this app does not need tonal elevation.
+    surfaceTint = Color.Transparent,
+    inverseSurface = TextPrimary,
+    inverseOnSurface = Background,
+    inversePrimary = AccentContainer,
+    scrim = Color.Black,
     outline = Border,
     outlineVariant = Border,
     error = Danger,

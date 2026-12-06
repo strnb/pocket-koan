@@ -35,4 +35,25 @@ class LatexNormalizeTest {
         val input = "Обычный текст без формул."
         assertThat(normalizeInlineLatex(input)).isEqualTo(input)
     }
+
+    @Test
+    fun escapesPipesInsideMathInTableRows() {
+        val input = "| 2 | \$\\ln|y| = x^2 + C\$ | result |"
+        assertThat(normalizeInlineLatex(input))
+            .isEqualTo("| 2 | \$\$\\ln\\|y\\| = x^2 + C\$\$ | result |")
+    }
+
+    @Test
+    fun keepsAlreadyEscapedPipes() {
+        val input = "| 2 | \$\\ln\\|y\\|\$ | result |"
+        assertThat(normalizeInlineLatex(input))
+            .isEqualTo("| 2 | \$\$\\ln\\|y\\|\$\$ | result |")
+    }
+
+    @Test
+    fun leavesPipesOutsideTableMathAlone() {
+        val input = "Обычная строка с \$x\$ и | разделителем"
+        assertThat(normalizeInlineLatex(input))
+            .isEqualTo("Обычная строка с \$\$x\$\$ и | разделителем")
+    }
 }

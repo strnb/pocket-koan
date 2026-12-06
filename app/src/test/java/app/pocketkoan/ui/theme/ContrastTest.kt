@@ -68,23 +68,23 @@ class ContrastTest {
 
     @Test
     fun darkTextMeetsAaContrast() {
-        assertContrast("dark onBackground/background", 0xFFE8E8EAL, 0xFF101011L, 4.5)
-        assertContrast("dark onSurface/surface", 0xFFE8E8EAL, 0xFF18181AL, 4.5)
-        assertContrast("dark onSurfaceVariant/surface", 0xFF9A9AA2L, 0xFF18181AL, 4.5)
+        assertContrast("dark onBackground/background", 0xFFEDEDEDL, 0xFF0A0A0AL, 4.5)
+        assertContrast("dark onSurface/surface", 0xFFEDEDEDL, 0xFF1C1C1CL, 4.5)
+        assertContrast("dark onSurfaceVariant/surface", 0xFF9E9E9EL, 0xFF1C1C1CL, 4.5)
         assertContrast(
             "dark onSurfaceVariant/surfaceVariant",
-            0xFF9A9AA2L,
-            0xFF212124L,
+            0xFF9E9E9EL,
+            0xFF262626L,
             4.5,
         )
     }
 
     @Test
     fun darkAccentMeetsContrast() {
-        assertContrast("dark primary/background", 0xFFE3A566L, 0xFF101011L, 3.0)
+        assertContrast("dark primary/background", 0xFFE3A566L, 0xFF0A0A0AL, 3.0)
         assertContrast("dark onPrimary/primary", 0xFF1C1207L, 0xFFE3A566L, 4.5)
-        assertContrast("dark onError/error", 0xFF101011L, 0xFFF87171L, 4.5)
-        assertContrast("dark error/background", 0xFFF87171L, 0xFF101011L, 3.0)
+        assertContrast("dark onError/error", 0xFF0A0A0AL, 0xFFF87171L, 4.5)
+        assertContrast("dark error/background", 0xFFF87171L, 0xFF0A0A0AL, 3.0)
     }
 
     @Test

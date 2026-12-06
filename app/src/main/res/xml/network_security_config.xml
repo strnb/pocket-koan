@@ -1,6 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <network-security-config>
-    <base-config cleartextTrafficPermitted="false">
+    <!--
+      Cleartext is allowed because a custom provider may be a local LLM server
+      (LM Studio, Ollama, llama.cpp) that speaks plain HTTP on the LAN. Only the
+      user-entered provider URL can use it: the web tools run their own UrlGuard,
+      which still requires HTTPS for every fetch.
+    -->
+    <base-config cleartextTrafficPermitted="true">
         <trust-anchors>
             <certificates src="system" />
         </trust-anchors>
