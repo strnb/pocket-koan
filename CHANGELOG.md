@@ -3,6 +3,71 @@
 All notable changes are documented here. Format follows Keep a Changelog; versions follow
 Semantic Versioning.
 
+## [0.2.0] — 2026-12-06
+
+### Added
+
+- **Three wire protocols on the same subscription key.** Models the gateway lists under
+  Anthropic Messages, OpenAI Responses and Gemini generateContent now work: adapters map
+  the request and stream back into the same events, so Claude 5.5, Gemini 4 and GPT-6 answer
+  through the existing OpenCode key. The catalogue carries each model's protocols and
+  gateway base URL, and the client routes to the matching one. Anthropic effort maps onto
+  extended-thinking budgets; OpenAI and Gemini map it onto their own fields.
+- **Subscription and API providers.** Providers are grouped: OpenCode Go, Go Plus and Go
+  Teams (one gateway and one key), OpenCode Zen, and direct keys for OpenAI, Anthropic, xAI,
+  OpenRouter, DeepSeek and Groq, plus any custom endpoint. Each keeps its own key slot and
+  its own last model.
+- **Search across every chat.** Full-text index over messages (FTS4, migration `2 → 3`),
+  prefix matching so `уравнен` finds `уравнение`, highlighted hits with project and time,
+  and a jump straight to the message. Triggers keep the index in sync.
+- **Chat info sheet.** Tapping the chat title opens a sheet with the model, reasoning
+  effort, context usage (`2.9k из 1.0M` with a bar), message count, creation date, and pin,
+  export, files and delete actions. Model and effort are switchable right there.
+- **Retry and edit.** The newest answer has a retry button that drops it and regenerates
+  without duplicating the question; long-pressing a user message edits it and discards
+  everything after, with an explicit warning first.
+- **Favourite models.** Star any model; favourites get their own section above recents.
+- **Export formats.** Besides JSON, a chat exports as Markdown or PDF, and a whole project
+  as a ZIP that can be imported back on another device. Archive entries are checked for
+  traversal, size and count before anything is written.
+- **Camera capture** through the system camera into a temporary file, then imported like any
+  attachment, and **OCR** with ML Kit that reads text from a picked photo into an editable
+  dialog before it goes into the composer. ML Kit's bundled model is Latin-only, and the
+  dialog says so.
+- **Voice input.** The composer microphone uses the platform recogniser, with a pulsing icon
+  while listening; the text is appended to whatever is already typed.
+- **Home-screen widget.** One tap creates a chat in the most recent project and opens it.
+- **Animations.** Message bubbles animate their size, the send button scales in and out,
+  list rows animate on insertion and reordering.
+- **Message queue.** Typing while the model answers sends the message right after the turn.
+- **Multi-select chat deletion** and **pinning** for chats and projects.
+- **Drag selection in the photo picker**, with auto-scroll at the edges.
+- **Drawers** reachable from the projects and chat lists, not only inside a chat.
+- **Project rename** and a themed **attachment menu** with camera.
+
+### Changed
+
+- Every Material surface role is an exactly neutral grey: `surfaceDim`, `surfaceBright`,
+  `inverseSurface`, `scrim` and the `surfaceContainer*` family were still violet-tinted by
+  default, which kept a purple cast on cards and menus.
+- Cards sit on `#1C1C1C` against a `#0A0A0A` background with a `#333333` hairline border,
+  so lists stay readable on displays that crush near-blacks.
+- User messages are accent bubbles; answers are plain text with a small copy icon.
+- Drawer actions are quiet rows; creation uses a compact round FAB.
+- The empty chat is empty: no sample prompts.
+- Theme changes apply immediately; status-bar icons follow the theme.
+- The chat composer keeps only the model chip; the rest moved into the info sheet.
+- Usage appears only for subscriptions.
+
+### Fixed
+
+- Upgrading from 0.1.4 keeps the OpenCode key and model in the new provider slots.
+- Queued turns could be lost between a run finishing and its job clearing.
+- The "Working…" timer could jump to a huge value without a start timestamp.
+- An old model cache is refetched once, so protocol routing is not silently missing.
+- Pipes inside inline math broke Markdown tables.
+- Selecting a chat could drop the whole selection.
+
 ## [0.1.4] — 2026-12-05
 
 ### Added
