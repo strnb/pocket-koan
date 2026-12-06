@@ -9,7 +9,14 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.ui.Modifier
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.core.view.WindowCompat
 import app.pocketkoan.ui.AppNav
 import app.pocketkoan.ui.LocaleSupport
 import app.pocketkoan.ui.ThemeMode
@@ -23,6 +30,9 @@ class MainActivity : ComponentActivity() {
     /** Set from an incoming share; the chat picks it up once navigation is ready. */
     private var pendingShare: SharedText? = null
 
+    /** A chat opened from the widget; consumed once navigation is ready. */
+    private var widgetSession: String? = null
+
     /** Wraps the base context so the chosen app language wins over the system one. */
     override fun attachBaseContext(newBase: Context) {
         val tag = newBase.getSharedPreferences("settings", Context.MODE_PRIVATE)
@@ -35,12 +45,31 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         pendingShare = intent?.let(ShareIntentReader::read)
+        widgetSession = intent?.getStringExtra("sessionId")
         val container = (application as PocketKoanApp).container
         setContent {
-            // Reading the mode inside composition means a change re-renders immediately;
-            // the Settings screen recreates the activity only for the language.
-            val mode = ThemeMode.from(container.settings.themeMode)
-            PocketKoanTheme(darkTheme = resolveDarkTheme(mode)) {
+            // A plain getter over SharedPreferences is not Compose state, so subscribe
+            // to the file: otherwise the theme only changes after a restart.
+            val prefs = remember { getSharedPreferences("settings", Context.MODE_PRIVATE) }
+            var mode by remember { mutableStateOf(ThemeMode.from(prefs.getInt("theme_mode", 0))) }
+            DisposableEffect(prefs) {
+                val listener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+                    if (key == "theme_mode") {
+                        mode = ThemeMode.from(prefs.getInt(key, 0))
+                    }
+                }
+                prefs.registerOnSharedPreferenceChangeListener(listener)
+                onDispose { prefs.unregisterOnSharedPreferenceChangeListener(listener) }
+            }
+            val dark = resolveDarkTheme(mode)
+            // The app theme can differ from the system one; keep status bar icons readable.
+            SideEffect {
+                WindowCompat.getInsetsController(window, window.decorView).apply {
+                    isAppearanceLightStatusBars = !dark
+                    isAppearanceLightNavigationBars = !dark
+                }
+            }
+            PocketKoanTheme(darkTheme = dark) {
                 // Touching the configuration keeps system-theme changes reactive.
                 LocalConfiguration.current
                 Surface(
@@ -49,8 +78,9 @@ class MainActivity : ComponentActivity() {
                 ) {
                     AppNav(
                         container = container,
-                        hasKey = container.secrets.hasKey(),
+                        hasKey = container.hasCredentials(),
                         pendingShare = pendingShare,
+                        initialChat = widgetSession,
                         onSharedConsumed = { pendingShare = null },
                     )
                 }
@@ -62,6 +92,11 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: android.content.Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
+        intent.getStringExtra("sessionId")?.let { session ->
+            widgetSession = session
+            recreate()
+            return
+        }
         ShareIntentReader.read(intent)?.let { shared ->
             pendingShare = shared
             recreate()

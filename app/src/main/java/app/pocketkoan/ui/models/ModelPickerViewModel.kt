@@ -55,13 +55,43 @@ class ModelPickerViewModel(private val container: AppContainer) : ViewModel() {
     fun onQueryChange(query: String) {
         ui = ui.copy(
             query = query,
-            sections = ModelCatalog.sections(ui.models, container.settings.recentModels, query),
+            sections = ModelCatalog.sections(
+                models = ui.models,
+                recentIds = container.settings.recentModels,
+                query = query,
+                favoriteIds = container.settings.favoriteModels,
+            ),
         )
+    }
+
+    /** Recompute sections after a favourite was toggled. */
+    fun refreshSections() {
+        ui = ui.copy(
+            sections = ModelCatalog.sections(
+                models = ui.models,
+                recentIds = container.settings.recentModels,
+                query = ui.query,
+                favoriteIds = container.settings.favoriteModels,
+            ),
+        )
+    }
+
+    /** The provider changed under the screen: the old catalog is meaningless. */
+    fun onProviderChanged() {
+        ui = ui.copy(
+            loading = false,
+            error = null,
+            models = emptyList(),
+            sections = emptyList(),
+            selected = container.settings.model,
+        )
+        refresh()
     }
 
     fun select(model: ModelInfo) {
         container.settings.model = model.id
         container.settings.rememberModel(model.id)
+        container.settings.rememberProviderModel(model.id)
         ui = ui.copy(selected = model.id)
     }
 
@@ -74,6 +104,7 @@ class ModelPickerViewModel(private val container: AppContainer) : ViewModel() {
                 models = models,
                 recentIds = container.settings.recentModels,
                 query = ui.query,
+                favoriteIds = container.settings.favoriteModels,
             ),
             // A key with no models, or a stale selection, must not leave the chat unusable.
             selected = ui.selected.ifBlank { models.firstOrNull()?.id.orEmpty() },

@@ -28,6 +28,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.KeyboardArrowRight
@@ -35,6 +37,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -58,11 +61,15 @@ import androidx.compose.ui.unit.dp
 import app.pocketkoan.AppContainer
 import app.pocketkoan.BuildConfig
 import app.pocketkoan.R
+import app.pocketkoan.api.ProviderConfig
+import app.pocketkoan.api.ProviderPreset
 import app.pocketkoan.api.UsageMeter
 import app.pocketkoan.api.UsageReport
 import app.pocketkoan.files.ProjectFiles
 import app.pocketkoan.ui.components.HeaderIcon
 import app.pocketkoan.ui.components.ScreenHeader
+import app.pocketkoan.ui.components.providerHint
+import app.pocketkoan.ui.components.providerLabel
 import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -82,6 +89,10 @@ fun SettingsScreen(
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     var model by remember { mutableStateOf(container.settings.model) }
+    var preset by remember { mutableStateOf(container.settings.preset) }
+    var showProviderSheet by remember { mutableStateOf(false) }
+    var customBase by remember { mutableStateOf(container.settings.customBaseUrl) }
+    var baseError by remember { mutableStateOf(false) }
     var exportTree by remember { mutableStateOf(container.settings.exportTreeUri) }
     var usage by remember { mutableStateOf<UsageReport?>(null) }
     var loadingUsage by remember { mutableStateOf(false) }
@@ -104,7 +115,7 @@ fun SettingsScreen(
     var usedBytes by remember { mutableStateOf<Long?>(null) }
     var projectCount by remember { mutableStateOf(0) }
     var chatCount by remember { mutableStateOf(0) }
-    val hasKey = container.secrets.hasKey()
+    val hasKey = remember(preset) { container.hasCredentials() }
 
     val modelInfo = remember(model) {
         container.cachedModels()?.firstOrNull { it.id == model }
@@ -127,7 +138,7 @@ fun SettingsScreen(
     }
 
     fun loadUsage() {
-        val key = container.secrets.load() ?: return
+        val key = container.currentKey() ?: return
         scope.launch {
             loadingUsage = true
             usage = runCatching { container.client.usage(key) }.getOrNull()
@@ -170,6 +181,103 @@ fun SettingsScreen(
                 .padding(horizontal = 16.dp, vertical = 4.dp),
             verticalArrangement = Arrangement.spacedBy(18.dp),
         ) {
+            SettingsSection(title = stringResource(R.string.settings_provider)) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
+                        .clickable { showProviderSheet = true }
+                        .padding(horizontal = 12.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = providerLabel(preset),
+                            style = MaterialTheme.typography.bodyLarge,
+                        )
+                        Text(
+                            text = providerHint(preset),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Text(
+                        text = stringResource(R.string.provider_change),
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                }
+                Text(
+                    text = stringResource(
+                        when (preset.group) {
+                            app.pocketkoan.api.ProviderGroup.OPENCODE ->
+                                R.string.provider_note_subscription
+                            app.pocketkoan.api.ProviderGroup.DIRECT -> R.string.provider_note_api
+                            app.pocketkoan.api.ProviderGroup.CUSTOM -> R.string.provider_note_custom
+                        },
+                    ),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                if (preset.isCustom) {
+                    OutlinedTextField(
+                        value = customBase,
+                        onValueChange = {
+                            customBase = it
+                            baseError = false
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true,
+                        label = { Text(stringResource(R.string.provider_base_url)) },
+                        placeholder = { Text(ProviderConfig.CUSTOM_EXAMPLE) },
+                        isError = baseError,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
+                    )
+                    if (baseError) {
+                        Text(
+                            text = stringResource(R.string.provider_bad_url),
+                            color = MaterialTheme.colorScheme.error,
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        TextButton(
+                            onClick = {
+                                val normalized = ProviderConfig.normalizeBaseUrl(customBase)
+                                if (normalized == null) {
+                                    baseError = true
+                                } else {
+                                    baseError = false
+                                    container.settings.customBaseUrl = normalized
+                                    customBase = normalized
+                                    container.forgetModels()
+                                }
+                            },
+                            enabled = customBase.isNotBlank(),
+                        ) {
+                            Text(stringResource(R.string.provider_save))
+                        }
+                    }
+                }
+            }
+            if (showProviderSheet) {
+                app.pocketkoan.ui.components.ProviderPickerSheet(
+                    current = preset,
+                    onDismiss = { showProviderSheet = false },
+                    onSelect = { next ->
+                        if (next != preset) {
+                            container.settings.selectProvider(next)
+                            preset = next
+                            model = container.settings.model
+                            customBase = container.settings.customBaseUrl
+                            baseError = false
+                            container.forgetModels()
+                        }
+                    },
+                )
+            }
+
             SettingsSection(title = stringResource(R.string.settings_key)) {
                 InfoRow(
                     title = if (hasKey) {
@@ -191,7 +299,7 @@ fun SettingsScreen(
                         }
                         TextButton(
                             onClick = {
-                                container.secrets.clear()
+                                container.removeKey()
                                 container.forgetModels()
                                 onKeyRemoved()
                             },
@@ -201,6 +309,11 @@ fun SettingsScreen(
                                 color = MaterialTheme.colorScheme.error,
                             )
                         }
+                    }
+                }
+                if (!hasKey) {
+                    TextButton(onClick = onKeyRemoved) {
+                        Text(stringResource(R.string.settings_key_add))
                     }
                 }
             }
@@ -419,6 +532,9 @@ fun SettingsScreen(
                 }
             }
 
+            // Usage exists only on the OpenCode subscription gateway; direct APIs bill
+            // on the provider's own dashboard, so the section would be a lie there.
+            if (preset.isSubscription) {
             SettingsSection(title = stringResource(R.string.settings_usage)) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -453,6 +569,7 @@ fun SettingsScreen(
                     UsageBar(stringResource(R.string.settings_usage_weekly), report.weekly)
                     UsageBar(stringResource(R.string.settings_usage_monthly), report.monthly)
                 }
+            }
             }
 
             SettingsSection(title = stringResource(R.string.settings_storage)) {

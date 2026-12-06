@@ -13,12 +13,12 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
@@ -26,16 +26,22 @@ import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material.icons.Icons
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.ImeAction
@@ -47,6 +53,7 @@ import app.pocketkoan.ui.components.ScreenHeader
 import app.pocketkoan.R
 import app.pocketkoan.api.ModelInfo
 import app.pocketkoan.ui.apiErrorText
+import app.pocketkoan.ui.components.providerLabel
 import app.pocketkoan.ui.models.ModelPickerViewModel
 import app.pocketkoan.ui.viewModelFactoryFor
 
@@ -63,6 +70,9 @@ fun ModelPickerScreen(
         factory = remember { viewModelFactoryFor<ModelPickerViewModel> { ModelPickerViewModel(container) } },
     )
     val ui = vm.ui
+    var preset by remember { mutableStateOf(container.settings.preset) }
+    var showProviderSheet by remember { mutableStateOf(false) }
+    val hasKey = remember(preset) { container.hasCredentials() }
 
     Column(
         modifier = Modifier
@@ -102,6 +112,52 @@ fun ModelPickerScreen(
             },
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
         )
+
+        // The catalog belongs to one provider; say which, and allow switching without
+        // leaving the screen — the key still lives in Settings.
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 2.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = providerLabel(preset),
+                    style = MaterialTheme.typography.labelLarge,
+                )
+                Text(
+                    text = if (hasKey) {
+                        stringResource(R.string.settings_key_present)
+                    } else {
+                        stringResource(R.string.settings_key_missing)
+                    },
+                    style = MaterialTheme.typography.labelSmall,
+                    color = if (hasKey) {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    } else {
+                        MaterialTheme.colorScheme.error
+                    },
+                )
+            }
+            TextButton(onClick = { showProviderSheet = true }) {
+                Text(stringResource(R.string.provider_change))
+            }
+        }
+        if (showProviderSheet) {
+            app.pocketkoan.ui.components.ProviderPickerSheet(
+                current = preset,
+                onDismiss = { showProviderSheet = false },
+                onSelect = { next ->
+                    if (next != preset) {
+                        container.settings.selectProvider(next)
+                        preset = next
+                        container.forgetModels()
+                        vm.onProviderChanged()
+                    }
+                },
+            )
+        }
 
         when {
             ui.loading && ui.models.isEmpty() -> CenteredBox {
@@ -152,9 +208,17 @@ fun ModelPickerScreen(
                                 model = model,
                                 selected = model.id == ui.selected,
                                 enabled = section.selectable,
+                                favorite = container.settings.isFavorite(model.id),
                                 onClick = {
                                     vm.select(model)
                                     onBack()
+                                },
+                                onToggleFavorite = {
+                                    container.settings.setFavorite(
+                                        model.id,
+                                        !container.settings.isFavorite(model.id),
+                                    )
+                                    vm.refreshSections()
                                 },
                             )
                         }
@@ -238,8 +302,15 @@ private fun ColumnScope.CenteredBox(content: @Composable () -> Unit) {
 
 @Composable
 private fun SectionHeader(title: String) {
+    val label = when (title) {
+        "Favourites" -> stringResource(R.string.models_favourites)
+        "Recent" -> stringResource(R.string.models_recent)
+        "All models" -> stringResource(R.string.models_all)
+        "Other APIs, not supported yet" -> stringResource(R.string.models_unsupported)
+        else -> title
+    }
     Text(
-        text = title.uppercase(),
+        text = label.uppercase(),
         style = MaterialTheme.typography.labelSmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         modifier = Modifier
@@ -254,14 +325,20 @@ private fun ModelRow(
     model: ModelInfo,
     selected: Boolean,
     enabled: Boolean,
+    favorite: Boolean,
     onClick: () -> Unit,
+    onToggleFavorite: () -> Unit,
 ) {
     val meta = buildList {
         add(model.id)
         model.contextLabel?.let { add("$it context") }
     }.joinToString(" · ")
 
-    val hint = if (!enabled) model.otherProtocolLabel else null
+    val hint = if (!enabled) {
+        model.otherProtocolLabel?.let { stringResource(R.string.models_requires, it) }
+    } else {
+        null
+    }
 
     Column(
         modifier = Modifier
@@ -294,6 +371,33 @@ private fun ModelRow(
                     if (model.isFree) {
                         Spacer(Modifier.padding(horizontal = 3.dp))
                         Badge(stringResource(R.string.models_badge_free))
+                    }
+                    IconButton(
+                        onClick = onToggleFavorite,
+                        modifier = Modifier.size(28.dp),
+                    ) {
+                        Icon(
+                            painter = painterResource(
+                                if (favorite) {
+                                    R.drawable.ic_star_filled
+                                } else {
+                                    R.drawable.ic_star_outline
+                                },
+                            ),
+                            contentDescription = stringResource(
+                                if (favorite) {
+                                    R.string.chat_favorite_remove
+                                } else {
+                                    R.string.chat_favorite_add
+                                },
+                            ),
+                            tint = if (favorite) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            },
+                            modifier = Modifier.size(17.dp),
+                        )
                     }
                 }
                 Spacer(Modifier.height(2.dp))

@@ -1,5 +1,6 @@
 package app.pocketkoan.ui.components
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -39,6 +40,8 @@ fun ScreenHeader(
     onBack: (() -> Unit)? = null,
     /** Shown instead of the back arrow: opens a navigation drawer. */
     onMenu: (() -> Unit)? = null,
+    /** Makes the title itself a button, for a chat's info sheet. */
+    onTitleClick: (() -> Unit)? = null,
     subtitle: String? = null,
     actions: @Composable RowScope.() -> Unit = {},
 ) {
@@ -85,7 +88,15 @@ fun ScreenHeader(
                 style = MaterialTheme.typography.titleLarge,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f),
+                modifier = Modifier
+                    .weight(1f)
+                    .then(
+                        if (onTitleClick != null) {
+                            Modifier.clickable(onClick = onTitleClick)
+                        } else {
+                            Modifier
+                        },
+                    ),
             )
 
             Row(

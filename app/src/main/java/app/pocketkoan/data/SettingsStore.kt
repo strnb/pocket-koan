@@ -2,6 +2,8 @@ package app.pocketkoan.data
 
 import android.content.Context
 import androidx.core.content.edit
+import app.pocketkoan.api.ProviderConfig
+import app.pocketkoan.api.ProviderPreset
 
 class SettingsStore(context: Context) {
     private val prefs = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
@@ -99,11 +101,105 @@ class SettingsStore(context: Context) {
             prefs.edit { putString(KEY_LANGUAGE, value) }
         }
 
+    val preset: ProviderPreset
+        get() {
+            val stored = prefs.getString(KEY_PRESET, null)
+            return if (stored != null) {
+                ProviderPreset.from(stored)
+            } else {
+                // Written by 0.1.4 as "opencode" or "custom".
+                ProviderPreset.fromLegacy(prefs.getString(KEY_PROVIDER_LEGACY, null))
+            }
+        }
+
+    /** Normalized base URL for the custom provider; empty until the user saves one. */
+    var customBaseUrl: String
+        get() = prefs.getString(KEY_CUSTOM_BASE, "").orEmpty()
+        set(value) {
+            prefs.edit { putString(KEY_CUSTOM_BASE, value) }
+        }
+
+    fun providerConfig(): ProviderConfig = ProviderConfig(preset, customBaseUrl)
+
+    /** Key slot for the active provider, so one account does not overwrite the other. */
+    fun keySlot(): String = preset.keySlot
+
+    /**
+     * Switches provider and carries the model along. A model id from one provider rarely
+     * exists on another, so each keeps its own; the active one lives in [model] because
+     * the rest of the app reads only that.
+     */
+    fun selectProvider(next: ProviderPreset) {
+        val current = preset
+        if (current == next) return
+        val currentModel = model
+        val storedNext = storedModelFor(next)
+        prefs.edit {
+            putString(modelSlot(current), currentModel)
+            putString(KEY_PRESET, next.id)
+            putString(KEY_MODEL, storedNext)
+        }
+    }
+
+    /**
+     * Writes the preset and its model into the new per-provider slots. Called once on
+     * first launch after upgrading from 0.1.4, whose settings used a single provider.
+     */
+    fun migrateLegacyProvider() {
+        if (prefs.contains(KEY_PRESET)) return
+        val preset = ProviderPreset.fromLegacy(prefs.getString(KEY_PROVIDER_LEGACY, null))
+        val legacyModel = prefs.getString(KEY_MODEL, "").orEmpty()
+        prefs.edit {
+            putString(KEY_PRESET, preset.id)
+            if (legacyModel.isNotBlank()) putString(modelSlot(preset), legacyModel)
+        }
+    }
+
+    /** Stored model for a preset; falls back to the pre-0.2 global model for Go. */
+    fun storedModelFor(preset: ProviderPreset): String =
+        prefs.getString(modelSlot(preset), "").orEmpty().ifBlank {
+            // 0.1.4 kept one global model, which belonged to the OpenCode subscription.
+            if (preset == ProviderPreset.OPENCODE_GO) {
+                prefs.getString(KEY_MODEL, "").orEmpty()
+            } else {
+                ""
+            }
+        }
+
+    /**
+     * Version of the cached catalog format. Bumped when parsed fields change, so an old
+     * cache is refetched once instead of silently missing protocol routing data.
+     */
+    var modelCacheVersion: Int
+        get() = prefs.getInt(KEY_MODELS_VERSION, 0)
+        set(value) {
+            prefs.edit { putInt(KEY_MODELS_VERSION, value) }
+        }
+
+    /** Models the user starred; the picker shows them in a separate section on top. */    val favoriteModels: Set<String>
+        get() = prefs.getStringSet(KEY_FAVORITES, emptySet()).orEmpty()
+
+    fun setFavorite(modelId: String, favorite: Boolean) {
+        val current = favoriteModels.toMutableSet()
+        if (favorite) current += modelId else current -= modelId
+        prefs.edit { putStringSet(KEY_FAVORITES, current) }
+    }
+
+    fun isFavorite(modelId: String): Boolean = modelId in favoriteModels
+
+    /** Remembers the chosen model for the active provider, not just globally. */
+    fun rememberProviderModel(modelId: String) {
+        prefs.edit { putString(modelSlot(preset), modelId) }
+    }
+
+    private fun modelSlot(preset: ProviderPreset): String = "model_${preset.keySlot}"
     private companion object {
         const val KEY_MODEL = "model"
         const val KEY_RECENT = "recent_models"
         const val KEY_MODELS = "models_json"
         const val KEY_MODELS_AT = "models_fetched_at"
+        const val KEY_FAVORITES = "favorite_models"
+        const val KEY_MODELS_VERSION = "models_cache_version"
         const val KEY_NETWORK_TOOLS = "network_tools_enabled"
         const val KEY_EFFORT_PREFIX = "effort:"
         const val KEY_EXPORT_TREE = "export_tree_uri"
@@ -111,6 +207,9 @@ class SettingsStore(context: Context) {
         const val KEY_BACKGROUND_RUNS = "background_runs"
         const val KEY_THEME = "theme_mode"
         const val KEY_LANGUAGE = "language_tag"
+        const val KEY_PRESET = "provider_preset"
+        const val KEY_PROVIDER_LEGACY = "provider_kind"
+        const val KEY_CUSTOM_BASE = "custom_base_url"
         const val MAX_RECENT = 5
         const val SEPARATOR = "\u0001"
 

@@ -13,6 +13,7 @@ import androidx.navigation.compose.rememberNavController
 import kotlinx.coroutines.launch
 import app.pocketkoan.AppContainer
 import app.pocketkoan.ui.screens.ChatScreen
+import app.pocketkoan.ui.search.SearchScreen
 import app.pocketkoan.ui.screens.FilesScreen
 import app.pocketkoan.ui.screens.ModelPickerScreen
 import app.pocketkoan.ui.screens.OnboardingScreen
@@ -28,13 +29,16 @@ private object Routes {
     const val SETTINGS = "settings"
     const val MODELS = "models"
     const val SHARE = "share"
+    const val SEARCH = "search"
     const val SESSIONS = "sessions/{projectId}"
     const val FILES = "files/{projectId}"
-    const val CHAT = "chat/{sessionId}"
+    const val CHAT = "chat/{sessionId}?messageId={messageId}"
 
     fun sessions(projectId: String) = "sessions/$projectId"
     fun files(projectId: String) = "files/$projectId"
-    fun chat(sessionId: String) = "chat/$sessionId"
+    /** [messageId] scrolls the chat to a search hit instead of the end. */
+    fun chat(sessionId: String, messageId: String? = null): String =
+        "chat/$sessionId?messageId=${messageId.orEmpty()}"
 }
 
 @Composable
@@ -42,6 +46,7 @@ fun AppNav(
     container: AppContainer,
     hasKey: Boolean,
     pendingShare: SharedText? = null,
+    initialChat: String? = null,
     onSharedConsumed: () -> Unit = {},
 ) {
     val nav = rememberNavController()
@@ -51,6 +56,7 @@ fun AppNav(
         startDestination = when {
             !hasKey -> Routes.ONBOARDING
             pendingShare != null -> Routes.SHARE
+            initialChat != null -> Routes.chat(initialChat)
             else -> Routes.PROJECTS
         },
         enterTransition = {
@@ -74,12 +80,24 @@ fun AppNav(
                 },
             )
         }
+        composable(Routes.SEARCH) {
+            SearchScreen(
+                container = container,
+                onBack = { nav.popBackStack() },
+                onOpenHit = { hit ->
+                    nav.navigate(Routes.chat(hit.sessionId, hit.messageId)) {
+                        popUpTo(Routes.SEARCH) { inclusive = false }
+                    }
+                },
+            )
+        }
         composable(Routes.PROJECTS) {
             ProjectsScreen(
                 container = container,
                 onOpenProject = { projectId -> nav.navigate(Routes.sessions(projectId)) },
                 onOpenChat = { sessionId -> nav.navigate(Routes.chat(sessionId)) },
                 onOpenSettings = { nav.navigate(Routes.SETTINGS) },
+                onOpenSearch = { nav.navigate(Routes.SEARCH) },
             )
         }
         composable(Routes.SHARE) {
@@ -112,6 +130,7 @@ fun AppNav(
                 onBack = { nav.popBackStack() },
                 onOpenChat = { sessionId -> nav.navigate(Routes.chat(sessionId)) },
                 onOpenFiles = { nav.navigate(Routes.files(projectId)) },
+                onOpenSettings = { nav.navigate(Routes.SETTINGS) },
             )
         }
         composable(Routes.FILES) { entry ->
@@ -124,9 +143,11 @@ fun AppNav(
         }
         composable(Routes.CHAT) { entry ->
             val sessionId = entry.arguments?.getString("sessionId") ?: return@composable
+            val messageId = entry.arguments?.getString("messageId")?.ifBlank { null }
             ChatScreen(
                 container = container,
                 sessionId = sessionId,
+                scrollToMessageId = messageId,
                 onBack = { nav.popBackStack() },
                 onOpenModels = { nav.navigate(Routes.MODELS) },
                 onOpenFiles = { projectId -> nav.navigate(Routes.files(projectId)) },

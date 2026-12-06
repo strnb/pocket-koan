@@ -64,15 +64,32 @@ class PhotoSelection(max: Int = 10) {
     /** True once no further photo can be added. */
     val isFull: Boolean get() = items.value.size >= limit
 
-    /** Adds [item], or removes it when it is already selected. */
-    fun toggle(item: PhotoItem) {
+    /** True when [uri] is part of the current selection. */
+    fun contains(uri: String): Boolean = items.value.any { it.uri == uri }
+
+    /**
+     * Adds [item] when [selected] is true, or removes it otherwise. Repeating the same state
+     * changes nothing, and adding beyond [max] is ignored.
+     */
+    fun setSelected(item: PhotoItem, selected: Boolean) {
         val current = items.value
         val alreadyPicked = current.any { it.uri == item.uri }
         items.value = when {
-            alreadyPicked -> current.filterNot { it.uri == item.uri }
-            current.size >= limit -> current
-            else -> current + item
+            selected && !alreadyPicked && current.size < limit -> current + item
+            !selected && alreadyPicked -> current.filterNot { it.uri == item.uri }
+            else -> current
         }
+    }
+
+    /**
+     * Intent of a drag that starts on a photo with the given [alreadySelected] state: an
+     * unselected photo starts an adding drag, a selected one starts a removing drag.
+     */
+    fun shouldAdd(alreadySelected: Boolean): Boolean = !alreadySelected
+
+    /** Adds [item], or removes it when it is already selected. */
+    fun toggle(item: PhotoItem) {
+        setSelected(item, selected = !contains(item.uri))
     }
 
     /** Drops every selected photo. */
