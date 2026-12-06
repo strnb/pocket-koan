@@ -6,10 +6,12 @@ import androidx.room.Room
 import app.pocketkoan.agent.AgentLoop
 import app.pocketkoan.agent.AgentRuns
 import app.pocketkoan.api.ApiException
+import app.pocketkoan.api.ProviderPreset
 import app.pocketkoan.api.ModelCatalog
 import app.pocketkoan.api.ModelInfo
 import app.pocketkoan.api.OpenCodeClient
 import app.pocketkoan.data.ProjectRepository
+import app.pocketkoan.data.SearchRepository
 import app.pocketkoan.data.SessionRepository
 import app.pocketkoan.data.SettingsStore
 import app.pocketkoan.data.db.PocketDatabase
@@ -33,19 +35,32 @@ class AppContainer(context: Context) {
     private val appContext = context.applicationContext
 
     private val database = Room.databaseBuilder(appContext, PocketDatabase::class.java, PocketDatabase.NAME)
+        .addMigrations(
+            app.pocketkoan.data.db.MIGRATION_1_2,
+            app.pocketkoan.data.db.MIGRATION_2_3,
+        )
+        // A fresh install never runs a migration, so the search index is built here too.
+        .addCallback(
+            object : androidx.room.RoomDatabase.Callback() {
+                override fun onCreate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+                    app.pocketkoan.data.db.createSearchIndex(db)
+                }
+            },
+        )
         // No destructive fallback: a schema change must ship a migration, because a silent
         // wipe would erase every project and chat.
         .build()
 
     val projects = ProjectRepository(database.projectDao())
     val sessions = SessionRepository(database.sessionDao(), database.messageDao())
+    val search = SearchRepository(database.searchDao())
     val settings = SettingsStore(appContext)
     val secrets = SecretStore(appContext)
     val tools = ToolRegistry(
         python = ChaquopyExecutor(appContext),
         web = WebTools(fetcher = WebFetcher(), search = WebSearch()),
     )
-    val client = OpenCodeClient()
+    val client = OpenCodeClient(provider = { settings.providerConfig() })
     val agent = AgentLoop(client, tools, sessions)
     val exports = ExportStore(appContext)
     val attachments = AttachmentStore(appContext)
@@ -63,11 +78,29 @@ class AppContainer(context: Context) {
             cachedModels()?.firstOrNull { it.id == model }?.supportsImages ?: false
         },
         onModelMissing = { loadModels(force = true) },
+        modelInfo = { id -> cachedModels()?.firstOrNull { it.id == id } },
     )
 
     init {
         // Python scratch folders are temporary by definition; do not let them pile up.
         pruneScratch()
+        // Upgrade from 0.1.4: move the single provider and model into per-provider slots.
+        settings.migrateLegacyProvider()
+        // Catalogs cached before protocol metadata existed cannot route Claude, Gemini or
+        // GPT models correctly, so they are dropped once.
+        if (settings.modelsJson.isNotBlank() && settings.modelCacheVersion < 2) {
+            forgetModels()
+            settings.modelCacheVersion = 2
+        }
+        // 0.1.4 stored the OpenCode key in the default slot; the subscription plans now
+        // use a named slot so that direct providers keep their own keys.
+        migrateLegacyOpencodeKey()
+    }
+
+    private fun migrateLegacyOpencodeKey() {
+        if (secrets.hasKey("opencode")) return
+        if (!secrets.hasKey("")) return
+        secrets.load("")?.let { secrets.save(it, "opencode") }
     }
 
     private fun pruneScratch() {
@@ -86,21 +119,34 @@ class AppContainer(context: Context) {
     private var modelCache: List<ModelInfo>? = null
 
     /** Cached catalog, from memory or the last successful fetch. */
-    fun cachedModels(): List<ModelInfo>? {
-        modelCache?.let { return it }
+    /** Window size of a model from the last catalogue, for the context meter. */
+    fun contextTokensFor(modelId: String): Long? =
+        cachedModels()?.firstOrNull { it.id == modelId }?.contextTokens
+
+    fun cachedModels(): List<ModelInfo>? {        modelCache?.let { return it }
         val stored = settings.modelsJson
         if (stored.isBlank()) return null
         return ModelCatalog.decode(stored).takeIf { it.isNotEmpty() }?.also { modelCache = it }
     }
 
-    fun catalogAgeMillis(): Long = System.currentTimeMillis() - settings.modelsFetchedAt
 
-    fun isCatalogStale(): Boolean = catalogAgeMillis() > CATALOG_TTL_MILLIS
+
+    /** Key for the active provider, or null when it has not been saved yet. */
+    fun currentKey(): String? = secrets.load(settings.keySlot())
+
+    fun hasCredentials(): Boolean = secrets.hasKey(settings.keySlot())
+
+    /** Whether a stored key exists for a preset, without switching to it. */
+    fun hasKeyFor(preset: ProviderPreset): Boolean = secrets.hasKey(preset.keySlot)
+
+    fun saveKey(apiKey: String) = secrets.save(apiKey, settings.keySlot())
+
+    fun removeKey() = secrets.clear(settings.keySlot())
 
     /** Fetches the catalog and keeps the selection valid for the current key. */
     suspend fun loadModels(force: Boolean = false): List<ModelInfo> {
         if (!force) modelCache?.let { return it }
-        val key = secrets.load() ?: throw ApiException(401)
+        val key = currentKey() ?: throw ApiException(401)
         return client.listModels(key).also { models ->
             modelCache = models
             settings.modelsJson = ModelCatalog.encode(models)
@@ -114,8 +160,7 @@ class AppContainer(context: Context) {
     }
 
     /** Drops the catalog when the key changes or is removed. */
-    fun forgetModels() {
-        modelCache = null
+    fun forgetModels() {        modelCache = null
         settings.modelsJson = ""
         settings.modelsFetchedAt = 0L
     }
@@ -123,9 +168,18 @@ class AppContainer(context: Context) {
     fun projectDir(project: ProjectEntity): File =
         File(appContext.filesDir, "projects/${project.dirName}").apply { mkdirs() }
 
-    /** Same folder as [projectDir], for screens that only know the project id. */
-    fun projectDirById(projectId: String): File =
-        File(appContext.filesDir, "projects/$projectId").apply { mkdirs() }
+    /**
+     * Same folder as [projectDir], for screens that only know the project id. Delegates
+     * so a future change to how a folder is named cannot split the project in two.
+     */
+    suspend fun projectDirById(projectId: String): File {
+        val project = projects.get(projectId)
+        return if (project != null) {
+            projectDir(project)
+        } else {
+            File(appContext.filesDir, "projects/$projectId").apply { mkdirs() }
+        }
+    }
 
     fun deleteProjectFiles(project: ProjectEntity) {
         File(appContext.filesDir, "projects/${project.dirName}").deleteRecursively()

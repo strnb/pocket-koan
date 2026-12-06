@@ -12,6 +12,8 @@ data class ProjectEntity(
     val dirName: String,
     val createdAt: Long,
     val lastOpenedAt: Long,
+    /** Pinned projects sort above everything else. */
+    val pinnedAt: Long = 0,
 )
 
 @Entity(
@@ -32,6 +34,8 @@ data class SessionEntity(
     val title: String,
     val createdAt: Long,
     val updatedAt: Long,
+    /** Pinned chats sort above the rest. */
+    val pinnedAt: Long = 0,
 )
 
 @Entity(

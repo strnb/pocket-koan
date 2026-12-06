@@ -8,8 +8,11 @@ import kotlinx.coroutines.flow.Flow
 
 @Dao
 interface ProjectDao {
-    @Query("SELECT * FROM projects ORDER BY lastOpenedAt DESC")
+    @Query("SELECT * FROM projects ORDER BY pinnedAt DESC, lastOpenedAt DESC")
     fun observeAll(): Flow<List<ProjectEntity>>
+
+    @Query("SELECT * FROM projects ORDER BY lastOpenedAt DESC LIMIT 1")
+    suspend fun observeAllFirst(): ProjectEntity?
 
     @Query("SELECT * FROM projects WHERE id = :id")
     suspend fun get(id: String): ProjectEntity?
@@ -19,6 +22,12 @@ interface ProjectDao {
 
     @Query("UPDATE projects SET lastOpenedAt = :timestamp WHERE id = :id")
     suspend fun touch(id: String, timestamp: Long)
+
+    @Query("UPDATE projects SET name = :name WHERE id = :id")
+    suspend fun rename(id: String, name: String)
+
+    @Query("UPDATE projects SET pinnedAt = :pinnedAt WHERE id = :id")
+    suspend fun setPinned(id: String, pinnedAt: Long)
 
     @Query("DELETE FROM projects WHERE id = :id")
     suspend fun delete(id: String)
@@ -32,17 +41,17 @@ interface SessionDao {
     @Query("SELECT * FROM sessions WHERE projectId = :projectId ORDER BY updatedAt DESC LIMIT 1")
     fun observeLatest(projectId: String): Flow<SessionEntity?>
 
-    @Query("SELECT * FROM sessions WHERE projectId = :projectId ORDER BY updatedAt DESC")
+    @Query("SELECT * FROM sessions WHERE projectId = :projectId ORDER BY pinnedAt DESC, updatedAt DESC")
     fun observeAll(projectId: String): Flow<List<SessionEntity>>
-
-    @Query("SELECT COUNT(*) FROM messages WHERE sessionId = :sessionId")
-    suspend fun messageCount(sessionId: String): Int
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insert(session: SessionEntity)
 
     @Query("UPDATE sessions SET title = :title, updatedAt = :timestamp WHERE id = :id")
     suspend fun rename(id: String, title: String, timestamp: Long)
+
+    @Query("UPDATE sessions SET pinnedAt = :pinnedAt WHERE id = :id")
+    suspend fun setPinned(id: String, pinnedAt: Long)
 
     @Query("DELETE FROM sessions WHERE id = :id")
     suspend fun delete(id: String)
@@ -74,4 +83,28 @@ interface MessageDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insert(message: MessageEntity)
+
+    @Query(
+        """
+        DELETE FROM messages
+        WHERE sessionId = :sessionId
+          AND (
+            createdAt > (SELECT createdAt FROM messages WHERE id = :messageId)
+            OR (
+                createdAt = (SELECT createdAt FROM messages WHERE id = :messageId)
+                AND rowid > (SELECT rowid FROM messages WHERE id = :messageId)
+            )
+          )
+        """,
+    )
+    suspend fun deleteAfter(sessionId: String, messageId: String)
+
+    @Query("UPDATE messages SET content = :content WHERE id = :id")
+    suspend fun updateContent(id: String, content: String)
+
+    @Query(
+        "SELECT id FROM messages WHERE sessionId = :sessionId AND role = 'user' " +
+            "ORDER BY createdAt DESC, rowid DESC LIMIT 1",
+    )
+    suspend fun lastUserMessageId(sessionId: String): String?
 }

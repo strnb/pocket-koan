@@ -1,0 +1,73 @@
+package app.pocketkoan.data.db
+
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
+
+/** Adds a pin timestamp to projects and chats, both defaulting to "not pinned". */
+val MIGRATION_1_2 = object : Migration(1, 2) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE projects ADD COLUMN pinnedAt INTEGER NOT NULL DEFAULT 0")
+        db.execSQL("ALTER TABLE sessions ADD COLUMN pinnedAt INTEGER NOT NULL DEFAULT 0")
+    }
+}
+
+/**
+ * Full-text search over messages.
+ *
+ * `messages_fts` is a virtual table, so Room never sees it as an entity; search goes
+ * through a raw query. `docid` is the implicit `rowid` of `messages`, which keeps the
+ * index in sync without storing a second copy of the text key.
+ *
+ * A fresh install creates the schema through [createSearchIndex], not through a
+ * migration, so the DDL lives in one place and cannot drift.
+ */
+val MIGRATION_2_3 = object : Migration(2, 3) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        createSearchIndex(db)
+        // Existing chats become searchable immediately, not just messages written later.
+        db.execSQL(
+            "INSERT INTO messages_fts(docid, content, sessionId) " +
+                "SELECT rowid, content, sessionId FROM messages",
+        )
+    }
+}
+
+/**
+ * Builds the search table and the triggers that keep it in sync with `messages`.
+ * Called both by [MIGRATION_2_3] and by the Room `onCreate` callback.
+ */
+fun createSearchIndex(db: SupportSQLiteDatabase) {
+    db.execSQL(
+        """
+        CREATE VIRTUAL TABLE IF NOT EXISTS messages_fts USING fts4(
+            content,
+            sessionId,
+            notindexed=sessionId
+        )
+        """.trimIndent(),
+    )
+    db.execSQL(
+        """
+        CREATE TRIGGER IF NOT EXISTS messages_fts_insert AFTER INSERT ON messages BEGIN
+            INSERT INTO messages_fts(docid, content, sessionId)
+            VALUES (new.rowid, new.content, new.sessionId);
+        END
+        """.trimIndent(),
+    )
+    db.execSQL(
+        """
+        CREATE TRIGGER IF NOT EXISTS messages_fts_delete AFTER DELETE ON messages BEGIN
+            DELETE FROM messages_fts WHERE docid = old.rowid;
+        END
+        """.trimIndent(),
+    )
+    db.execSQL(
+        """
+        CREATE TRIGGER IF NOT EXISTS messages_fts_update AFTER UPDATE ON messages BEGIN
+            DELETE FROM messages_fts WHERE docid = old.rowid;
+            INSERT INTO messages_fts(docid, content, sessionId)
+            VALUES (new.rowid, new.content, new.sessionId);
+        END
+        """.trimIndent(),
+    )
+}

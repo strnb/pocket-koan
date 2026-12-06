@@ -17,8 +17,6 @@ class SessionRepository(
 
     fun observeMessages(sessionId: String): Flow<List<MessageEntity>> = messages.observe(sessionId)
 
-    suspend fun messageCount(sessionId: String): Int = sessions.messageCount(sessionId)
-
     suspend fun rename(sessionId: String, title: String) =
         sessions.rename(sessionId, title, System.currentTimeMillis())
 
@@ -100,16 +98,33 @@ class SessionRepository(
 
     suspend fun delete(sessionId: String) = sessions.delete(sessionId)
 
+    /** Toggles pinning: pinned chats sort to the top of the drawer and chat list. */
+    suspend fun setPinned(sessionId: String, pinned: Boolean) {
+        sessions.setPinned(sessionId, if (pinned) System.currentTimeMillis() else 0L)
+    }
+
+    /** Removes every message after [messageId]; used before regenerating an answer. */
+    suspend fun deleteAfter(sessionId: String, messageId: String) =
+        messages.deleteAfter(sessionId, messageId)
+
+    /** Rewrites a user message before asking the model again. */
+    suspend fun updateContent(messageId: String, content: String) =
+        messages.updateContent(messageId, content)
+
+    /** Drops the previous answer but keeps the question, so "retry" sends no new message. */
+    suspend fun dropLastAnswer(sessionId: String): Boolean {
+        val lastUser = messages.lastUserMessageId(sessionId) ?: return false
+        messages.deleteAfter(sessionId, lastUser)
+        return true
+    }
+
     /** One-line previews for a list of sessions, keyed by session id. */
     suspend fun previews(sessionIds: List<String>): Map<String, String> {
         if (sessionIds.isEmpty()) return emptyMap()
         return messages.lastMessages(sessionIds).associate { preview ->
-            preview.sessionId to preview.content
-                .lineSequence()
-                .firstOrNull { it.isNotBlank() }
-                ?.trim()
-                ?.take(120)
-                .orEmpty()
+            preview.sessionId to plainSnippet(
+                preview.content.lineSequence().firstOrNull { it.isNotBlank() }.orEmpty(),
+            ).take(120)
         }
     }
 
