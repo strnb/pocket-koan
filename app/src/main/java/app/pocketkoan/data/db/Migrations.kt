@@ -33,6 +33,16 @@ val MIGRATION_2_3 = object : Migration(2, 3) {
 }
 
 /**
+ * Adds the model that produced each assistant message. It powers the "model changed"
+ * divider in the chat and makes old answers honest about what wrote them.
+ */
+val MIGRATION_3_4 = object : Migration(3, 4) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE messages ADD COLUMN model TEXT")
+    }
+}
+
+/**
  * Builds the search table and the triggers that keep it in sync with `messages`.
  * Called both by [MIGRATION_2_3] and by the Room `onCreate` callback.
  */

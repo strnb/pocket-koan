@@ -176,6 +176,13 @@ class SettingsStore(context: Context) {
             prefs.edit { putInt(KEY_MODELS_VERSION, value) }
         }
 
+    /** Plan or build. Defaults to build: most requests want the work done. */
+    var agentMode: app.pocketkoan.agent.AgentMode
+        get() = app.pocketkoan.agent.AgentMode.from(prefs.getString(KEY_AGENT_MODE, null))
+        set(value) {
+            prefs.edit { putString(KEY_AGENT_MODE, value.storageValue) }
+        }
+
     /** Models the user starred; the picker shows them in a separate section on top. */    val favoriteModels: Set<String>
         get() = prefs.getStringSet(KEY_FAVORITES, emptySet()).orEmpty()
 
@@ -199,6 +206,7 @@ class SettingsStore(context: Context) {
         const val KEY_MODELS = "models_json"
         const val KEY_MODELS_AT = "models_fetched_at"
         const val KEY_FAVORITES = "favorite_models"
+        const val KEY_AGENT_MODE = "agent_mode"
         const val KEY_MODELS_VERSION = "models_cache_version"
         const val KEY_NETWORK_TOOLS = "network_tools_enabled"
         const val KEY_EFFORT_PREFIX = "effort:"

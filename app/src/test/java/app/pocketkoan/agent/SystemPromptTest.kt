@@ -8,6 +8,7 @@ import org.junit.Test
 class SystemPromptTest {
 
     private val now = ZonedDateTime.of(2026, 12, 3, 14, 37, 0, 0, ZoneId.of("Europe/Moscow"))
+    private val december = ZonedDateTime.of(2026, 12, 7, 10, 30, 0, 0, ZoneId.of("UTC"))
 
     @Test
     fun includesTheDateOfTheRequest() {
@@ -64,5 +65,57 @@ class SystemPromptTest {
 
         // The prompt is prepended to every request; it must not crowd out the history.
         assertThat(prompt.length).isLessThan(4_000)
+    }
+
+    @Test
+    fun buildModeAddsBuildInstructionsOnly() {
+        val prompt = buildSystemPrompt(december, networkTools = true, mode = AgentMode.BUILD)
+
+        assertThat(prompt).contains("Build mode is on")
+        assertThat(prompt).doesNotContain("Plan mode is on")
+    }
+
+    @Test
+    fun planModeAddsPlanInstructionsOnly() {
+        val prompt = buildSystemPrompt(december, networkTools = true, mode = AgentMode.PLAN)
+
+        assertThat(prompt).contains("Plan mode is on")
+        assertThat(prompt).doesNotContain("Build mode is on")
+    }
+
+    @Test
+    fun bothModesCarryThePassedDate() {
+        val built = buildSystemPrompt(december, networkTools = true, mode = AgentMode.BUILD)
+        val planned = buildSystemPrompt(december, networkTools = true, mode = AgentMode.PLAN)
+
+        assertThat(built).contains("2026-12-07")
+        assertThat(planned).contains("2026-12-07")
+    }
+
+    @Test
+    fun includesProjectRulesWhenGiven() {
+        val prompt = buildSystemPrompt(
+            now,
+            networkTools = true,
+            rules = "Always answer in Russian",
+        )
+
+        assertThat(prompt).contains("Project rules from AGENTS.md")
+        assertThat(prompt).contains("Always answer in Russian")
+    }
+
+    @Test
+    fun omitsProjectRulesSectionWhenThereAreNone() {
+        val prompt = buildSystemPrompt(now, networkTools = true, rules = null)
+
+        assertThat(prompt).doesNotContain("Project rules from AGENTS.md")
+    }
+
+    @Test
+    fun agentModeParsesStoredValueAndFallsBackToBuild() {
+        assertThat(AgentMode.from("plan")).isEqualTo(AgentMode.PLAN)
+        assertThat(AgentMode.from("build")).isEqualTo(AgentMode.BUILD)
+        assertThat(AgentMode.from(null)).isEqualTo(AgentMode.BUILD)
+        assertThat(AgentMode.from("garbage")).isEqualTo(AgentMode.BUILD)
     }
 }

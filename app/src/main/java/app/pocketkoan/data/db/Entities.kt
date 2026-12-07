@@ -59,6 +59,8 @@ data class MessageEntity(
     val toolCallId: String? = null,
     val toolName: String? = null,
     val createdAt: Long,
+    /** Model that produced this message; null for user and tool rows. */
+    val model: String? = null,
 )
 
 /** Projection for the drawer preview: one line of the newest message per session. */

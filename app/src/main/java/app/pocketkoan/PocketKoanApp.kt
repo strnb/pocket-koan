@@ -38,6 +38,7 @@ class AppContainer(context: Context) {
         .addMigrations(
             app.pocketkoan.data.db.MIGRATION_1_2,
             app.pocketkoan.data.db.MIGRATION_2_3,
+            app.pocketkoan.data.db.MIGRATION_3_4,
         )
         // A fresh install never runs a migration, so the search index is built here too.
         .addCallback(
@@ -54,6 +55,8 @@ class AppContainer(context: Context) {
     val projects = ProjectRepository(database.projectDao())
     val sessions = SessionRepository(database.sessionDao(), database.messageDao())
     val search = SearchRepository(database.searchDao())
+    val projectRules = app.pocketkoan.data.ProjectRules()
+    val skills = app.pocketkoan.data.SkillsStore(java.io.File(appContext.filesDir, "skills"))
     val settings = SettingsStore(appContext)
     val secrets = SecretStore(appContext)
     val tools = ToolRegistry(

@@ -47,15 +47,50 @@ Style:
 - If a request is genuinely ambiguous, ask one short question instead of guessing.
 """
 
+/** Extra instructions appended when the chat is in plan mode. */
+internal const val PLAN_PROMPT = """
+Plan mode is on. The user wants a plan, not a finished deliverable.
+- Do not write files, do not run a tool that changes the project, and do not claim work is
+  done. Reading files and running read-only Python for numbers is allowed.
+- Answer with a short, ordered plan: the steps, what each step produces, and what you need
+  from the user. Name the files you would create or change.
+- If the request is already a question, answer it directly instead of inventing steps.
+- End with one line: what you would do first.
+"""
+
+/** Extra instructions appended when the chat is in build mode. */
+internal const val BUILD_PROMPT = """
+Build mode is on. The user wants the result, not a proposal.
+- Do the work with tools, then report what changed in two or three sentences.
+- Do not ask for permission for each step the user already asked for.
+- Ask only when a step would destroy data or when a required detail is missing.
+"""
+
 private val DATE: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyy-MM-dd")
 private val TIME: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm")
 
 /**
  * The system prompt for one run. The date is part of the request, not a constant: the app
  * can stay open for days, and a stale "today" makes the model confidently wrong.
+ *
+ * [rules] is the project's own AGENTS.md, already trimmed by the caller.
  */
-internal fun buildSystemPrompt(now: ZonedDateTime, networkTools: Boolean): String = buildString {
+internal fun buildSystemPrompt(
+    now: ZonedDateTime,
+    networkTools: Boolean,
+    mode: AgentMode = AgentMode.BUILD,
+    rules: String? = null,
+): String = buildString {
     append(SYSTEM_PROMPT)
+    when (mode) {
+        AgentMode.PLAN -> append(PLAN_PROMPT)
+        AgentMode.BUILD -> append(BUILD_PROMPT)
+    }
+    if (!rules.isNullOrBlank()) {
+        append("\nProject rules from AGENTS.md (follow them in this project):\n")
+        append(rules)
+        append('\n')
+    }
     append("\nCurrent context:\n")
     append("- Date: ").append(now.format(DATE)).append('\n')
     append("- Time: ").append(now.format(TIME)).append('\n')
@@ -70,5 +105,20 @@ internal fun buildSystemPrompt(now: ZonedDateTime, networkTools: Boolean): Strin
             "- Network: disabled by the user. You cannot open links or search. Say so " +
                 "plainly when asked about current information.\n",
         )
+    }
+}
+
+/** Plan mode proposes, build mode acts. */
+enum class AgentMode {
+    PLAN,
+    BUILD,
+    ;
+
+    val storageValue: String
+        get() = if (this == PLAN) "plan" else "build"
+
+    companion object {
+        fun from(value: String?): AgentMode =
+            if (value == PLAN.storageValue) PLAN else BUILD
     }
 }

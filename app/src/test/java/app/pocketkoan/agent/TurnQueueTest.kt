@@ -47,4 +47,24 @@ class TurnQueueTest {
 
         assertThat(second.id).isNotEqualTo(first.id)
     }
+
+    @Test
+    fun keepsTheModeAndRulesTheMessageWasTypedUnder() {
+        val queue = TurnQueue()
+        queue.add("plan me", mode = AgentMode.PLAN, rules = "answer in Russian")
+
+        val turn = queue.poll()
+
+        // A message typed in Plan mode must not silently run as Build later.
+        assertThat(turn?.mode).isEqualTo(AgentMode.PLAN)
+        assertThat(turn?.rules).isEqualTo("answer in Russian")
+    }
+
+    @Test
+    fun defaultsToBuildWithoutRules() {
+        val turn = TurnQueue().add("hi")
+
+        assertThat(turn.mode).isEqualTo(AgentMode.BUILD)
+        assertThat(turn.rules).isNull()
+    }
 }

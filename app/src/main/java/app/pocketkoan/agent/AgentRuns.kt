@@ -47,6 +47,10 @@ class AgentRuns(
     private val lock = Any()
     private val states = mutableMapOf<String, MutableStateFlow<RunState>>()
     private val queues = mutableMapOf<String, TurnQueue>()
+
+    /** Mode and rules of the last turn per chat, so a retry reuses them. */
+    private val lastRunOptions = mutableMapOf<String, RunOptions>()
+
     private var activeRuns = 0
 
     fun state(sessionId: String): StateFlow<RunState> = mutableState(sessionId)
@@ -64,9 +68,15 @@ class AgentRuns(
         states.getOrPut(sessionId) { MutableStateFlow(RunState()) }
     }
 
-    fun send(sessionId: String, text: String, attachments: List<Attachment> = emptyList()) {
+    fun send(
+        sessionId: String,
+        text: String,
+        attachments: List<Attachment> = emptyList(),
+        mode: AgentMode = AgentMode.BUILD,
+        rules: String? = null,
+    ): Boolean {
         val trimmed = text.trim()
-        if (trimmed.isEmpty() && attachments.isEmpty()) return
+        if (trimmed.isEmpty() && attachments.isEmpty()) return false
         // A run is in flight (or its coroutine is still unwinding): hold the message and
         // send it after the current turn ends. The check and the add share the lock with
         // the drain in the run's `finally`, so a message cannot slip between them.
@@ -74,16 +84,37 @@ class AgentRuns(
             val busy = mutableState(sessionId).value.running ||
                 jobs[sessionId]?.isActive == true
             if (busy) {
-                queue(sessionId).add(trimmed, attachments)
+                // The queued turn must carry the mode and rules it was typed under, or a
+                // message written in Plan mode would run as Build with no project rules.
+                queue(sessionId).add(trimmed, attachments, mode, rules)
+                lastRunOptions[sessionId] = RunOptions(mode, rules)
             }
             busy
         }
-        if (queuedNow) return
-        start(sessionId, userText = trimmed, attachments = attachments)
+        if (queuedNow) return true
+        // A missing key or model makes `start` return without saving anything; the caller
+        // needs to know so the typed text is not lost.
+        return start(
+            sessionId = sessionId,
+            userText = trimmed,
+            attachments = attachments,
+            mode = mode,
+            rules = rules,
+        )
     }
 
     /** Re-runs the stored history. The user's last message is already in the database. */
-    fun retry(sessionId: String) = start(sessionId, userText = null)
+    fun retry(sessionId: String) {
+        // Reuse the mode and rules of the previous turn: a retry of a Plan answer must not
+        // turn into a Build run with no project rules.
+        val options = synchronized(lock) { lastRunOptions[sessionId] }
+        start(
+            sessionId = sessionId,
+            userText = null,
+            mode = options?.mode ?: AgentMode.BUILD,
+            rules = options?.rules,
+        )
+    }
 
     fun stop(sessionId: String) {
         // Stop cancels the queue too: keeping it would surprise the user with a turn
@@ -99,21 +130,28 @@ class AgentRuns(
         sessionId: String,
         userText: String?,
         attachments: List<Attachment> = emptyList(),
-    ) {
+        mode: AgentMode = AgentMode.BUILD,
+        rules: String? = null,
+    ): Boolean {
+        synchronized(lock) { lastRunOptions[sessionId] = RunOptions(mode, rules) }
         val model = settings.model
         val state = mutableState(sessionId)
-        if (state.value.running) return
+        if (state.value.running) {
+            // Racing with the end of a run: hold the text rather than lose it.
+            if (userText != null) queue(sessionId).add(userText, attachments, mode, rules)
+            return true
+        }
 
         if (model.isBlank()) {
             state.value = RunState(error = RunFailure.Local(LocalReason.NO_MODEL))
-            return
+            return false
         }
 
         synchronized(lock) {
             if (jobs[sessionId]?.isActive == true) {
                 // The previous turn is still unwinding; queue instead of dropping it.
-                if (userText != null) queue(sessionId).add(userText, attachments)
-                return
+                if (userText != null) queue(sessionId).add(userText, attachments, mode, rules)
+                return true
             }
             state.value = RunState(running = true, startedAt = System.currentTimeMillis())
             activeRuns++
@@ -162,10 +200,13 @@ class AgentRuns(
                         projectRoot = root,
                         apiKey = apiKey,
                         model = model,
+                        modelInfo = modelInfo(model),
                         contextTokens = contextTokens(model),
                         reasoningEffort = settings.reasoningEffort(model),
                         imageDataUrls = images,
                         networkToolsEnabled = settings.networkToolsEnabled,
+                        mode = mode,
+                        projectRules = rules,
                     ).collect { event ->
                         when (event) {
                             is AgentEvent.Text -> {
@@ -227,7 +268,7 @@ class AgentRuns(
                     // Losing a long derivation on Stop is worse than keeping an incomplete one.
                     if (!persistedByAgent && partial.isNotBlank()) {
                         withContext(NonCancellable) {
-                            sessions.addAssistantMessage(sessionId, partial.toString())
+                            sessions.addAssistantMessage(sessionId, partial.toString(), model = model)
                         }
                     }
                     state.value = RunState()
@@ -241,12 +282,19 @@ class AgentRuns(
                     }
                     if (next != null) {
                         // Continue straight into the queued turn; the service keeps running.
-                        start(sessionId, userText = next.text, attachments = next.attachments)
+                        start(
+                            sessionId = sessionId,
+                            userText = next.text,
+                            attachments = next.attachments,
+                            mode = next.mode,
+                            rules = next.rules,
+                        )
                     } else {
                         synchronized(lock) {
                             // A chat that has gone quiet no longer needs any state kept.
                             if (states[sessionId]?.value?.running != true) {
                                 states.remove(sessionId)
+                                if (queues[sessionId]?.size == 0) queues.remove(sessionId)
                             }
                             if (activeRuns == 0) RunService.stop(context)
                         }
@@ -254,6 +302,7 @@ class AgentRuns(
                 }
             }
         }
+        return true
     }
 
     /**
@@ -313,6 +362,9 @@ class AgentRuns(
             .flatMap { (_, file) -> app.pocketkoan.files.AttachmentStore.pdfPageDataUrls(file) }
         return (photos + pdfPages).take(MAX_IMAGES)
     }
+
+/** The mode and project rules a run was started with. */
+private data class RunOptions(val mode: AgentMode, val rules: String?)
 
     private companion object {
         const val MAX_IMAGES = 6

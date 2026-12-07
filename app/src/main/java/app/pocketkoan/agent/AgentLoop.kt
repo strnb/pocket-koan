@@ -33,6 +33,8 @@ class AgentLoop(
         contextTokens: Long? = null,
         reasoningEffort: String? = null,
         imageDataUrls: List<String> = emptyList(),
+        mode: AgentMode = AgentMode.BUILD,
+        projectRules: String? = null,
         networkToolsEnabled: Boolean = true,
     ): Flow<AgentEvent> = flow {
         val history = sessions.history(sessionId).mapNotNull { it.toWireMessage() }
@@ -74,15 +76,20 @@ class AgentLoop(
                             content = buildSystemPrompt(
                                 now = java.time.ZonedDateTime.now(),
                                 networkTools = networkToolsEnabled,
+                                mode = mode,
+                                rules = projectRules,
                             ),
                         ),
                     ) + conversation,
                     tools = if (networkToolsEnabled) {
-                        tools.specs
+                        tools.specs.filter { mode != AgentMode.PLAN || it.function.name in READ_ONLY_TOOLS }
                     } else {
                         // The tool list is what tells the model what exists; removing the
                         // entry is stronger than any instruction to ignore it.
-                        tools.specs.filter { it.function.name !in NETWORK_TOOLS }
+                        tools.specs.filter {
+                            it.function.name !in NETWORK_TOOLS &&
+                                (mode != AgentMode.PLAN || it.function.name in READ_ONLY_TOOLS)
+                        }
                     },
                     reasoningEffort = reasoningEffort,
                 ),
@@ -109,6 +116,7 @@ class AgentLoop(
                     toolCallsJson = calls.takeIf { it.isNotEmpty() }?.let {
                         ApiJson.encodeToString(ListSerializer(WireToolCall.serializer()), it)
                     },
+                    model = model,
                 )
             }
 
@@ -161,5 +169,11 @@ class AgentLoop(
 
         /** Removed from the request when the user turns web access off in Settings. */
         val NETWORK_TOOLS = setOf("fetch_url", "web_search")
+
+    /**
+     * Tools that cannot change the project. Plan mode offers only these, so a plan
+     * cannot quietly write a file even if the model ignores the instruction.
+     */
+    val READ_ONLY_TOOLS = setOf("list_files", "read_file", "run_python")
     }
 }

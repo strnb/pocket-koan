@@ -64,6 +64,7 @@ class SessionRepository(
         sessionId: String,
         content: String,
         toolCallsJson: String? = null,
+        model: String? = null,
     ): MessageEntity {
         val message = MessageEntity(
             id = UUID.randomUUID().toString(),
@@ -72,6 +73,7 @@ class SessionRepository(
             content = content,
             toolCallsJson = toolCallsJson,
             createdAt = System.currentTimeMillis(),
+            model = model,
         )
         messages.insert(message)
         return message

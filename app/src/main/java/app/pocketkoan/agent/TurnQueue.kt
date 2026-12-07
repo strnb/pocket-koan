@@ -19,10 +19,15 @@ class TurnQueue {
     /** Observable contents, in send order. */
     fun state(): StateFlow<List<QueuedTurn>> = pending
 
-    fun add(text: String, attachments: List<Attachment> = emptyList()): QueuedTurn {
+    fun add(
+        text: String,
+        attachments: List<Attachment> = emptyList(),
+        mode: AgentMode = AgentMode.BUILD,
+        rules: String? = null,
+    ): QueuedTurn {
         synchronized(lock) {
             nextId++
-            val turn = QueuedTurn(nextId, text, attachments)
+            val turn = QueuedTurn(nextId, text, attachments, mode, rules)
             pending.value = pending.value + turn
             return turn
         }
@@ -54,4 +59,6 @@ data class QueuedTurn(
     val id: Int,
     val text: String,
     val attachments: List<Attachment> = emptyList(),
+    val mode: AgentMode = AgentMode.BUILD,
+    val rules: String? = null,
 )
