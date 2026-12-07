@@ -37,6 +37,7 @@ fun AttachmentMenu(
     onPhoto: () -> Unit,
     onCamera: () -> Unit,
     onFile: () -> Unit,
+    onSkills: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     DropdownMenu(
@@ -71,6 +72,14 @@ fun AttachmentMenu(
                 onClick = {
                     onDismiss()
                     onFile()
+                },
+            )
+            AttachmentRow(
+                iconRes = R.drawable.ic_skill,
+                label = R.string.chat_skills,
+                onClick = {
+                    onDismiss()
+                    onSkills()
                 },
             )
         }

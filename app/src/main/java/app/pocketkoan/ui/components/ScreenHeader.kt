@@ -1,6 +1,8 @@
 package app.pocketkoan.ui.components
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -83,6 +85,7 @@ fun ScreenHeader(
                 }
             }
 
+            val titleShape = androidx.compose.foundation.shape.RoundedCornerShape(14.dp)
             Text(
                 text = title,
                 style = MaterialTheme.typography.titleLarge,
@@ -92,7 +95,16 @@ fun ScreenHeader(
                     .weight(1f)
                     .then(
                         if (onTitleClick != null) {
-                            Modifier.clickable(onClick = onTitleClick)
+                            // A rounded, padded hit area: without it the press ripple is a
+                            // bare rectangle with sharp corners that reads as a broken panel.
+                            Modifier
+                                .clip(titleShape)
+                                .background(
+                                    MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
+                                    titleShape,
+                                )
+                                .clickable(onClick = onTitleClick)
+                                .padding(horizontal = 10.dp, vertical = 7.dp)
                         } else {
                             Modifier
                         },

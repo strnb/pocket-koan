@@ -29,8 +29,12 @@ class ChatViewModel(
 
     val messages: Flow<List<MessageEntity>> = container.sessions.observeMessages(sessionId)
 
-    fun send(text: String, attachments: List<Attachment> = emptyList()) =
-        container.runs.send(sessionId, text, attachments)
+    fun send(
+        text: String,
+        attachments: List<Attachment> = emptyList(),
+        mode: app.pocketkoan.agent.AgentMode = app.pocketkoan.agent.AgentMode.BUILD,
+        rules: String? = null,
+    ): Boolean = container.runs.send(sessionId, text, attachments, mode, rules)
 
     fun retry() = container.runs.retry(sessionId)
 
