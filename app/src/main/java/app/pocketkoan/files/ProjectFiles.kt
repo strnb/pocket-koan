@@ -49,6 +49,8 @@ object ProjectFiles {
 
     fun formatSize(bytes: Long): String = when {
         // Locale-independent: a file size is a technical value, not prose.
+        bytes >= 1024L * 1024 * 1024 ->
+            String.format(Locale.ROOT, "%.1f GB", bytes / (1024.0 * 1024.0 * 1024.0))
         bytes >= 1024 * 1024 -> String.format(Locale.ROOT, "%.1f MB", bytes / (1024.0 * 1024.0))
         bytes >= 1024 -> "${bytes / 1024} KB"
         else -> "$bytes B"

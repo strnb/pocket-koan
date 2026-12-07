@@ -38,8 +38,30 @@ class AttachmentStore(private val context: Context) {
 
         val copied = context.contentResolver.openInputStream(uri)
             ?: error("Could not open $displayName")
-        copied.use { input ->
-            target.outputStream().use { output -> input.copyTo(output) }
+        // The cap lives here, not at the call sites: the gallery and the camera both
+        // import directly, and a 60 MB photo must not fill the project folder.
+        var written = 0L
+        try {
+            copied.use { input ->
+                target.outputStream().use { output ->
+                    val buffer = ByteArray(64 * 1024)
+                    while (true) {
+                        val read = input.read(buffer)
+                        if (read <= 0) break
+                        written += read
+                        if (written > MAX_BYTES) {
+                            throw java.io.IOException(
+                                "$displayName is larger than ${MAX_BYTES / (1024 * 1024)} MB",
+                            )
+                        }
+                        output.write(buffer, 0, read)
+                    }
+                }
+            }
+        } catch (error: Throwable) {
+            // A half-copied file would look like a working attachment; remove it.
+            runCatching { target.delete() }
+            throw error
         }
 
         Attachment(

@@ -155,6 +155,8 @@ class ProjectArchive {
                     if (read < 0) break
                     totalBytes += read
                     if (totalBytes > MAX_BYTES) return Result.Failed(Reason.TOO_LARGE)
+                    // One huge entry is enough to exhaust the heap even under the total cap.
+                    if (payload.size() + read > MAX_FILE_BYTES) return Result.Failed(Reason.TOO_LARGE)
                     payload.write(buffer, 0, read)
                 }
                 val bytes = payload.toByteArray()
@@ -256,7 +258,8 @@ class ProjectArchive {
 
     companion object {
         /** Decompressed byte ceiling for a whole archive. */
-        const val MAX_BYTES = 200L * 1024 * 1024
+        /** Total archive budget. Kept low because the reader holds it in memory. */
+    const val MAX_BYTES = 64L * 1024 * 1024
 
         /** Files larger than this are skipped on write. */
         const val MAX_FILE_BYTES = 25L * 1024 * 1024

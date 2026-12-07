@@ -268,4 +268,14 @@
     <string name="chat_info_context_value">%1$s из %2$s</string>
     <string name="settings_key_add">Добавить ключ</string>
     <string name="voice_permission">Для диктовки нужен доступ к микрофону. Разрешите его в настройках Android.</string>
-    <string name="voice_unavailable">Речь не распознана. Проверьте, что диктовка работает на устройстве.</string></resources>
+    <string name="voice_unavailable">Речь не распознана. Проверьте, что диктовка работает на устройстве.</string>    <string name="mode_plan">План</string>
+    <string name="mode_build">Сборка</string>
+    <string name="chat_rules_active">AGENTS.md</string>
+    <string name="chat_model_changed">Модель: %1$s</string>
+    <string name="skills_title">Скиллы</string>
+    <string name="skills_empty">Скиллов пока нет. Добавьте Markdown-файл в папку skills.</string>
+    <string name="skills_hint">Вставить скилл в сообщение</string>
+    <string name="chat_skills">Скиллы</string>    <string name="skills_add">Добавить скилл</string>
+    <string name="skills_name">Название</string>
+    <string name="skills_body">Инструкция</string>
+</resources>

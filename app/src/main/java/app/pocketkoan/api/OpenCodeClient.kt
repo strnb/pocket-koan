@@ -248,6 +248,36 @@ class OpenCodeClient(
             .readTimeout(0, TimeUnit.MILLISECONDS)
             .writeTimeout(30, TimeUnit.SECONDS)
             .callTimeout(10, TimeUnit.MINUTES)
+            // The network security config allows cleartext so a local model server works.
+            // This is the second lock: a plain-http request may only leave the app for a
+            // loopback or private address, never for a public host carrying a bearer token.
+            .addInterceptor { chain ->
+                val url = chain.request().url
+                if (url.isHttps || isLocalHost(url.host)) {
+                    chain.proceed(chain.request())
+                } else {
+                    throw java.io.IOException(
+                        "refusing plain http to a public host: ${url.host}",
+                    )
+                }
+            }
             .build()
+
+        /** Loopback and private IPv4 ranges plus mDNS names. */
+        private fun isLocalHost(host: String): Boolean {
+            val name = host.lowercase()
+            if (name == "localhost" || name.endsWith(".local")) return true
+            val parts = name.split('.')
+            if (parts.size != 4) return false
+            val octets = parts.map { it.toIntOrNull() ?: return false }
+            if (octets.any { it !in 0..255 }) return false
+            return when {
+                octets[0] == 127 -> true
+                octets[0] == 10 -> true
+                octets[0] == 192 && octets[1] == 168 -> true
+                octets[0] == 172 && octets[1] in 16..31 -> true
+                else -> false
+            }
+        }
     }
 }

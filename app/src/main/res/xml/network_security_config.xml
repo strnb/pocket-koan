@@ -4,7 +4,11 @@
       Cleartext is allowed because a custom provider may be a local LLM server
       (LM Studio, Ollama, llama.cpp) that speaks plain HTTP on the LAN. Only the
       user-entered provider URL can use it: the web tools run their own UrlGuard,
-      which still requires HTTPS for every fetch.
+      which still requires HTTPS for every fetch, and OpenCodeClient installs an
+      OkHttp interceptor that refuses http to any host outside loopback and the
+      private IPv4 ranges. That interceptor, not this file, is the real gate: a
+      future component using the platform stack (a WebView, an image loader) would
+      still be allowed cleartext here.
     -->
     <base-config cleartextTrafficPermitted="true">
         <trust-anchors>

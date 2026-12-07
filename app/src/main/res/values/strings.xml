@@ -264,4 +264,14 @@
     <string name="chat_info_context_value">%1$s / %2$s</string>
     <string name="settings_key_add">Add key</string>
     <string name="voice_permission">Microphone access is needed for dictation. Allow it in Android settings.</string>
-    <string name="voice_unavailable">No speech was recognised. Check that dictation works on this device.</string></resources>
+    <string name="voice_unavailable">No speech was recognised. Check that dictation works on this device.</string>    <string name="mode_plan">Plan</string>
+    <string name="mode_build">Build</string>
+    <string name="chat_rules_active">AGENTS.md</string>
+    <string name="chat_model_changed">Model: %1$s</string>
+    <string name="skills_title">Skills</string>
+    <string name="skills_empty">No skills yet. Add a Markdown file to the skills folder.</string>
+    <string name="skills_hint">Insert a skill into the message</string>
+    <string name="chat_skills">Skills</string>    <string name="skills_add">Add skill</string>
+    <string name="skills_name">Name</string>
+    <string name="skills_body">Instructions</string>
+</resources>

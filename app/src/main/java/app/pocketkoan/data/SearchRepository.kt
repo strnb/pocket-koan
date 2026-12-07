@@ -32,16 +32,18 @@ class SearchRepository(private val dao: SearchDao) {
      * about text that is right there.
      */
     private fun substringFlow(query: String, limit: Int): Flow<List<SearchHit>> {
-        val pattern = "%${query.trim()}%"
         if (query.isBlank()) return flowOf(emptyList())
+        val pattern = "%${escapeLike(query.trim())}%"
         return dao.observe(SimpleSQLiteQuery(SUBSTRING_SQL, arrayOf<Any>(pattern, limit)))
     }
 
     private suspend fun substringList(query: String, limit: Int): List<SearchHit> {
-        val pattern = "%${query.trim()}%"
         if (query.isBlank()) return emptyList()
+        val pattern = "%${escapeLike(query.trim())}%"
         return dao.list(SimpleSQLiteQuery(SUBSTRING_SQL, arrayOf<Any>(pattern, limit)))
     }
+
+
 
     private companion object {
         const val DEFAULT_LIMIT = 100
@@ -83,3 +85,11 @@ class SearchRepository(private val dao: SearchDao) {
         """.trimIndent()
     }
 }
+/**
+ * `%` and `_` are wildcards inside LIKE. A search for `100%` must find the literal text,
+ * not every message containing 100. The SQL uses `ESCAPE '\'`.
+ */
+internal fun escapeLike(text: String): String = text
+    .replace("\\", "\\\\")
+    .replace("%", "\\%")
+    .replace("_", "\\_")
