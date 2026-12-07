@@ -65,6 +65,7 @@ JUnit 4 (EPL-1.0) используется только в тестах и не 
 | Markwon | Apache-2.0 | 0.2 | Markdown |
 | jlatexmath-android | Apache-2.0 | 0.2 | LaTeX |
 | PdfBox-Android | Apache-2.0 | 0.3 | чтение PDF (спайк) |
+| ML Kit Text Recognition | Условия Google ML Kit | 0.2.0 | OCR с фото |
 
 ## Правила
 

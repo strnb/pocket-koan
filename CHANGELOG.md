@@ -3,6 +3,68 @@
 All notable changes are documented here. Format follows Keep a Changelog; versions follow
 Semantic Versioning.
 
+## [0.3.0] — 2026-12-07
+
+### Added
+
+- **Plan and Build modes.** A switch next to the model chip. Plan mode answers with an
+  ordered plan and only gets read tools, so it cannot write files; Build mode does the
+  work. The choice is kept between runs.
+- **Skills.** Reusable instructions, created in the attachment menu and inserted into the
+  message with one tap.
+- **Project rules.** An `AGENTS.md` in the project folder is appended to the system prompt
+  on every request, capped at 8 000 characters. A chat shows `AGENTS.md` when rules are
+  active.
+- **Image thumbnails.** Attachment chips and image messages show the picture itself,
+  decoded off the main thread with a 64-entry cache.
+- **Model change marker.** When a different model answers, a thin divider names it, so an
+  older reply is never mistaken for the current model's work.
+
+### Changed
+
+- **The work row no longer disappears.** It moved inside the message list, and a thin
+  progress line under the header shows that a run is alive even when the user scrolls up.
+- **Answers look the same while streaming and after.** The streaming bubble used to be a
+  grey card and the saved answer plain text; both are plain text now.
+- **Formulas no longer flicker.** During streaming the LaTeX plugin is off; the formulas
+  render once the answer is complete.
+- **Wide tables scroll sideways** instead of being clipped at the screen edge.
+- The send and stop buttons are rounded squares matching the input field, not circles.
+- The chat title is a soft rounded chip instead of a bare rectangle.
+- The settings icon left the projects header; it is still in the drawer.
+- In the drawer and the chat list, the app icon sits at the right of the name.
+
+### Fixed
+
+- Long-press drag selection in the chat list picks every chat the finger crosses.
+- Custom `http` providers are refused unless the host is local; the same check runs in the
+  OkHttp interceptor, so a mistyped public URL cannot leak the bearer token.
+- The run notification uses the translated string instead of a hardcoded Russian one.
+- **Model change marker never appeared.** Assistants were saved without the model id, so
+  the "Model: X" divider could not detect a switch. The id is now stored with each answer.
+- **Plan mode could still write.** The tool list now offers only `list_files`, `read_file`
+  and `run_python` in Plan mode, so a plan cannot rewrite a project file.
+- **Queue and retry dropped the mode and project rules.** A message typed in Plan mode ran
+  as Build after the current answer, and a retry always started in Build without
+  `AGENTS.md`. Both now keep the mode and rules of the turn.
+- **Import could exhaust memory.** The archive total is capped at 64 MB and a single entry
+  at 25 MB, matching what the writer produces.
+- **Search with `%` or `_` matched too much.** The substring fallback now escapes LIKE
+  wildcards; `100%` finds the literal text.
+- **Photo and camera attachments skipped the size cap.** The 20 MB limit is enforced inside
+  `AttachmentStore.import`, so every path is covered.
+- **Drawer selection survived closing the menu.** The selection is cleared when the sheet
+  closes.
+- **Sending with no model lost the typed text.** `send` reports whether the turn started;
+  the composer clears only then.
+- **A broken image spun forever.** A failed decode now shows the file icon.
+- **The widget could create a chat without opening it.** The tap opens the activity, which
+  creates the chat in the foreground; nothing runs in a broadcast receiver.
+- **Two size formatters disagreed.** Settings now uses the shared formatter, which also
+  handles gigabytes.
+- **Skills could not be created.** The sheet has an "Add skill" dialog writing through the
+  existing store.
+
 ## [0.2.1] — 2026-12-06
 
 ### Fixed
