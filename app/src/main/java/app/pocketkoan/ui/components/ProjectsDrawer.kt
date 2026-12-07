@@ -65,14 +65,6 @@ fun ProjectsDrawerSheet(
                 .padding(horizontal = 20.dp, vertical = 24.dp),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(
-                    painter = painterResource(R.drawable.ic_koan_mark),
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier
-                        .padding(end = 10.dp)
-                        .size(28.dp),
-                )
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = stringResource(R.string.app_name),
@@ -84,6 +76,14 @@ fun ProjectsDrawerSheet(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
+                Icon(
+                    painter = painterResource(R.drawable.ic_koan_mark),
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier
+                        .padding(start = 10.dp)
+                        .size(28.dp),
+                )
             }
         }
 

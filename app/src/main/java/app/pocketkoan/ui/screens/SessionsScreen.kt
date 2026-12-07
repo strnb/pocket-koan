@@ -2,7 +2,6 @@ package app.pocketkoan.ui.screens
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -59,6 +58,9 @@ import app.pocketkoan.ui.Dates
 import app.pocketkoan.ui.components.HeaderAction
 import app.pocketkoan.ui.components.HeaderIcon
 import app.pocketkoan.ui.components.ScreenHeader
+import app.pocketkoan.ui.components.trackDragKey
+import app.pocketkoan.ui.components.dragSelect
+import app.pocketkoan.ui.components.rememberDragSelectionState
 import app.pocketkoan.R
 import app.pocketkoan.data.db.SessionEntity
 import app.pocketkoan.ui.sessions.SessionsViewModel
@@ -104,6 +106,7 @@ fun SessionsScreen(
     var menuOpen by remember { mutableStateOf(false) }
     // Empty set = normal mode. A long press enters selection mode; tapping toggles.
     var selection by remember { mutableStateOf<Set<String>>(emptySet()) }
+    val drag = rememberDragSelectionState()
     var bulkDeleting by remember { mutableStateOf(false) }
     val drawerState = androidx.compose.material3.rememberDrawerState(
         androidx.compose.material3.DrawerValue.Closed,
@@ -254,13 +257,20 @@ fun SessionsScreen(
                 }
             } else {
                 LazyColumn(
-                    modifier = Modifier.fillMaxSize(),
+                    modifier = Modifier
+                        .fillMaxSize()
+                        // Long press, then drag: every chat the finger crosses is selected.
+                        .dragSelect(drag) { id -> selection = selection + id },
                     contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 96.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     items(vm.sessions, key = { it.id }) { session ->
                         val inSelection = selection.isNotEmpty()
-                        Box(modifier = Modifier.animateItem()) {
+                        Box(
+                            modifier = Modifier
+                                .animateItem()
+                                .trackDragKey(drag, session.id),
+                        ) {
                         SessionCard(
                             session = session,
                             selected = if (inSelection) session.id in selection else null,
@@ -271,7 +281,6 @@ fun SessionsScreen(
                                     onOpenChat(session.id)
                                 }
                             },
-                            onLongPress = { selection = selection.toggleId(session.id) },
                             onRename = { renaming = session },
                             onExport = { transfer.export(session.id, session.title.ifBlank { "chat" }) },
                             onDelete = { deleting = session },
@@ -383,7 +392,6 @@ private fun SessionCard(
     session: SessionEntity,
     selected: Boolean?,
     onOpen: () -> Unit,
-    onLongPress: () -> Unit,
     onRename: () -> Unit,
     onDelete: () -> Unit,
     onExport: () -> Unit,
@@ -395,7 +403,7 @@ private fun SessionCard(
     Card(
         modifier = Modifier
             .fillMaxWidth()
-            .combinedClickable(onClick = onOpen, onLongClick = onLongPress),
+            .clickable(onClick = onOpen),
         shape = RoundedCornerShape(12.dp),
         colors = CardDefaults.cardColors(
             containerColor = if (selected == true) {

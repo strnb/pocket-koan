@@ -2,12 +2,14 @@ package app.pocketkoan.ui.components
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -15,21 +17,29 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalDrawerSheet
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -55,7 +65,26 @@ fun ChatDrawerSheet(
     onNewChat: () -> Unit,
     onOpenFiles: () -> Unit,
     onOpenSettings: () -> Unit,
+    onDeleteSelected: (Set<String>) -> Unit = {},
+    onPinSelected: (Set<String>) -> Unit = {},
+    /** Current drawer state: the selection is dropped when the sheet closes. */
+    isOpen: Boolean = true,
 ) {
+    var selected by remember { mutableStateOf<Set<String>>(emptySet()) }
+    // The sheet stays composed while closed, so a stale selection would greet the user
+    // next time they open the drawer.
+    LaunchedEffect(isOpen) {
+        if (!isOpen) selected = emptySet()
+    }
+
+    fun toggle(id: String) {
+        selected = if (id in selected) selected - id else selected + id
+    }
+
+    fun clear() {
+        selected = emptySet()
+    }
+
     ModalDrawerSheet(
         // 300 dp on phones, narrower rather than clipped on very small screens.
         modifier = Modifier
@@ -64,14 +93,6 @@ fun ChatDrawerSheet(
     ) {
         Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(
-                    painter = painterResource(R.drawable.ic_koan_mark),
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier
-                        .padding(end = 10.dp)
-                        .size(28.dp),
-                )
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = stringResource(R.string.app_name),
@@ -87,6 +108,14 @@ fun ChatDrawerSheet(
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
+                Icon(
+                    painter = painterResource(R.drawable.ic_koan_mark),
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier
+                        .padding(start = 10.dp)
+                        .size(28.dp),
+                )
             }
         }
 
@@ -103,7 +132,10 @@ fun ChatDrawerSheet(
             Box(
                 modifier = Modifier
                     .size(32.dp)
-                    .background(MaterialTheme.colorScheme.primaryContainer, RoundedCornerShape(9.dp)),
+                    .background(
+                        MaterialTheme.colorScheme.primaryContainer,
+                        RoundedCornerShape(9.dp),
+                    ),
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
@@ -139,16 +171,40 @@ fun ChatDrawerSheet(
                 )
             }
         } else {
-            LazyColumn(
-                modifier = Modifier.weight(1f),
-                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(2.dp),
-            ) {
-                items(sessions, key = { it.id }) { session ->
-                    SessionRow(
-                        session = session,
-                        current = session.id == currentSessionId,
-                        onClick = { onSelect(session.id) },
+            Box(modifier = Modifier.weight(1f)) {
+                LazyColumn(
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    itemsIndexed(sessions, key = { _, it -> it.id }) { _, session ->
+                        SessionRow(
+                            session = session,
+                            current = session.id == currentSessionId,
+                            selected = session.id in selected,
+                            selecting = selected.isNotEmpty(),
+                            onClick = {
+                                if (selected.isEmpty()) onSelect(session.id) else toggle(session.id)
+                            },
+                            onLongPress = { toggle(session.id) },
+                        )
+                    }
+                }
+                // An overlay, not a header swap: replacing the tall header would move every
+                // row mid-gesture and the drag would select the wrong chat.
+                if (selected.isNotEmpty()) {
+                    SelectionHeader(
+                        count = selected.size,
+                        onClose = ::clear,
+                        onPin = {
+                            onPinSelected(selected)
+                            clear()
+                        },
+                        onDelete = {
+                            onDeleteSelected(selected)
+                            clear()
+                        },
+                        modifier = Modifier.align(Alignment.TopCenter),
                     )
                 }
             }
@@ -169,27 +225,80 @@ fun ChatDrawerSheet(
     }
 }
 
+/** The bar that floats over the list while chats are selected. */
 @Composable
-private fun SessionRow(session: DrawerSession, current: Boolean, onClick: () -> Unit) {
+private fun SelectionHeader(
+    count: Int,
+    onClose: () -> Unit,
+    onPin: () -> Unit,
+    onDelete: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
     Row(
-        modifier = Modifier
+        modifier = modifier
+            .fillMaxWidth()
+            .background(MaterialTheme.colorScheme.surfaceVariant)
+            .padding(start = 8.dp, end = 8.dp, top = 6.dp, bottom = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        TextButton(onClick = onClose) {
+            Text(stringResource(R.string.common_cancel))
+        }
+        Text(
+            text = stringResource(R.string.sessions_selected, count),
+            style = MaterialTheme.typography.titleMedium,
+            modifier = Modifier.weight(1f),
+            maxLines = 1,
+        )
+        TextButton(onClick = onPin) {
+            Text(stringResource(R.string.sessions_pin))
+        }
+        TextButton(onClick = onDelete) {
+            Text(
+                text = stringResource(R.string.common_delete),
+                color = MaterialTheme.colorScheme.error,
+            )
+        }
+    }
+}
+
+@Composable
+private fun SessionRow(
+    session: DrawerSession,
+    current: Boolean,
+    selected: Boolean,
+    selecting: Boolean,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+    onLongPress: () -> Unit,
+) {
+    Row(
+        modifier = modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(10.dp))
             .then(
-                if (current) Modifier.background(MaterialTheme.colorScheme.surfaceVariant) else Modifier,
+                when {
+                    selected -> Modifier.background(MaterialTheme.colorScheme.primaryContainer)
+                    current -> Modifier.background(MaterialTheme.colorScheme.surfaceVariant)
+                    else -> Modifier
+                },
             )
-            .clickable(onClick = onClick)
+            .combinedClickable(onClick = onClick, onLongClick = onLongPress)
             .heightIn(min = 56.dp)
             .padding(horizontal = 12.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        if (selecting) {
+            SelectionDot(selected)
+            Spacer(modifier = Modifier.width(10.dp))
+        }
         Column(modifier = Modifier.weight(1f)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (session.pinned) {
                     Icon(
                         painter = painterResource(R.drawable.ic_pin),
                         contentDescription = stringResource(R.string.sessions_pin),
-                        tint = if (current) {
+                        tint = if (current || selected) {
                             MaterialTheme.colorScheme.primary
                         } else {
                             MaterialTheme.colorScheme.onSurfaceVariant
@@ -202,8 +311,8 @@ private fun SessionRow(session: DrawerSession, current: Boolean, onClick: () -> 
                 Text(
                     text = session.title,
                     style = MaterialTheme.typography.bodyLarge,
-                    fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
-                    color = if (current) {
+                    fontWeight = FontWeight.SemiBold,
+                    color = if (current || selected) {
                         MaterialTheme.colorScheme.primary
                     } else {
                         MaterialTheme.colorScheme.onSurface
@@ -229,6 +338,33 @@ private fun SessionRow(session: DrawerSession, current: Boolean, onClick: () -> 
         )
     }
 }
+
+/** A small check circle: filled when selected, a ring when not. */
+@Composable
+private fun SelectionDot(selected: Boolean) {
+    Box(
+        modifier = Modifier
+            .size(20.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .background(
+                if (selected) {
+                    MaterialTheme.colorScheme.primary
+                } else {
+                    MaterialTheme.colorScheme.outline.copy(alpha = 0.5f)
+                },
+            ),
+        contentAlignment = Alignment.Center,
+    ) {
+        if (selected) {
+            Text(
+                text = "✓",
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onPrimary,
+            )
+        }
+    }
+}
+
 
 @Composable
 private fun DrawerAction(icon: Int, label: String, onClick: () -> Unit) {

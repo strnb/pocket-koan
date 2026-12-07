@@ -143,11 +143,6 @@ fun ProjectsScreen(
                     description = stringResource(R.string.import_project),
                     onClick = { transfer.importProject() },
                 )
-                HeaderIcon(
-                    resource = R.drawable.ic_settings,
-                    description = stringResource(R.string.settings_title),
-                    onClick = onOpenSettings,
-                )
             },
         )
 

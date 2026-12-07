@@ -47,9 +47,20 @@ fun AppNav(
     hasKey: Boolean,
     pendingShare: SharedText? = null,
     initialChat: String? = null,
+    /** Widget tap: create a chat in the last project once navigation is ready. */
+    createChatOnOpen: Boolean = false,
     onSharedConsumed: () -> Unit = {},
 ) {
     val nav = rememberNavController()
+
+    // The widget cannot start an activity from a broadcast on Android 10+, so the chat is
+    // created here, in the foreground, instead of in the receiver.
+    LaunchedEffect(createChatOnOpen) {
+        if (!createChatOnOpen || !hasKey) return@LaunchedEffect
+        val project = container.projects.latest() ?: container.projects.create("Pocket Koan")
+        val session = container.sessions.create(project.id)
+        nav.navigate(Routes.chat(session.id))
+    }
 
     NavHost(
         navController = nav,

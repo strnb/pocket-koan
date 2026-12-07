@@ -30,8 +30,8 @@ class MainActivity : ComponentActivity() {
     /** Set from an incoming share; the chat picks it up once navigation is ready. */
     private var pendingShare: SharedText? = null
 
-    /** A chat opened from the widget; consumed once navigation is ready. */
-    private var widgetSession: String? = null
+    /** Set by the widget action: the activity creates the chat once navigation is ready. */
+    private var deserveNewChat = false
 
     /** Wraps the base context so the chosen app language wins over the system one. */
     override fun attachBaseContext(newBase: Context) {
@@ -45,7 +45,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         pendingShare = intent?.let(ShareIntentReader::read)
-        widgetSession = intent?.getStringExtra("sessionId")
+        deserveNewChat = intent?.action == app.pocketkoan.widget.NewChatWidget.ACTION_NEW_CHAT
         val container = (application as PocketKoanApp).container
         setContent {
             // A plain getter over SharedPreferences is not Compose state, so subscribe
@@ -80,7 +80,7 @@ class MainActivity : ComponentActivity() {
                         container = container,
                         hasKey = container.hasCredentials(),
                         pendingShare = pendingShare,
-                        initialChat = widgetSession,
+                        createChatOnOpen = deserveNewChat,
                         onSharedConsumed = { pendingShare = null },
                     )
                 }
@@ -92,14 +92,18 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: android.content.Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        intent.getStringExtra("sessionId")?.let { session ->
-            widgetSession = session
-            recreate()
-            return
-        }
-        ShareIntentReader.read(intent)?.let { shared ->
-            pendingShare = shared
-            recreate()
+        when {
+            // The widget opens the app; the chat is created here because a receiver
+            // cannot start an activity from the background on Android 10+.
+            intent.action == app.pocketkoan.widget.NewChatWidget.ACTION_NEW_CHAT -> {
+                deserveNewChat = true
+                recreate()
+            }
+            ShareIntentReader.read(intent)?.let { shared ->
+                pendingShare = shared
+                recreate()
+                true
+            } == true -> Unit
         }
     }
 }
