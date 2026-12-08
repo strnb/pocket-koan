@@ -94,7 +94,7 @@ jobs:
           "$APKSIGNER" verify --print-certs "$NAMED"
 
       - name: Publish GitHub release
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@v3
         with:
           tag_name: ${{ steps.version.outputs.tag }}
           name: Pocket Koan ${{ steps.version.outputs.name }}
