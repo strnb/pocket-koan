@@ -26,21 +26,40 @@ class RunService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        startForeground(NOTIFICATION_ID, buildNotification(intent?.getStringExtra(EXTRA_TEXT)))
+        // A blocked POST_NOTIFICATIONS permission makes Android 13+ throw here on some
+        // devices; swallowing it would leave a silent service and a run that dies.
+        runCatching {
+            startForeground(NOTIFICATION_ID, buildNotification(intent?.getStringExtra(EXTRA_TEXT)))
+        }
         return START_NOT_STICKY
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
-    private fun buildNotification(text: String?): Notification =
-        NotificationCompat.Builder(this, CHANNEL_ID)
+    private fun buildNotification(text: String?): Notification {
+        // Tapping the notification returns to the app instead of doing nothing.
+        val open = packageManager.getLaunchIntentForPackage(packageName)?.apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+        }
+        val content = open?.let {
+            android.app.PendingIntent.getActivity(
+                this,
+                0,
+                it,
+                android.app.PendingIntent.FLAG_IMMUTABLE or
+                    android.app.PendingIntent.FLAG_UPDATE_CURRENT,
+            )
+        }
+        return NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_notification)
             .setContentTitle(getString(R.string.app_name))
             .setContentText(text ?: getString(R.string.chat_thinking))
             .setOngoing(true)
             .setSilent(true)
             .setPriority(NotificationCompat.PRIORITY_LOW)
+            .setContentIntent(content)
             .build()
+    }
 
     private fun createChannel() {
         val manager = getSystemService(NotificationManager::class.java) ?: return

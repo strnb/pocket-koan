@@ -18,15 +18,17 @@ enum class FileKind(@DrawableRes val icon: Int) {
     CODE(R.drawable.ic_file_code),
     IMAGE(R.drawable.ic_file_image),
     ARCHIVE(R.drawable.ic_file_archive),
+    MARKDOWN(R.drawable.ic_file_document),
     OTHER(R.drawable.ic_file_generic),
 }
 
 object FileKinds {
 
     private val document = setOf(
-        "docx", "doc", "odt", "rtf", "txt", "md", "markdown", "csv", "tsv",
+        "docx", "doc", "odt", "rtf", "txt", "csv", "tsv",
         "json", "xml", "yaml", "yml", "log",
     )
+    private val markdown = setOf("md", "markdown")
     private val code = setOf("kt", "java", "py", "js", "ts", "sh", "sql", "c", "cpp", "rs", "go")
     private val image = setOf("png", "jpg", "jpeg", "webp", "gif", "svg")
     private val archive = setOf("zip", "tar", "gz", "7z")
@@ -42,6 +44,7 @@ object FileKinds {
 
     fun of(fileName: String): FileKind = when (extension(fileName)) {
         in document -> FileKind.DOCUMENT
+        in markdown -> FileKind.MARKDOWN
         "pdf" -> FileKind.PDF
         in code -> FileKind.CODE
         in image -> FileKind.IMAGE
@@ -62,6 +65,7 @@ object FileKinds {
         FileKind.CODE -> Color(0xFF9DBF9D)
         FileKind.IMAGE -> Color(0xFF8FB8C9)
         FileKind.ARCHIVE -> Color(0xFFB9A6D1)
+        FileKind.MARKDOWN -> Color(0xFF9DBF9D)
         FileKind.OTHER -> MaterialTheme.colorScheme.onSurfaceVariant
     }
 }

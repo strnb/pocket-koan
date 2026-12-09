@@ -133,7 +133,7 @@ private fun InlinePreview(file: File) {
     when (FileKinds.of(file.name)) {
         FileKind.PDF -> PdfPage(file)
         FileKind.IMAGE -> Picture(file)
-        FileKind.DOCUMENT, FileKind.CODE, FileKind.OTHER -> TextBody(file)
+        FileKind.MARKDOWN, FileKind.DOCUMENT, FileKind.CODE, FileKind.OTHER -> TextBody(file)
         FileKind.ARCHIVE -> Message(R.string.preview_unsupported)
     }
 }

@@ -45,6 +45,12 @@ Style:
   ${'$'}${'$'}...${'$'}${'$'} block) for math so it renders in the app.
 - Answer in the user's language.
 - If a request is genuinely ambiguous, ask one short question instead of guessing.
+
+Tables on a phone:
+- A table must fit a phone screen. Use at most 4 columns and short cell text.
+- If a comparison needs more columns, split it into two tables or use a list.
+- Never put long paragraphs inside a cell; put the detail below the table.
+- If a table has many rows, show the first ten and say the rest is in the file you write.
 """
 
 /** Extra instructions appended when the chat is in plan mode. */

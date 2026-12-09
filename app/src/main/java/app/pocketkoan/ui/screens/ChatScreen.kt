@@ -390,9 +390,18 @@ fun ChatScreen(
         flush()
         rows
     }
+    // Every trailing row counts: the working row sits after the last message, and leaving
+    // it out of the total meant the auto-scroll stopped one row short, so the status line
+    // was rendered below the viewport and looked like it had vanished.
+    val interrupted = !run.running &&
+        run.streaming.isEmpty() &&
+        run.error == null &&
+        messages.lastOrNull()?.role == "user"
     val total = feed.size +
         (if (run.streaming.isNotEmpty()) 1 else 0) +
-        (if (run.error != null) 1 else 0)
+        (if (run.running) 1 else 0) +
+        (if (run.error != null) 1 else 0) +
+        (if (interrupted) 1 else 0)
 
     LaunchedEffect(scrollToMessageId, feed.size) {
         val target = scrollToMessageId ?: return@LaunchedEffect
@@ -402,7 +411,7 @@ fun ChatScreen(
         if (index >= 0) listState.scrollToItem(index)
     }
 
-    LaunchedEffect(total, run.streaming.length) {
+    LaunchedEffect(total, run.running, run.streaming.length) {
         // A searched message is the destination: do not yank the reader back to the end.
         if (scrollToMessageId != null) return@LaunchedEffect
         if (total == 0) return@LaunchedEffect
@@ -576,6 +585,13 @@ fun ChatScreen(
                     run.error?.let { error ->
                         item(key = "error") {
                             ErrorCard(error = error, running = run.running, onRetry = vm::retry)
+                        }
+                    }
+                    // A stored question with no answer and no live run means the process
+                    // died mid-turn. Saying so is better than a chat that just stops.
+                    if (interrupted) {
+                        item(key = "interrupted") {
+                            InterruptedRow(onRetry = vm::retry)
                         }
                     }
                 }
@@ -1592,8 +1608,28 @@ private fun ToolFileCard(
 
 
 
-/** A quiet line where the answering model changed. */
+/** The stored question has no answer: the turn died with the process. Offer a retry. */
 @Composable
+private fun InterruptedRow(onRetry: () -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = stringResource(R.string.chat_run_interrupted),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.weight(1f),
+        )
+        TextButton(onClick = onRetry) {
+            Text(stringResource(R.string.chat_retry))
+        }
+    }
+}
+
+/** A quiet line where the answering model changed. */@Composable
 private fun ModelNoticeRow(model: String) {
     Row(
         modifier = Modifier
@@ -1847,13 +1883,15 @@ private fun SendButton(enabled: Boolean, onClick: () -> Unit) {
     )
 
     Surface(
-        shape = RoundedCornerShape(14.dp),
+        // 40 dp with a 12 dp radius: a rounded square, not a circle, and small enough to
+        // leave a visible gap inside the 56 dp field instead of touching its outline.
+        shape = RoundedCornerShape(12.dp),
         color = color,
         modifier = Modifier
             .padding(end = 4.dp)
-            .size(44.dp)
+            .size(40.dp)
             .scale(scale)
-            .clip(RoundedCornerShape(14.dp))
+            .clip(RoundedCornerShape(12.dp))
             .clickable(
                 interactionSource = interaction,
                 indication = null,
@@ -1881,12 +1919,12 @@ private fun SendButton(enabled: Boolean, onClick: () -> Unit) {
 private fun StopButton(onClick: () -> Unit) {
     val stopLabel = stringResource(R.string.chat_stop)
     Surface(
-        shape = RoundedCornerShape(14.dp),
+        shape = RoundedCornerShape(12.dp),
         color = MaterialTheme.colorScheme.surfaceVariant,
         modifier = Modifier
             .padding(end = 4.dp)
-            .size(44.dp)
-            .clip(RoundedCornerShape(14.dp))
+            .size(40.dp)
+            .clip(RoundedCornerShape(12.dp))
             .clickable(onClickLabel = stopLabel, onClick = onClick),
     ) {
         Box(contentAlignment = Alignment.Center) {

@@ -113,7 +113,8 @@
         <service
             android:name=".service.RunService"
             android:exported="false"
-            android:foregroundServiceType="dataSync" />
+            android:foregroundServiceType="dataSync"
+            android:stopWithTask="false" />
 
         <!-- One-tap "new chat" from the home screen. -->
         <receiver

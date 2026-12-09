@@ -23,6 +23,8 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -134,9 +136,42 @@ private fun PreviewBody(file: File) {
     when (FileKinds.of(file.name)) {
         FileKind.IMAGE -> ImagePreview(file)
         FileKind.PDF -> PdfPreviewBody(file)
+        FileKind.MARKDOWN -> MarkdownPreview(file)
         FileKind.DOCUMENT -> TextPreviewBody(file)
         FileKind.CODE, FileKind.OTHER -> TextPreviewBody(file)
         FileKind.ARCHIVE -> Unsupported()
+    }
+}
+
+/**
+ * Renders a `.md` file the way the chat renders an answer: headings, lists, tables,
+ * formulas. The same reader the model works with, so what it wrote is what you see.
+ */
+@Composable
+private fun MarkdownPreview(file: File) {
+    var text by remember(file) { mutableStateOf<String?>(null) }
+    LaunchedEffect(file) {
+        text = withContext(Dispatchers.IO) {
+            runCatching { file.readText(Charsets.UTF_8) }.getOrNull()
+        }
+    }
+    val body = text
+    if (body == null) {
+        Loading()
+        return
+    }
+    val markwon = app.pocketkoan.ui.rememberMarkwon()
+    androidx.compose.foundation.layout.Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(12.dp),
+    ) {
+        app.pocketkoan.ui.MarkdownText(
+            markdown = body,
+            markwon = markwon,
+            modifier = Modifier.fillMaxWidth(),
+        )
     }
 }
 
