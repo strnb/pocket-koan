@@ -3,6 +3,37 @@
 All notable changes are documented here. Format follows Keep a Changelog; versions follow
 Semantic Versioning.
 
+## [0.4.0] — 2026-12-09
+
+### Added
+
+- **A real file harness.** `edit_file` (exact snippet replace with ambiguity protection),
+  `search_files` (regex across the project), `stat_file`, `move_file`, `copy_file`,
+  `delete_file` behind a `confirm` flag, `view_image`, base64 `write_file`, and
+  `read_file` without line numbers for copying. The model can now work like it does in a
+  desktop harness instead of rewriting whole files.
+- **Python sessions.** Variables and imports survive between `run_python` calls, so the
+  model can load a dataset once and analyse it in several steps. The timeout reaches C
+  code through an async exception and a watchdog, `cwd` is the project folder, and output
+  above 32 000 characters goes to `output.txt` instead of being cut.
+- **Agent access levels.** Read only / project files / full access. Read only offers no
+  writing and no Python; full access is the only level that can delete or move files.
+- **Markdown preview.** `.md` files open rendered — headings, bold, tables, formulas —
+  with the same reader the chat uses.
+- **Interrupted-run row.** A stored question with no answer now says the run was cut off
+  and offers a retry, instead of a chat that just stops.
+
+### Changed
+
+- **Tables no longer drag the message sideways.** A wide table scrolls in its own box
+  with a fixed column width; the prose above and below stays on screen.
+- **Formulas sit on the text baseline.** Block-mode LaTeX is off; inline spans no longer
+  drop about half a line below the surrounding text.
+- **The working row is always reachable.** It lives inside the message list, the scroll
+  total counts it, and a thin progress line under the header shows a run is alive.
+- The background service survives leaving the task and no longer dies when the
+  notification permission is refused; tapping the notification returns to the app.
+
 ## [0.3.0] — 2026-12-07
 
 ### Added

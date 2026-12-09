@@ -44,7 +44,7 @@ Releases and keeps it updated — no Chrome, no manual download for every releas
 
 ### APK by hand
 
-`PocketKoan-0.3.0-arm64.apk` — 36.8 MB, signed, with a SHA-256 file next to it.
+`PocketKoan-0.4.0-arm64.apk` — 49.7 MB, signed, with a SHA-256 file next to it.
 
 1. Open the release page on your phone and download the APK.
 2. Open the file and allow installs from this source.
@@ -63,13 +63,13 @@ warning off. Verifiability matters more than silence:
 - Every release is signed with the same key, `CN=Pocket Koan`; a changed signature shows in
   Android.
 - A SHA-256 file is published next to the APK. Verify on the phone with
-  `sha256sum PocketKoan-0.3.0-arm64.apk` (or `certutil -hashfile ... SHA256` on Windows).
+  `sha256sum PocketKoan-0.4.0-arm64.apk` (or `certutil -hashfile ... SHA256` on Windows).
 
 ---
 
 ## What it does today
 
-Version `0.3.0`: Plan and Build modes, skills, project rules, image thumbnails and sideways-scrolling tables — on top of chat search, three model protocols, the message queue, project export, OCR and a widget from 0.2.
+Version `0.4.0`: agent access levels, the full file-tool set, persistent Python sessions and Markdown preview — on top of Plan/Build modes, skills, project rules and the fixed tables from 0.3.
 
 | Capability | Now | Next |
 | --- | --- | --- |
@@ -83,10 +83,12 @@ Version `0.3.0`: Plan and Build modes, skills, project rules, image thumbnails a
 | API key in Android Keystore | ✅ | biometric lock |
 | Projects, chats, history in Room | ✅ | history search |
 | File tools (`list`, `read`, `write`) | ✅ | `edit`, write confirmations |
-| **Python 3 + SymPy on device** | ✅ | NumPy/Matplotlib when needed |
+| File tools: `list`, `read`, `write`, `edit`, `search`, `stat`, `move`, `copy`, `delete`, `view_image` | ✅ | — |
+| **Python 3 + SymPy on device, persistent session** | ✅ | NumPy (waiting on the wheel) |
+| **Agent access levels: read / project files / full** | ✅ | — |
 | **Word `.docx`: headings, tables, code, images** | ✅ | templates, equations |
 | **PDF: the same blocks, paginated** | ✅ | table of contents |
-| **Built-in preview: Word, PDF, images, text** | ✅ | in-document search |
+| **Built-in preview: Word, PDF, images, text, Markdown** | ✅ | in-document search |
 | **Search across all chats (FTS)** | ✅ | file search |
 | **Chat sheet: model, effort, context** | ✅ | — |
 | **Retry and edit messages** | ✅ | — |
@@ -118,7 +120,7 @@ Version `0.3.0`: Plan and Build modes, skills, project rules, image thumbnails a
 | Save location: `Download/PocketKoan` or your own folder | ✅ | per-project target |
 | Markdown, tables and LaTeX formulas in chat | ✅ | — |
 | Background work (foreground service) | ✅ | — |
-| Signed APK on GitHub Releases | ✅ v0.3.0 | Play Store |
+| Signed APK on GitHub Releases | ✅ v0.4.0 | Play Store |
 
 Full plan: [`docs/plan.md`](docs/plan.md).
 
@@ -139,15 +141,15 @@ Full plan: [`docs/plan.md`](docs/plan.md).
 - Only models on your subscription are available. OpenCode's free models are not open to
   third-party clients (HTTP 403). Pay-as-you-go is not supported yet.
 - Go and Go Plus behave the same: both go through the `/inference/go` gateway.
-- The APK bundles Python and SymPy: **36.8 MB** for arm64 in a release build
-  (`-Pabi=arm64-v8a`), 51 MB for both ABIs. That is the price of exact math on device with no
-  server.
+- The APK bundles Python and SymPy: **49.7 MB** for arm64 in a release build
+  (`-Pabi=arm64-v8a`). That is the price of exact math on device and the bundled ML Kit
+  OCR model.
 
 ---
 
 ## Install
 
-1. Download `PocketKoan-0.3.0-arm64.apk` from **Releases**, or use Obtainium.
+1. Download `PocketKoan-0.4.0-arm64.apk` from **Releases**, or use Obtainium.
 2. Allow installs from this source (browser or file manager).
 3. Open the app, paste the key, wait for the model list, pick a model.
 

@@ -18,7 +18,7 @@ android {
         minSdk = 26
         targetSdk = 36
         versionCode = (System.getenv("POCKETKOAN_VERSION_CODE") ?: "1").toInt()
-        versionName = System.getenv("POCKETKOAN_VERSION_NAME") ?: "0.3.0"
+        versionName = System.getenv("POCKETKOAN_VERSION_NAME") ?: "0.4.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables { useSupportLibrary = true }
         // Release builds for a single ABI are much smaller: ./gradlew assembleRelease -Pabi=arm64-v8a
@@ -83,6 +83,9 @@ ksp {
     arg("room.generateKotlin", "true")
 }
 
+// A numpy wheel for CPython 3.13 / arm64 comes only from chaquo.com, which drops the
+// connection here. The runner already allows numpy, so installing it later needs only
+// one line: install("numpy==1.26.2").
 chaquopy {
     defaultConfig {
         version = "3.13"
