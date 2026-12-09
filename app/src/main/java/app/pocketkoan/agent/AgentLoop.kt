@@ -35,6 +35,7 @@ class AgentLoop(
         imageDataUrls: List<String> = emptyList(),
         mode: AgentMode = AgentMode.BUILD,
         projectRules: String? = null,
+        toolAccess: ToolAccess = ToolAccess.PROJECT,
         networkToolsEnabled: Boolean = true,
     ): Flow<AgentEvent> = flow {
         val history = sessions.history(sessionId).mapNotNull { it.toWireMessage() }
@@ -81,15 +82,16 @@ class AgentLoop(
                             ),
                         ),
                     ) + conversation,
-                    tools = if (networkToolsEnabled) {
-                        tools.specs.filter { mode != AgentMode.PLAN || it.function.name in READ_ONLY_TOOLS }
-                    } else {
-                        // The tool list is what tells the model what exists; removing the
-                        // entry is stronger than any instruction to ignore it.
-                        tools.specs.filter {
-                            it.function.name !in NETWORK_TOOLS &&
-                                (mode != AgentMode.PLAN || it.function.name in READ_ONLY_TOOLS)
-                        }
+                    // One filter for both switches: the tool list is the only thing that
+                    // tells the model what exists, and an entry that is absent is stronger
+                    // than any instruction to ignore it.
+                    tools = tools.specs.filter { spec ->
+                        isToolPermitted(
+                            name = spec.function.name,
+                            access = toolAccess,
+                            mode = mode,
+                            networkEnabled = networkToolsEnabled,
+                        )
                     },
                     reasoningEffort = reasoningEffort,
                 ),
@@ -138,7 +140,23 @@ class AgentLoop(
             for (call in calls) {
                 currentCoroutineContext().ensureActive()
                 emit(AgentEvent.ToolStarted(call.id, call.function.name, call.function.arguments))
-                val result = tools.execute(call.function.name, call.function.arguments, projectRoot)
+                // Second lock: the tool list already hides what is not allowed, but a model
+                // can still name a tool it was not offered. Refuse it here rather than
+                // trusting the list alone.
+                val permitted = isToolPermitted(
+                    name = call.function.name,
+                    access = toolAccess,
+                    mode = mode,
+                    networkEnabled = networkToolsEnabled,
+                )
+                val result = if (permitted) {
+                    tools.execute(call.function.name, call.function.arguments, projectRoot)
+                } else {
+                    app.pocketkoan.tools.ToolResult(
+                        false,
+                        "ERROR: ${call.function.name} is not available at this access level",
+                    )
+                }
                 sessions.addToolMessage(
                     sessionId = sessionId,
                     content = result.output,
@@ -166,14 +184,5 @@ class AgentLoop(
 
     private companion object {
         const val MAX_STEPS = 16
-
-        /** Removed from the request when the user turns web access off in Settings. */
-        val NETWORK_TOOLS = setOf("fetch_url", "web_search")
-
-    /**
-     * Tools that cannot change the project. Plan mode offers only these, so a plan
-     * cannot quietly write a file even if the model ignores the instruction.
-     */
-    val READ_ONLY_TOOLS = setOf("list_files", "read_file", "run_python")
     }
 }

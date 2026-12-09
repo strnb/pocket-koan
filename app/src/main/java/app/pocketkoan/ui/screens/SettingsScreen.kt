@@ -61,6 +61,7 @@ import androidx.compose.ui.unit.dp
 import app.pocketkoan.AppContainer
 import app.pocketkoan.BuildConfig
 import app.pocketkoan.R
+import app.pocketkoan.agent.ToolAccess
 import app.pocketkoan.api.ProviderConfig
 import app.pocketkoan.api.ProviderPreset
 import app.pocketkoan.api.UsageMeter
@@ -181,6 +182,37 @@ fun SettingsScreen(
                 .padding(horizontal = 16.dp, vertical = 4.dp),
             verticalArrangement = Arrangement.spacedBy(18.dp),
         ) {
+            SettingsSection(title = stringResource(R.string.tool_access_title)) {
+                var access by remember { mutableStateOf(container.settings.toolAccess) }
+                ChoiceChips(
+                    options = ToolAccess.entries.map { level ->
+                        level to stringResource(
+                            when (level) {
+                                ToolAccess.READ_ONLY -> R.string.tool_access_read
+                                ToolAccess.PROJECT -> R.string.tool_access_project
+                                ToolAccess.FULL -> R.string.tool_access_full
+                            },
+                        )
+                    },
+                    selected = access,
+                    onSelect = {
+                        access = it
+                        container.settings.toolAccess = it
+                    },
+                )
+                Text(
+                    text = stringResource(
+                        when (access) {
+                            ToolAccess.READ_ONLY -> R.string.tool_access_read_hint
+                            ToolAccess.PROJECT -> R.string.tool_access_project_hint
+                            ToolAccess.FULL -> R.string.tool_access_full_hint
+                        },
+                    ),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+
             SettingsSection(title = stringResource(R.string.settings_provider)) {
                 Row(
                     modifier = Modifier

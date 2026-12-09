@@ -274,4 +274,11 @@
     <string name="chat_skills">Skills</string>    <string name="skills_add">Add skill</string>
     <string name="skills_name">Name</string>
     <string name="skills_body">Instructions</string>
-</resources>
+    <string name="tool_access_title">What the agent may do on this phone</string>
+    <string name="tool_access_read">Read only</string>
+    <string name="tool_access_project">Project files</string>
+    <string name="tool_access_full">Full access</string>
+    <string name="tool_access_read_hint">Lists and reads project files, shows image details. No writing, no Python.</string>
+    <string name="tool_access_project_hint">Writes and edits files inside the project, runs Python, creates Word and PDF. Files outside the project are still unreachable.</string>
+    <string name="tool_access_full_hint">Adds deleting and moving files inside the project. The only level that can lose data.</string>
+    <string name="chat_run_interrupted">The answer was interrupted. The app may have been closed in the background.</string></resources>

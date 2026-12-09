@@ -176,6 +176,13 @@ class SettingsStore(context: Context) {
             prefs.edit { putInt(KEY_MODELS_VERSION, value) }
         }
 
+    /** How much the agent may change. Defaults to project write, not deletion. */
+    var toolAccess: app.pocketkoan.agent.ToolAccess
+        get() = app.pocketkoan.agent.ToolAccess.from(prefs.getString(KEY_TOOL_ACCESS, null))
+        set(value) {
+            prefs.edit { putString(KEY_TOOL_ACCESS, value.storageValue) }
+        }
+
     /** Plan or build. Defaults to build: most requests want the work done. */
     var agentMode: app.pocketkoan.agent.AgentMode
         get() = app.pocketkoan.agent.AgentMode.from(prefs.getString(KEY_AGENT_MODE, null))
@@ -207,6 +214,7 @@ class SettingsStore(context: Context) {
         const val KEY_MODELS_AT = "models_fetched_at"
         const val KEY_FAVORITES = "favorite_models"
         const val KEY_AGENT_MODE = "agent_mode"
+        const val KEY_TOOL_ACCESS = "tool_access"
         const val KEY_MODELS_VERSION = "models_cache_version"
         const val KEY_NETWORK_TOOLS = "network_tools_enabled"
         const val KEY_EFFORT_PREFIX = "effort:"

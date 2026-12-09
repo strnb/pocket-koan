@@ -156,12 +156,16 @@ class AgentRuns(
             state.value = RunState(running = true, startedAt = System.currentTimeMillis())
             activeRuns++
             // The switch in Settings is the user's choice: honour it instead of always
-            // starting a foreground service.
+            // starting a foreground service. Android 12+ throws if the app is in the
+            // background, and an exception here would leave the chat stuck on "Working…"
+            // with no job behind it.
             if (settings.keepRunningInBackground) {
-                RunService.start(
-                    context,
-                    context.getString(app.pocketkoan.R.string.chat_thinking),
-                )
+                runCatching {
+                    RunService.start(
+                        context,
+                        context.getString(app.pocketkoan.R.string.chat_thinking),
+                    )
+                }
             }
 
             jobs[sessionId] = scope.launch {
@@ -207,6 +211,7 @@ class AgentRuns(
                         networkToolsEnabled = settings.networkToolsEnabled,
                         mode = mode,
                         projectRules = rules,
+                        toolAccess = settings.toolAccess,
                     ).collect { event ->
                         when (event) {
                             is AgentEvent.Text -> {

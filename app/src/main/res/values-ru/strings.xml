@@ -278,4 +278,11 @@
     <string name="chat_skills">Скиллы</string>    <string name="skills_add">Добавить скилл</string>
     <string name="skills_name">Название</string>
     <string name="skills_body">Инструкция</string>
-</resources>
+    <string name="tool_access_title">Что агенту разрешено на телефоне</string>
+    <string name="tool_access_read">Только чтение</string>
+    <string name="tool_access_project">Файлы проекта</string>
+    <string name="tool_access_full">Полный доступ</string>
+    <string name="tool_access_read_hint">Показывает список и читает файлы проекта, показывает сведения о картинках. Без записи и Python.</string>
+    <string name="tool_access_project_hint">Пишет и правит файлы внутри проекта, запускает Python, создаёт Word и PDF. Файлы вне проекта по-прежнему недоступны.</string>
+    <string name="tool_access_full_hint">Добавляет удаление и перемещение файлов внутри проекта. Единственный уровень, на котором можно потерять данные.</string>
+    <string name="chat_run_interrupted">Ответ прервался. Возможно, приложение было закрыто в фоне.</string></resources>
