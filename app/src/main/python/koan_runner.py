@@ -2,26 +2,47 @@
 
 Chaquopy executes this in the app process, so this is **not** a security boundary.
 It is defence in depth: it captures output, enforces a deadline and memory ceiling,
-keeps relative writes inside the run folder, and blocks the common ways of starting
-network or shell access. A determined payload can still reach the JVM through
-Chaquopy; see docs/security-plan.md.
+keeps relative writes inside the chosen working folder, and blocks the common ways
+of starting network or shell access. A determined payload can still reach the JVM
+through Chaquopy; see docs/security-plan.md.
+
+The interpreter namespace is persistent per session. The deadline is enforced twice:
+a cooperative ``sys.settrace`` hook for Python bytecode, and a watchdog thread that
+raises ``TimeoutError`` asynchronously in the executing thread. The async exception
+cannot interrupt a C call that never checks pending exceptions (``time.sleep``, one
+huge ``pow``), so the caller stops waiting after a short grace period and reports a
+timeout while the daemon thread finishes on its own.
 """
 
+import ctypes
 import io
 import json
 import os
 import sys
+import threading
 import time
 import traceback
 
 MAX_OUTPUT = 32_000
+HEAD_OUTPUT = 8_000
+OUTPUT_FILE = "output.txt"
 
 # Soft ceiling for the whole app process. Peak RSS is only readable, not settable, so this
 # aborts a runaway allocation instead of letting the system kill the app mid-chat.
 MAX_RSS_KB = 900 * 1024
 
+DEFAULT_TIMEOUT_S = 60.0
+MAX_TIMEOUT_S = 300.0
+
+# How long to wait past the deadline for the async exception to land before returning.
+# A C call such as time.sleep cannot be interrupted, so waiting forever would defeat the
+# timeout. The abandoned daemon thread raises TimeoutError when the call finally returns.
+ASYNC_GRACE_S = 0.5
+
+TIMEOUT_MESSAGE = "TimeoutError: execution exceeded the time limit"
+
 # Modules that give a way out. subprocess is not blocked at import time because SymPy
-# imports it; its functions are disabled instead (see _install_guards).
+# imports it; its functions are disabled instead (see _install_guards). numpy is allowed.
 BLOCKED_MODULES = (
     "socket",
     "ssl",
@@ -35,9 +56,35 @@ BLOCKED_MODULES = (
     "java",
 )
 
+MODULE_CANDIDATES = (
+    "numpy",
+    "sympy",
+    "mpmath",
+    "sqlite3",
+    "zlib",
+    "hashlib",
+    "ctypes",
+    "tomllib",
+    "json",
+    "csv",
+    "statistics",
+    "fractions",
+    "decimal",
+    "itertools",
+    "collections",
+    "random",
+    "re",
+    "datetime",
+)
 
-class _Timeout(Exception):
-    pass
+_SESSIONS = {}
+_AVAILABLE_MODULES = None
+_LOCK = threading.Lock()
+_MODULES_LOCK = threading.Lock()
+
+
+class _Timeout(BaseException):
+    """Cooperative timeout; BaseException so user ``except Exception`` cannot eat it."""
 
 
 def _peak_memory_exceeded():
@@ -81,8 +128,30 @@ def _install_guards():
     def _denied(*args, **kwargs):
         raise OSError("process execution is disabled inside run_python")
 
-    for name in ("system", "popen", "spawnv", "spawnve", "spawnl", "spawnle",
-                 "execv", "execve", "execvp", "execvpe", "execl", "execle"):
+    for name in (
+        "system",
+        "popen",
+        "fork",
+        "forkpty",
+        "posix_spawn",
+        "posix_spawnp",
+        "spawnv",
+        "spawnve",
+        "spawnvp",
+        "spawnvpe",
+        "spawnl",
+        "spawnle",
+        "spawnlp",
+        "spawnlpe",
+        "execv",
+        "execve",
+        "execvp",
+        "execvpe",
+        "execl",
+        "execle",
+        "execlp",
+        "execlpe",
+    ):
         if hasattr(os, name):
             setattr(os, name, _denied)
 
@@ -91,8 +160,15 @@ def _install_guards():
     try:
         import subprocess
 
-        for name in ("Popen", "run", "call", "check_call", "check_output",
-                     "getoutput", "getstatusoutput"):
+        for name in (
+            "Popen",
+            "run",
+            "call",
+            "check_call",
+            "check_output",
+            "getoutput",
+            "getstatusoutput",
+        ):
             if hasattr(subprocess, name):
                 setattr(subprocess, name, _denied)
     except Exception:
@@ -109,7 +185,7 @@ def _make_tracer(deadline):
             if counter[0] >= 200:
                 counter[0] = 0
                 if time.monotonic() > deadline:
-                    raise _Timeout("execution exceeded the time limit")
+                    raise _Timeout(TIMEOUT_MESSAGE)
                 if _peak_memory_exceeded():
                     raise MemoryError("run_python exceeded the memory limit")
         return tracer
@@ -117,69 +193,201 @@ def _make_tracer(deadline):
     return tracer
 
 
-def _clip(text):
+def _raise_async_timeout(thread_id):
+    """Asks another thread to raise TimeoutError at its next bytecode boundary.
+
+    This is the only in-process way to stop C code that releases the GIL, but it does not
+    interrupt the C call itself: the exception is delivered once that call returns.
+    """
+    api = ctypes.pythonapi.PyThreadState_SetAsyncExc
+    count = api(ctypes.c_ulong(thread_id), ctypes.py_object(TimeoutError))
+    if count > 1:
+        # Thread ids were reused; undo the damage as CPython's documentation requires.
+        api(ctypes.c_ulong(thread_id), None)
+
+
+def _watchdog(thread_id, done, deadline):
+    delay = deadline - time.monotonic()
+    if delay > 0 and done.wait(delay):
+        return
+    if done.is_set():
+        return
+    try:
+        _raise_async_timeout(thread_id)
+    except Exception:
+        pass
+
+
+def _execute(code, namespace, deadline, capture_out, capture_err, state, ready):
+    sys.stdout = capture_out
+    sys.stderr = capture_err
+    sys.settrace(_make_tracer(deadline))
+    ready.set()
+    try:
+        exec(compile(code, "<run_python>", "exec"), namespace)
+    except _Timeout:
+        state["error"] = TIMEOUT_MESSAGE
+    except TimeoutError:
+        if time.monotonic() >= deadline:
+            state["error"] = TIMEOUT_MESSAGE
+        else:
+            state["error"] = traceback.format_exc()
+    except BaseException:
+        state["error"] = traceback.format_exc()
+    finally:
+        state["done"].set()
+        sys.settrace(None)
+
+
+def _new_namespace():
+    return {"__name__": "__main__", "__file__": "<run_python>"}
+
+
+def _session_namespace(session):
+    if session == "new":
+        namespace = _new_namespace()
+        _SESSIONS["new"] = namespace
+        return namespace
+    namespace = _SESSIONS.get(session)
+    if namespace is None:
+        namespace = _new_namespace()
+        _SESSIONS[session] = namespace
+    return namespace
+
+
+def _run_directory(workdir, cwd):
+    if cwd:
+        candidate = os.path.abspath(os.path.expanduser(str(cwd)))
+        if os.path.isdir(candidate):
+            return candidate
+    return workdir
+
+
+def _limit_output(text, workdir):
+    """Keeps large output out of the model context without cutting its middle."""
     if len(text) <= MAX_OUTPUT:
         return text
-    head = MAX_OUTPUT // 2
-    tail = MAX_OUTPUT - head
-    omitted = len(text) - MAX_OUTPUT
-    return text[:head] + "\n... [%d characters omitted] ...\n" % omitted + text[-tail:]
-
-
-def run(code, workdir, timeout_s):
-    """Executes `code` and returns a JSON string: ok, output, duration_ms."""
-    started = time.monotonic()
-    deadline = started + float(timeout_s)
-    before_modules = set(sys.modules)
-
-    workdir = os.path.abspath(workdir)
-    os.makedirs(workdir, exist_ok=True)
-
-    stdout, stderr = sys.stdout, sys.stderr
-    capture_out, capture_err = io.StringIO(), io.StringIO()
-    previous_home = os.environ.get("HOME")
-    previous_cwd = os.getcwd()
-
-    error = None
     try:
-        _install_guards()
-        os.environ["HOME"] = workdir
-        os.chdir(workdir)
-        sys.stdout = capture_out
-        sys.stderr = capture_err
-        sys.settrace(_make_tracer(deadline))
+        with open(os.path.join(workdir, OUTPUT_FILE), "w", encoding="utf-8") as handle:
+            handle.write(text)
+        return "%s\n[full output: %s, %d characters]" % (
+            text[:HEAD_OUTPUT],
+            OUTPUT_FILE,
+            len(text),
+        )
+    except OSError:
+        omitted = len(text) - HEAD_OUTPUT
+        return "%s\n[%d characters omitted; could not write %s]" % (
+            text[:HEAD_OUTPUT],
+            omitted,
+            OUTPUT_FILE,
+        )
 
-        namespace = {"__name__": "__main__", "__file__": "<run_python>"}
+
+def run(code, workdir, timeout_s=DEFAULT_TIMEOUT_S, cwd=None, session="default"):
+    """Executes `code` and returns a JSON string: ok, output, duration_ms, session.
+
+    `workdir` is the scratch folder for this call (created if missing) and becomes HOME.
+    `cwd`, when it names an existing directory, is the working directory for the call;
+    otherwise the scratch folder is used. `session` names the persistent namespace;
+    passing "new" starts from a fresh namespace each time.
+    """
+    started = time.monotonic()
+    try:
+        timeout = float(timeout_s)
+    except (TypeError, ValueError):
+        timeout = DEFAULT_TIMEOUT_S
+    if timeout <= 0:
+        timeout = DEFAULT_TIMEOUT_S
+    timeout = min(timeout, MAX_TIMEOUT_S)
+    deadline = started + timeout
+
+    workdir = os.path.abspath(os.fspath(workdir))
+    os.makedirs(workdir, exist_ok=True)
+    session_name = str(session or "default").strip() or "default"
+
+    with _LOCK:
+        namespace = _session_namespace(session_name)
+        capture_out, capture_err = io.StringIO(), io.StringIO()
+        previous_stdout, previous_stderr = sys.stdout, sys.stderr
+        previous_home = os.environ.get("HOME")
+        previous_cwd = os.getcwd()
+        state = {"error": None, "done": threading.Event()}
+        ready = threading.Event()
+        error = None
+
         try:
-            exec(compile(code, "<run_python>", "exec"), namespace)
-        except _Timeout as timeout:
-            error = "TimeoutError: %s" % timeout
-        except BaseException:
-            error = traceback.format_exc()
+            _install_guards()
+            os.environ["HOME"] = workdir
+            os.chdir(_run_directory(workdir, cwd))
+            sys.stdout = capture_out
+            sys.stderr = capture_err
+
+            worker = threading.Thread(
+                target=_execute,
+                args=(code, namespace, deadline, capture_out, capture_err, state, ready),
+                name="koan-run",
+                daemon=True,
+            )
+            worker.start()
+            ready.wait(1.0)
+
+            watchdog = threading.Thread(
+                target=_watchdog,
+                args=(worker.ident, state["done"], deadline),
+                name="koan-watchdog",
+                daemon=True,
+            )
+            watchdog.start()
+
+            wait = max(0.0, deadline - time.monotonic()) + ASYNC_GRACE_S
+            worker.join(wait)
+            if worker.is_alive():
+                error = TIMEOUT_MESSAGE
+            else:
+                error = state["error"]
         finally:
-            sys.settrace(None)
-    finally:
-        sys.stdout, sys.stderr = stdout, stderr
-        os.chdir(previous_cwd)
-        if previous_home is None:
-            os.environ.pop("HOME", None)
-        else:
-            os.environ["HOME"] = previous_home
+            sys.stdout, sys.stderr = previous_stdout, previous_stderr
+            os.chdir(previous_cwd)
+            if previous_home is None:
+                os.environ.pop("HOME", None)
+            else:
+                os.environ["HOME"] = previous_home
 
-    out = capture_out.getvalue()
-    err = capture_err.getvalue()
-    pieces = []
-    if out:
-        pieces.append(out.rstrip())
-    if err:
-        pieces.append("[stderr]\n" + err.rstrip())
-    if error:
-        pieces.append("[error]\n" + error.rstrip())
+        pieces = []
+        out = capture_out.getvalue()
+        err = capture_err.getvalue()
+        if out:
+            pieces.append(out.rstrip())
+        if err:
+            pieces.append("[stderr]\n" + err.rstrip())
+        if error:
+            pieces.append("[error]\n" + error.rstrip())
 
-    return json.dumps(
-        {
-            "ok": error is None,
-            "output": _clip("\n".join(pieces)),
-            "duration_ms": int((time.monotonic() - started) * 1000),
-        }
-    )
+        return json.dumps(
+            {
+                "ok": error is None,
+                "output": _limit_output("\n".join(pieces), workdir),
+                "duration_ms": int((time.monotonic() - started) * 1000),
+                "session": session_name,
+            }
+        )
+
+
+def available_modules():
+    """Returns the standard modules that import successfully; cached after this call."""
+    global _AVAILABLE_MODULES
+    cached = _AVAILABLE_MODULES
+    if cached is not None:
+        return list(cached)
+    with _MODULES_LOCK:
+        if _AVAILABLE_MODULES is None:
+            found = []
+            for name in MODULE_CANDIDATES:
+                try:
+                    __import__(name)
+                except Exception:
+                    continue
+                found.append(name)
+            _AVAILABLE_MODULES = found
+        return list(_AVAILABLE_MODULES)

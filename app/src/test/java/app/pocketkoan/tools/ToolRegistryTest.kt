@@ -76,6 +76,13 @@ class ToolRegistryTest {
             "list_files",
             "read_file",
             "write_file",
+            "edit_file",
+            "search_files",
+            "stat_file",
+            "move_file",
+            "copy_file",
+            "delete_file",
+            "view_image",
             "create_docx",
             "create_pdf",
         )
@@ -85,5 +92,212 @@ class ToolRegistryTest {
     fun runPythonIsOnlyAdvertisedWhenTheRuntimeExists() {
         val withoutPython = ToolRegistry(python = null).specs.map { it.function.name }
         assertThat(withoutPython).doesNotContain("run_python")
+    }
+
+    @Test
+    fun editFileReplacesExactlyOneOccurrence() = runBlocking {
+        val file = File(root, "note.txt")
+        file.writeText("alpha beta alpha")
+
+        val result = registry.execute(
+            name = "edit_file",
+            argumentsJson = """{"path":"note.txt","old_string":"beta","new_string":"gamma"}""",
+            root = root,
+        )
+
+        assertThat(result.ok).isTrue()
+        assertThat(result.output).contains("Replaced 1 occurrence(s) in note.txt")
+        assertThat(file.readText()).isEqualTo("alpha gamma alpha")
+    }
+
+    @Test
+    fun editFileRefusesAmbiguousMatch() = runBlocking {
+        val file = File(root, "dup.txt")
+        file.writeText("same same")
+
+        val result = registry.execute(
+            name = "edit_file",
+            argumentsJson = """{"path":"dup.txt","old_string":"same","new_string":"other"}""",
+            root = root,
+        )
+
+        assertThat(result.ok).isFalse()
+        assertThat(result.output).contains("appears 2 times")
+        assertThat(file.readText()).isEqualTo("same same")
+    }
+
+    @Test
+    fun editFileReportsMissingSnippet() = runBlocking {
+        File(root, "note.txt").writeText("hello")
+
+        val result = registry.execute(
+            name = "edit_file",
+            argumentsJson = """{"path":"note.txt","old_string":"absent","new_string":"x"}""",
+            root = root,
+        )
+
+        assertThat(result.ok).isFalse()
+        assertThat(result.output).contains("old_string not found in note.txt")
+    }
+
+    @Test
+    fun editFileReplacesAllWhenAsked() = runBlocking {
+        val file = File(root, "dup.txt")
+        file.writeText("a a")
+
+        val result = registry.execute(
+            name = "edit_file",
+            argumentsJson =
+                """{"path":"dup.txt","old_string":"a","new_string":"b","replace_all":true}""",
+            root = root,
+        )
+
+        assertThat(result.ok).isTrue()
+        assertThat(result.output).contains("Replaced 2 occurrence(s)")
+        assertThat(file.readText()).isEqualTo("b b")
+    }
+
+    @Test
+    fun searchFilesReportsPathAndLine() = runBlocking {
+        File(root, "notes").mkdirs()
+        File(root, "notes/ideas.txt").writeText("first line\nthe target is here\n")
+
+        val result = registry.execute(
+            name = "search_files",
+            argumentsJson = """{"pattern":"target","include":"*.txt"}""",
+            root = root,
+        )
+
+        assertThat(result.ok).isTrue()
+        assertThat(result.output).contains("notes/ideas.txt:2:")
+        assertThat(result.output).contains("the target is here")
+    }
+
+    @Test
+    fun searchFilesRejectsBadRegex() = runBlocking {
+        val result = registry.execute(
+            name = "search_files",
+            argumentsJson = """{"pattern":"["}""",
+            root = root,
+        )
+
+        assertThat(result.ok).isFalse()
+        assertThat(result.output).contains("invalid regex")
+        assertThat(result.output).contains("[")
+    }
+
+    @Test
+    fun readFileCanReturnRawLines() = runBlocking {
+        File(root, "raw.txt").writeText("hello\nworld")
+
+        val result = registry.execute(
+            name = "read_file",
+            argumentsJson = """{"path":"raw.txt","numbered":false}""",
+            root = root,
+        )
+
+        assertThat(result.ok).isTrue()
+        assertThat(result.output.lines().first()).isEqualTo("hello")
+        assertThat(result.output).doesNotContain("1: ")
+    }
+
+    @Test
+    fun writeFileWritesBase64Bytes() = runBlocking {
+        val result = registry.execute(
+            name = "write_file",
+            argumentsJson =
+                """{"path":"bin/hello.bin","content":"aGVsbG8=","encoding":"base64"}""",
+            root = root,
+        )
+
+        assertThat(result.ok).isTrue()
+        assertThat(File(root, "bin/hello.bin").readBytes().toList())
+            .isEqualTo("hello".toByteArray().toList())
+    }
+
+    @Test
+    fun statFileReportsSizeAndBinaryFlag() = runBlocking {
+        val file = File(root, "data.bin")
+        file.writeBytes(byteArrayOf(65, 0, 66))
+
+        val result = registry.execute(
+            name = "stat_file",
+            argumentsJson = """{"path":"data.bin"}""",
+            root = root,
+        )
+
+        assertThat(result.ok).isTrue()
+        assertThat(result.output).contains("size: 3 bytes")
+        assertThat(result.output).contains("binary: yes")
+        assertThat(result.output).contains("directory: no")
+    }
+
+    @Test
+    fun movesCopiesAndDeletesWithConfirm() = runBlocking {
+        File(root, "original.txt").writeText("data")
+
+        val moved = registry.execute(
+            name = "move_file",
+            argumentsJson = """{"from":"original.txt","to":"moved.txt"}""",
+            root = root,
+        )
+        assertThat(moved.ok).isTrue()
+        assertThat(File(root, "moved.txt").readText()).isEqualTo("data")
+        assertThat(File(root, "original.txt").exists()).isFalse()
+
+        val copied = registry.execute(
+            name = "copy_file",
+            argumentsJson = """{"from":"moved.txt","to":"copy.txt"}""",
+            root = root,
+        )
+        assertThat(copied.ok).isTrue()
+        assertThat(File(root, "copy.txt").readText()).isEqualTo("data")
+
+        val deleted = registry.execute(
+            name = "delete_file",
+            argumentsJson = """{"path":"copy.txt","confirm":true}""",
+            root = root,
+        )
+        assertThat(deleted.ok).isTrue()
+        assertThat(File(root, "copy.txt").exists()).isFalse()
+    }
+
+    @Test
+    fun deleteFileWithoutConfirmLeavesTheFile() = runBlocking {
+        val file = File(root, "keep.txt")
+        file.writeText("keep")
+
+        val result = registry.execute(
+            name = "delete_file",
+            argumentsJson = """{"path":"keep.txt"}""",
+            root = root,
+        )
+
+        assertThat(result.ok).isFalse()
+        assertThat(result.output).contains("pass confirm=true to delete keep.txt")
+        assertThat(file.exists()).isTrue()
+    }
+
+    @Test
+    fun refusesTraversalForReadAndWrite() = runBlocking {
+        val outside = File(temporaryFolder.root, "outside.txt")
+        outside.writeText("secret")
+
+        val read = registry.execute(
+            name = "read_file",
+            argumentsJson = """{"path":"../outside.txt"}""",
+            root = root,
+        )
+        assertThat(read.ok).isFalse()
+        assertThat(read.output).contains("ERROR")
+
+        val write = registry.execute(
+            name = "write_file",
+            argumentsJson = """{"path":"../outside.txt","content":"overwritten"}""",
+            root = root,
+        )
+        assertThat(write.ok).isFalse()
+        assertThat(write.output).contains("ERROR")
+        assertThat(outside.readText()).isEqualTo("secret")
     }
 }

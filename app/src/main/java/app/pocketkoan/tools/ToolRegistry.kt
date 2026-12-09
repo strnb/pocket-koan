@@ -1,12 +1,17 @@
 package app.pocketkoan.tools
 
+import android.graphics.BitmapFactory
 import app.pocketkoan.api.ApiJson
 import app.pocketkoan.api.WireTool
 import app.pocketkoan.api.WireToolSpec
 import app.pocketkoan.files.DocBlocks
 import app.pocketkoan.files.PdfWriter
 import app.pocketkoan.files.DocxWriter
+import app.pocketkoan.files.ProjectFiles
 import java.io.File
+import java.text.SimpleDateFormat
+import java.util.Base64
+import java.util.Locale
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -46,11 +51,16 @@ class ToolRegistry(
         add(
             tool(
                 name = "read_file",
-                description = "Read a UTF-8 text file from the project with line numbers.",
+                description = "Read a UTF-8 text file from the project. Lines are numbered by " +
+                    "default; set numbered=false to get raw text for edit_file.",
                 properties = buildJsonObject {
                     put("path", prop("string", "File path relative to the project root."))
                     put("offset", prop("integer", "First line, 1-based. Defaults to 1."))
                     put("limit", prop("integer", "Number of lines, max 2000. Defaults to 400."))
+                    put(
+                        "numbered",
+                        prop("boolean", "Prefix lines with N: for reference. Defaults to true."),
+                    )
                 },
                 required = listOf("path"),
             ),
@@ -58,12 +68,132 @@ class ToolRegistry(
         add(
             tool(
                 name = "write_file",
-                description = "Create or overwrite a text file in the project. Parent folders are created.",
+                description = "Create or overwrite a file in the project. Parent folders are " +
+                    "created. Text is UTF-8 by default; encoding=base64 writes decoded binary " +
+                    "bytes.",
                 properties = buildJsonObject {
                     put("path", prop("string", "File path relative to the project root."))
-                    put("content", prop("string", "Full UTF-8 content of the file."))
+                    put("content", prop("string", "UTF-8 text, or base64 data when encoding=base64."))
+                    put(
+                        "encoding",
+                        buildJsonObject {
+                            put("type", "string")
+                            put(
+                                "description",
+                                "utf8 (default) writes text; base64 decodes content as bytes.",
+                            )
+                            putJsonArray("enum") {
+                                add(JsonPrimitive("utf8"))
+                                add(JsonPrimitive("base64"))
+                            }
+                        },
+                    )
                 },
                 required = listOf("path", "content"),
+            ),
+        )
+        add(
+            tool(
+                name = "edit_file",
+                description = "Replace text in an existing UTF-8 file. Prefer this over " +
+                    "write_file for small changes. old_string must match exactly, including " +
+                    "whitespace. If it occurs more than once, pass a longer unique snippet or " +
+                    "replace_all=true.",
+                properties = buildJsonObject {
+                    put("path", prop("string", "File path relative to the project root."))
+                    put("old_string", prop("string", "Exact text to replace."))
+                    put("new_string", prop("string", "Replacement text; empty deletes the match."))
+                    put(
+                        "replace_all",
+                        prop("boolean", "Replace every occurrence. Defaults to false."),
+                    )
+                },
+                required = listOf("path", "old_string", "new_string"),
+            ),
+        )
+        add(
+            tool(
+                name = "search_files",
+                description = "Search project text files line by line with a regular " +
+                    "expression. Skips the .koan folder and binary files. Returns relative " +
+                    "path, line number, and the matching line.",
+                properties = buildJsonObject {
+                    put("pattern", prop("string", "Regular expression to match in each line."))
+                    put("path", prop("string", "File or subfolder to search. Defaults to the project root."))
+                    put("include", prop("string", "File name glob such as *.kt. Defaults to all files."))
+                    put(
+                        "max_results",
+                        prop("integer", "Number of matches, 1-200. Defaults to 50."),
+                    )
+                },
+                required = listOf("pattern"),
+            ),
+        )
+        add(
+            tool(
+                name = "stat_file",
+                description = "Show a file's size, last modified time, whether it is a " +
+                    "directory, and whether it looks binary (a zero byte in the first 8 KB).",
+                properties = buildJsonObject {
+                    put("path", prop("string", "File or directory path relative to the project root."))
+                },
+                required = listOf("path"),
+            ),
+        )
+        add(
+            tool(
+                name = "move_file",
+                description = "Move or rename a file inside the project. Fails if the target " +
+                    "exists unless overwrite=true. Directories and .koan targets are refused.",
+                properties = buildJsonObject {
+                    put("from", prop("string", "Current file path relative to the project root."))
+                    put("to", prop("string", "New file path relative to the project root."))
+                    put(
+                        "overwrite",
+                        prop("boolean", "Replace the target when it exists. Defaults to false."),
+                    )
+                },
+                required = listOf("from", "to"),
+            ),
+        )
+        add(
+            tool(
+                name = "copy_file",
+                description = "Copy a file inside the project. Fails if the target exists " +
+                    "unless overwrite=true. Directories and .koan targets are refused.",
+                properties = buildJsonObject {
+                    put("from", prop("string", "Source file path relative to the project root."))
+                    put("to", prop("string", "Destination file path relative to the project root."))
+                    put(
+                        "overwrite",
+                        prop("boolean", "Replace the target when it exists. Defaults to false."),
+                    )
+                },
+                required = listOf("from", "to"),
+            ),
+        )
+        add(
+            tool(
+                name = "delete_file",
+                description = "Delete a file after backing it up to .koan/backup. Requires " +
+                    "confirm=true. Directories and .koan files are refused.",
+                properties = buildJsonObject {
+                    put("path", prop("string", "File path relative to the project root."))
+                    put("confirm", prop("boolean", "Must be true to actually delete."))
+                },
+                required = listOf("path", "confirm"),
+            ),
+        )
+        add(
+            tool(
+                name = "view_image",
+                description = "Check that a project image is readable and return its " +
+                    "dimensions, size, and MIME type. Supported: .png, .jpg, .jpeg, .webp. " +
+                    "The app attaches the actual bytes; this tool only confirms the file.",
+                properties = buildJsonObject {
+                    put("path", prop("string", "Image path relative to the project root."))
+                },
+                required = listOf("path"),
             ),
         )
         if (python != null) {
@@ -74,13 +204,24 @@ class ToolRegistry(
                         "its output. Use it for every non-trivial calculation: solving " +
                         "equations, calculus, linear algebra, number theory, statistics, " +
                         "cryptography arithmetic, and verifying a result you already have. " +
-                        "Always print the answer. Files written go to a scratch folder, " +
-                        "so use write_file for deliverables.",
+                        "The namespace persists per session, so a variable defined in one " +
+                        "call is still there in the next; pass session=\"new\" to start " +
+                        "clean. Working directory is the project folder. Output over 32 000 " +
+                        "characters is written to output.txt instead of being cut. " +
+                        "Always print the answer.",
                     properties = buildJsonObject {
                         put("code", prop("string", "Python source to execute. Print results."))
                         put(
                             "timeout_s",
-                            prop("integer", "Seconds before the run is stopped, 1-60. Defaults to 30."),
+                            prop("integer", "Seconds before the run is stopped, 1-300. Defaults to 60."),
+                        )
+                        put(
+                            "session",
+                            prop(
+                                "string",
+                                "Namespace name; reuse it to keep variables between calls. " +
+                                    "\"new\" starts a fresh one.",
+                            ),
                         )
                     },
                     required = listOf("code"),
@@ -99,6 +240,13 @@ class ToolRegistry(
                 "list_files" -> listFiles(argumentsJson, root)
                 "read_file" -> readFile(argumentsJson, root)
                 "write_file" -> writeFile(argumentsJson, root)
+                "edit_file" -> editFile(argumentsJson, root)
+                "search_files" -> searchFiles(argumentsJson, root)
+                "stat_file" -> statFile(argumentsJson, root)
+                "move_file" -> moveFile(argumentsJson, root)
+                "copy_file" -> copyFile(argumentsJson, root)
+                "delete_file" -> deleteFile(argumentsJson, root)
+                "view_image" -> viewImage(argumentsJson, root)
                 "run_python" -> runPython(argumentsJson, root)
                 "create_docx" -> createDocx(argumentsJson, root)
                 "create_pdf" -> createPdf(argumentsJson, root)
@@ -112,15 +260,16 @@ class ToolRegistry(
         }
     }
 
-    private suspend fun runPython(args: String, root: File): ToolResult {        val executor = python ?: return ToolResult(false, "ERROR: Python is not available")
+    private suspend fun runPython(args: String, root: File): ToolResult {
+        val executor = python ?: return ToolResult(false, "ERROR: Python is not available")
         val obj = parseArgs(args)
         val code = obj["code"]?.jsonPrimitive?.contentOrNull
             ?: return ToolResult(false, "ERROR: code is required")
         if (code.length > MAX_PYTHON_CHARS) {
             return ToolResult(false, "ERROR: code is larger than ${MAX_PYTHON_CHARS / 1024} KB")
         }
-        val timeout = (obj["timeout_s"]?.jsonPrimitive?.contentOrNull?.toIntOrNull() ?: 30)
-            .coerceIn(1, 60)
+        val timeout = (obj["timeout_s"]?.jsonPrimitive?.contentOrNull?.toIntOrNull() ?: 60)
+            .coerceIn(1, 300)
 
         val workdir = File(root, ".koan/tmp/${System.currentTimeMillis()}-${code.hashCode()}")
         workdir.mkdirs()
@@ -129,7 +278,11 @@ class ToolRegistry(
             .map { it.relativeTo(workdir).invariantSeparatorsPath }
             .toSet()
 
-        val result = executor.run(code, workdir, timeout)
+        val session = obj["session"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
+            .ifBlank { "default" }
+        // cwd is the project, not the scratch folder: the model asked to work with project
+        // files, and a relative path in its code should mean what the user sees.
+        val result = executor.run(code, workdir, timeout, cwd = root, session = session)
 
         val created = workdir.walkTopDown()
             .filter { it.isFile }
@@ -191,13 +344,15 @@ class ToolRegistry(
 
         val offset = (obj["offset"]?.jsonPrimitive?.contentOrNull?.toIntOrNull() ?: 1).coerceAtLeast(1)
         val limit = (obj["limit"]?.jsonPrimitive?.contentOrNull?.toIntOrNull() ?: 400).coerceIn(1, 2000)
+        val numbered = obj["numbered"]?.jsonPrimitive?.contentOrNull?.toBooleanStrictOrNull() ?: true
         val lines = file.readLines()
         val selected = lines.drop(offset - 1).take(limit)
         if (selected.isEmpty()) return ToolResult(true, "(no lines in range)")
 
         val text = buildString {
             selected.forEachIndexed { index, line ->
-                append(offset + index).append(": ").append(line).append('\n')
+                if (numbered) append(offset + index).append(": ")
+                append(line).append('\n')
             }
         }
         return ToolResult(true, text.take(MAX_OUTPUT_CHARS))
@@ -209,19 +364,335 @@ class ToolRegistry(
             ?: return ToolResult(false, "ERROR: path is required")
         val content = obj["content"]?.jsonPrimitive?.contentOrNull
             ?: return ToolResult(false, "ERROR: content is required")
-        if (content.length > MAX_WRITE_CHARS) {
-            return ToolResult(false, "ERROR: content is larger than ${MAX_WRITE_CHARS / 1024} KB")
-        }
+        val encoding = obj["encoding"]?.jsonPrimitive?.contentOrNull
+            ?.trim()?.lowercase(Locale.ROOT).orEmpty().ifBlank { "utf8" }
         if (isInternalPath(path)) {
             return ToolResult(false, "ERROR: $path is reserved for the agent; write elsewhere")
+        }
+
+        val bytes: ByteArray
+        when (encoding) {
+            "utf8" -> {
+                val text = content.toByteArray(Charsets.UTF_8)
+                if (content.length > MAX_WRITE_CHARS) {
+                    return ToolResult(
+                        false,
+                        "ERROR: content is ${ProjectFiles.formatSize(text.size.toLong())}, " +
+                            "larger than ${MAX_WRITE_CHARS / 1024} KB",
+                    )
+                }
+                bytes = text
+            }
+            "base64" -> {
+                val decoded = runCatching {
+                    Base64.getDecoder().decode(content.filterNot { it.isWhitespace() })
+                }.getOrElse {
+                    return ToolResult(false, "ERROR: content is not valid base64")
+                }
+                if (decoded.size > MAX_WRITE_BYTES) {
+                    return ToolResult(
+                        false,
+                        "ERROR: decoded content is ${ProjectFiles.formatSize(decoded.size.toLong())}, " +
+                            "larger than ${MAX_WRITE_BYTES / (1024 * 1024)} MB",
+                    )
+                }
+                bytes = decoded
+            }
+            else -> return ToolResult(false, "ERROR: encoding must be utf8 or base64")
         }
 
         val file = PathGuard.resolve(root, path)
         if (file.isDirectory) return ToolResult(false, "ERROR: $path is a directory")
         file.parentFile?.mkdirs()
         backupExisting(file, root)
-        file.writeText(content, Charsets.UTF_8)
-        return ToolResult(true, "Wrote ${content.toByteArray(Charsets.UTF_8).size} bytes to $path")
+        file.writeBytes(bytes)
+        return ToolResult(true, "Wrote ${bytes.size} bytes to $path")
+    }
+
+    /** Replaces an exact snippet; refuses when it is ambiguous and `replace_all` is false. */
+    private fun editFile(args: String, root: File): ToolResult {
+        val obj = parseArgs(args)
+        val path = obj["path"]?.jsonPrimitive?.contentOrNull
+            ?: return ToolResult(false, "ERROR: path is required")
+        val oldString = obj["old_string"]?.jsonPrimitive?.contentOrNull
+            ?: return ToolResult(false, "ERROR: old_string is required")
+        val newString = obj["new_string"]?.jsonPrimitive?.contentOrNull
+            ?: return ToolResult(false, "ERROR: new_string is required")
+        if (oldString.isEmpty()) {
+            return ToolResult(false, "ERROR: old_string must not be empty")
+        }
+        val replaceAll = obj["replace_all"]?.jsonPrimitive?.contentOrNull
+            ?.toBooleanStrictOrNull() ?: false
+        if (isInternalPath(path)) {
+            return ToolResult(false, "ERROR: $path is reserved for the agent; edit elsewhere")
+        }
+
+        val file = PathGuard.resolve(root, path)
+        if (!file.exists()) return ToolResult(false, "ERROR: $path does not exist")
+        if (file.isDirectory) return ToolResult(false, "ERROR: $path is a directory")
+
+        val text = file.readText(Charsets.UTF_8)
+        val occurrences = countOccurrences(text, oldString)
+        if (occurrences == 0) {
+            return ToolResult(false, "ERROR: old_string not found in $path")
+        }
+        if (occurrences > 1 && !replaceAll) {
+            return ToolResult(
+                false,
+                "ERROR: old_string appears $occurrences times; pass replace_all=true " +
+                    "or a longer snippet",
+            )
+        }
+        val updated = if (replaceAll) {
+            text.replace(oldString, newString)
+        } else {
+            text.replaceFirst(oldString, newString)
+        }
+        if (updated.length > MAX_WRITE_CHARS) {
+            return ToolResult(
+                false,
+                "ERROR: resulting content is larger than ${MAX_WRITE_CHARS / 1024} KB",
+            )
+        }
+
+        backupExisting(file, root)
+        file.writeText(updated, Charsets.UTF_8)
+        return ToolResult(true, "Replaced $occurrences occurrence(s) in $path")
+    }
+
+    private fun countOccurrences(text: String, needle: String): Int {
+        var count = 0
+        var index = text.indexOf(needle)
+        while (index >= 0) {
+            count++
+            index = text.indexOf(needle, index + needle.length)
+        }
+        return count
+    }
+
+    /**
+     * Line-by-line regex search. `include` is a simple glob (`*`, `?`) on the file name;
+     * binary files are skipped instead of flooding the output with mojibake.
+     */
+    private fun searchFiles(args: String, root: File): ToolResult {
+        val obj = parseArgs(args)
+        val pattern = obj["pattern"]?.jsonPrimitive?.contentOrNull
+            ?: return ToolResult(false, "ERROR: pattern is required")
+        if (pattern.isEmpty()) return ToolResult(false, "ERROR: pattern is required")
+        val regex = runCatching { Regex(pattern) }.getOrElse { error ->
+            return ToolResult(
+                false,
+                "ERROR: invalid regex \"$pattern\": ${error.message ?: "could not parse"}",
+            )
+        }
+
+        val path = obj["path"]?.jsonPrimitive?.contentOrNull.orEmpty().ifBlank { "." }
+        val start = PathGuard.resolve(root, path)
+        if (!start.exists()) return ToolResult(false, "ERROR: $path does not exist")
+        val maxResults = (obj["max_results"]?.jsonPrimitive?.contentOrNull?.toIntOrNull() ?: 50)
+            .coerceIn(1, 200)
+        val include = obj["include"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
+        val includeRegex = if (include.isEmpty()) {
+            null
+        } else {
+            Regex(globToRegex(include), RegexOption.IGNORE_CASE)
+        }
+
+        val base = root.canonicalFile
+        val files = if (start.isFile) {
+            sequenceOf(start)
+        } else {
+            start.walkTopDown()
+                .onEnter { it.name != INTERNAL_DIR }
+                .filter { it.isFile }
+        }
+
+        val output = StringBuilder()
+        var count = 0
+        for (file in files) {
+            if (count >= maxResults || output.length >= MAX_OUTPUT_CHARS) break
+            if (includeRegex != null && !includeRegex.matches(file.name)) continue
+            if (hasZeroByte(file)) continue
+            val relative = runCatching { file.relativeTo(base).invariantSeparatorsPath }
+                .getOrNull() ?: continue
+            val reader = runCatching { file.bufferedReader() }.getOrNull() ?: continue
+            reader.useLines { lines ->
+                var lineNumber = 0
+                for (line in lines) {
+                    lineNumber++
+                    if (count >= maxResults || output.length >= MAX_OUTPUT_CHARS) {
+                        return@useLines
+                    }
+                    if (!regex.containsMatchIn(line)) continue
+                    output.append(relative).append(':').append(lineNumber).append(": ")
+                        .append(line.take(MAX_SEARCH_LINE_CHARS)).append('\n')
+                    count++
+                }
+            }
+        }
+        return ToolResult(
+            true,
+            output.toString().take(MAX_OUTPUT_CHARS).ifBlank { "(no matches)" },
+        )
+    }
+
+    /** Glob to regex: `*` spans any run of characters, `?` one; everything else literal. */
+    private fun globToRegex(glob: String): String = buildString {
+        append('^')
+        for (character in glob) {
+            when (character) {
+                '*' -> append(".*")
+                '?' -> append('.')
+                else -> append(Regex.escape(character.toString()))
+            }
+        }
+        append('$')
+    }
+
+    private fun statFile(args: String, root: File): ToolResult {
+        val obj = parseArgs(args)
+        val path = obj["path"]?.jsonPrimitive?.contentOrNull
+            ?: return ToolResult(false, "ERROR: path is required")
+        val file = PathGuard.resolve(root, path)
+        if (!file.exists()) return ToolResult(false, "ERROR: $path does not exist")
+
+        val modified = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.ROOT)
+            .format(java.util.Date(file.lastModified()))
+        val text = buildString {
+            append("path: ").append(path).append('\n')
+            append("size: ").append(file.length()).append(" bytes (")
+                .append(ProjectFiles.formatSize(file.length())).append(")\n")
+            append("modified: ").append(modified).append('\n')
+            append("directory: ").append(if (file.isDirectory) "yes" else "no").append('\n')
+            append("binary: ")
+                .append(if (!file.isDirectory && hasZeroByte(file)) "yes" else "no")
+                .append('\n')
+        }
+        return ToolResult(true, text)
+    }
+
+    /** True when the first [MAX_BINARY_PROBE_BYTES] contain a zero byte. */
+    private fun hasZeroByte(file: File): Boolean = runCatching {
+        file.inputStream().use { input ->
+            val buffer = ByteArray(MAX_BINARY_PROBE_BYTES)
+            val read = input.read(buffer)
+            (0 until read).any { buffer[it] == 0.toByte() }
+        }
+    }.getOrDefault(false)
+
+    private fun moveFile(args: String, root: File): ToolResult {
+        val obj = parseArgs(args)
+        val fromPath = obj["from"]?.jsonPrimitive?.contentOrNull
+            ?: return ToolResult(false, "ERROR: from is required")
+        val toPath = obj["to"]?.jsonPrimitive?.contentOrNull
+            ?: return ToolResult(false, "ERROR: to is required")
+        val overwrite = obj["overwrite"]?.jsonPrimitive?.contentOrNull
+            ?.toBooleanStrictOrNull() ?: false
+        val from = PathGuard.resolve(root, fromPath)
+        val to = PathGuard.resolve(root, toPath)
+        if (!from.exists()) return ToolResult(false, "ERROR: $fromPath does not exist")
+        if (from.isDirectory) return ToolResult(false, "ERROR: $fromPath is a directory")
+        if (isInternalPath(toPath)) {
+            return ToolResult(false, "ERROR: $toPath is reserved for the agent")
+        }
+        if (to.isDirectory) return ToolResult(false, "ERROR: $toPath is a directory")
+        if (to.exists() && !overwrite) {
+            return ToolResult(false, "ERROR: $toPath already exists; pass overwrite=true")
+        }
+
+        to.parentFile?.mkdirs()
+        if (to.exists()) backupExisting(to, root)
+        if (!from.renameTo(to)) {
+            val copied = runCatching { from.copyTo(to, overwrite = true) }.isSuccess
+            if (!copied || !from.delete()) {
+                return ToolResult(false, "ERROR: could not move $fromPath to $toPath")
+            }
+        }
+        return ToolResult(true, "Moved $fromPath to $toPath")
+    }
+
+    private fun copyFile(args: String, root: File): ToolResult {
+        val obj = parseArgs(args)
+        val fromPath = obj["from"]?.jsonPrimitive?.contentOrNull
+            ?: return ToolResult(false, "ERROR: from is required")
+        val toPath = obj["to"]?.jsonPrimitive?.contentOrNull
+            ?: return ToolResult(false, "ERROR: to is required")
+        val overwrite = obj["overwrite"]?.jsonPrimitive?.contentOrNull
+            ?.toBooleanStrictOrNull() ?: false
+        val from = PathGuard.resolve(root, fromPath)
+        val to = PathGuard.resolve(root, toPath)
+        if (!from.exists()) return ToolResult(false, "ERROR: $fromPath does not exist")
+        if (from.isDirectory) return ToolResult(false, "ERROR: $fromPath is a directory")
+        if (isInternalPath(toPath)) {
+            return ToolResult(false, "ERROR: $toPath is reserved for the agent")
+        }
+        if (to.isDirectory) return ToolResult(false, "ERROR: $toPath is a directory")
+        if (to.exists() && !overwrite) {
+            return ToolResult(false, "ERROR: $toPath already exists; pass overwrite=true")
+        }
+
+        to.parentFile?.mkdirs()
+        if (to.exists()) backupExisting(to, root)
+        val bytes = runCatching { from.copyTo(to, overwrite = true) }.getOrElse { error ->
+            return ToolResult(false, "ERROR: could not copy $fromPath: ${error.message}")
+        }
+        return ToolResult(true, "Copied $fromPath to $toPath (${bytes.length()} bytes)")
+    }
+
+    private fun deleteFile(args: String, root: File): ToolResult {
+        val obj = parseArgs(args)
+        val path = obj["path"]?.jsonPrimitive?.contentOrNull
+            ?: return ToolResult(false, "ERROR: path is required")
+        val confirm = obj["confirm"]?.jsonPrimitive?.contentOrNull
+            ?.toBooleanStrictOrNull() ?: false
+        if (!confirm) {
+            return ToolResult(false, "ERROR: pass confirm=true to delete $path")
+        }
+        if (isInternalPath(path)) {
+            return ToolResult(false, "ERROR: $path is reserved for the agent")
+        }
+
+        val file = PathGuard.resolve(root, path)
+        if (!file.exists()) return ToolResult(false, "ERROR: $path does not exist")
+        if (file.isDirectory) return ToolResult(false, "ERROR: $path is a directory")
+
+        backupExisting(file, root)
+        if (!file.delete()) return ToolResult(false, "ERROR: could not delete $path")
+        return ToolResult(true, "Deleted $path (backup kept in .koan/backup)")
+    }
+
+    /**
+     * Bounds-only decode: enough to confirm the image is readable without loading pixels.
+     * The bytes themselves are attached by the caller.
+     */
+    private fun viewImage(args: String, root: File): ToolResult {
+        val obj = parseArgs(args)
+        val path = obj["path"]?.jsonPrimitive?.contentOrNull
+            ?: return ToolResult(false, "ERROR: path is required")
+        val mime = when (path.substringAfterLast('.', "").lowercase(Locale.ROOT)) {
+            "png" -> "image/png"
+            "jpg", "jpeg" -> "image/jpeg"
+            "webp" -> "image/webp"
+            else -> return ToolResult(
+                false,
+                "ERROR: $path is not a supported image; use .png, .jpg, .jpeg, or .webp",
+            )
+        }
+
+        val file = PathGuard.resolve(root, path)
+        if (!file.exists()) return ToolResult(false, "ERROR: $path does not exist")
+        if (file.isDirectory) return ToolResult(false, "ERROR: $path is a directory")
+
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        runCatching { BitmapFactory.decodeFile(file.absolutePath, bounds) }
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) {
+            return ToolResult(false, "ERROR: $path is not a readable image")
+        }
+        val sizeKb = String.format(Locale.ROOT, "%.1f", file.length() / 1024.0)
+        return ToolResult(
+            true,
+            "$path: ${bounds.outWidth}x${bounds.outHeight}, $sizeKb KB, $mime",
+        )
     }
 
     /**
@@ -353,7 +824,7 @@ class ToolRegistry(
                 "blocks",
                 buildJsonObject {
                     put("type", "array")
-                    put("description", "Ordered document blocks. Max 200.")
+                    put("description", "Ordered document blocks. Max 400.")
                     put(
                         "items",
                         buildJsonObject {
@@ -381,7 +852,7 @@ class ToolRegistry(
                 "blocks",
                 buildJsonObject {
                     put("type", "array")
-                    put("description", "Ordered document blocks. Max 200.")
+                    put("description", "Ordered document blocks. Max 400.")
                     put(
                         "items",
                         buildJsonObject {
@@ -446,6 +917,10 @@ class ToolRegistry(
         const val MAX_READ_BYTES = 256 * 1024L
         const val MAX_OUTPUT_CHARS = 64_000
         const val MAX_WRITE_CHARS = 256 * 1024
+        const val MAX_WRITE_BYTES = 10 * 1024 * 1024
+        const val MAX_SEARCH_LINE_CHARS = 200
+        const val MAX_BINARY_PROBE_BYTES = 8 * 1024
         const val MAX_PYTHON_CHARS = 20_000
+        const val INTERNAL_DIR = ".koan"
     }
 }

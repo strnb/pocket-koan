@@ -15,7 +15,7 @@ import kotlinx.serialization.json.jsonPrimitive
  */
 object DocBlocks {
 
-    const val MAX_BLOCKS = 200
+    const val MAX_BLOCKS = 400
     const val MAX_TEXT = 20_000
 
     fun parse(raw: JsonArray): List<DocBlock> {
