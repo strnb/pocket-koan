@@ -27,11 +27,14 @@ import app.pocketkoan.ui.theme.PocketKoanTheme
 
 class MainActivity : ComponentActivity() {
 
-    /** Set from an incoming share; the chat picks it up once navigation is ready. */
-    private var pendingShare: SharedText? = null
+    /**
+     * Set from an incoming share and read by the composition, so a share that arrives while
+     * the app is already open navigates instead of being dropped by `recreate()`.
+     */
+    private var pendingShare by mutableStateOf<SharedText?>(null)
 
-    /** Set by the widget action: the activity creates the chat once navigation is ready. */
-    private var deserveNewChat = false
+    /** Set by the widget action and consumed once, so rotation does not create chat after chat. */
+    private var deserveNewChat by mutableStateOf(false)
 
     /** Wraps the base context so the chosen app language wins over the system one. */
     override fun attachBaseContext(newBase: Context) {
@@ -52,6 +55,19 @@ class MainActivity : ComponentActivity() {
             // to the file: otherwise the theme only changes after a restart.
             val prefs = remember { getSharedPreferences("settings", Context.MODE_PRIVATE) }
             var mode by remember { mutableStateOf(ThemeMode.from(prefs.getInt("theme_mode", 0))) }
+            // Decrypting the keystore key on every recomposition costs a cold first frame;
+            // re-check when the screen comes back instead (after onboarding, for example).
+            var hasKey by remember { mutableStateOf(container.hasCredentials()) }
+            val lifecycleOwner = androidx.compose.ui.platform.LocalLifecycleOwner.current
+            DisposableEffect(lifecycleOwner) {
+                val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+                    if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
+                        hasKey = container.hasCredentials()
+                    }
+                }
+                lifecycleOwner.lifecycle.addObserver(observer)
+                onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+            }
             DisposableEffect(prefs) {
                 val listener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
                     if (key == "theme_mode") {
@@ -78,10 +94,11 @@ class MainActivity : ComponentActivity() {
                 ) {
                     AppNav(
                         container = container,
-                        hasKey = container.hasCredentials(),
+                        hasKey = hasKey,
                         pendingShare = pendingShare,
                         createChatOnOpen = deserveNewChat,
                         onSharedConsumed = { pendingShare = null },
+                        onNewChatConsumed = { deserveNewChat = false },
                     )
                 }
             }
@@ -93,17 +110,12 @@ class MainActivity : ComponentActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         when {
-            // The widget opens the app; the chat is created here because a receiver
-            // cannot start an activity from the background on Android 10+.
+            // The widget opens the app; the chat is created from the composition, not in
+            // the receiver, which cannot start an activity from the background.
             intent.action == app.pocketkoan.widget.NewChatWidget.ACTION_NEW_CHAT -> {
                 deserveNewChat = true
-                recreate()
             }
-            ShareIntentReader.read(intent)?.let { shared ->
-                pendingShare = shared
-                recreate()
-                true
-            } == true -> Unit
+            else -> pendingShare = ShareIntentReader.read(intent) ?: pendingShare
         }
     }
 }

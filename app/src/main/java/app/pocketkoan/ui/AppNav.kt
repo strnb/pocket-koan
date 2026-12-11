@@ -50,16 +50,29 @@ fun AppNav(
     /** Widget tap: create a chat in the last project once navigation is ready. */
     createChatOnOpen: Boolean = false,
     onSharedConsumed: () -> Unit = {},
+    onNewChatConsumed: () -> Unit = {},
 ) {
     val nav = rememberNavController()
 
     // The widget cannot start an activity from a broadcast on Android 10+, so the chat is
-    // created here, in the foreground, instead of in the receiver.
-    LaunchedEffect(createChatOnOpen) {
-        if (!createChatOnOpen || !hasKey) return@LaunchedEffect
+    // created here, in the foreground, instead of in the receiver. The flag is consumed
+    // once: leaving it set made a rotation create another empty chat every time.
+    LaunchedEffect(createChatOnOpen, hasKey) {
+        if (!createChatOnOpen) return@LaunchedEffect
+        onNewChatConsumed()
+        if (!hasKey) return@LaunchedEffect
         val project = container.projects.latest() ?: container.projects.create("Pocket Koan")
         val session = container.sessions.create(project.id)
         nav.navigate(Routes.chat(session.id))
+    }
+
+    // A share that arrives while the app is already open used to be dropped because
+    // `recreate()` restored the old back stack. Navigation reacts to the state instead.
+    LaunchedEffect(pendingShare, hasKey) {
+        if (pendingShare == null || !hasKey) return@LaunchedEffect
+        if (nav.currentBackStackEntry == null) return@LaunchedEffect
+        if (nav.currentDestination?.route == Routes.SHARE) return@LaunchedEffect
+        nav.navigate(Routes.SHARE) { launchSingleTop = true }
     }
 
     NavHost(

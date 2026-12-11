@@ -23,19 +23,31 @@ class ShareViewModel(
         val ready: Boolean = false,
         val sessionId: String? = null,
         val projectName: String? = null,
+        val failed: Boolean = false,
     )
 
     var state by mutableStateOf(State())
         private set
 
     init {
-        viewModelScope.launch { prepare() }
+        viewModelScope.launch {
+            // A Room or disk failure used to crash the whole app from an uncaught coroutine.
+            runCatching { prepare() }
+                .onFailure { state = State(failed = true) }
+        }
     }
 
     private suspend fun prepare() {
-        val project = lastProject() ?: container.projects.create(defaultProjectName())
-        val session = container.sessions.observeLatest(project.id).first()
-            ?: container.sessions.create(project.id)
+        val project = container.projects.latest()
+            ?: container.projects.create(defaultProjectName())
+        val latest = container.sessions.observeLatest(project.id).first()
+        // Sharing into a chat that is already answering would leave the text buried behind
+        // the current turn (and looking "interrupted"), so a busy chat gets a new one.
+        val session = if (latest == null || container.runs.state(latest.id).value.running) {
+            container.sessions.create(project.id)
+        } else {
+            latest
+        }
 
         val message = when {
             shared.subject != null && !shared.looksLikeUrl ->
@@ -44,11 +56,12 @@ class ShareViewModel(
         }
         container.sessions.addUserMessage(session.id, message.trim())
 
+        // A shared message that just sits there unanswered opens on the "interrupted"
+        // row. Start the run the user clearly wants.
+        container.runs.startStored(session.id)
+
         state = State(ready = true, sessionId = session.id, projectName = project.name)
     }
-
-    private suspend fun lastProject(): ProjectEntity? =
-        container.projects.observeAll().first().firstOrNull()
 
     private fun defaultProjectName(): String =
         shared.subject?.take(40)?.takeIf { it.isNotBlank() } ?: DEFAULT_PROJECT

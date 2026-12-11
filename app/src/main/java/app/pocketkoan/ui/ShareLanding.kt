@@ -54,19 +54,27 @@ fun ShareLanding(
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        CircularProgressIndicator(strokeWidth = 2.dp)
-        androidx.compose.foundation.layout.Spacer(Modifier.padding(top = 12.dp))
-        Text(
-            text = stringResource(R.string.share_saving),
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        state.projectName?.let { name ->
+        if (state.failed) {
             Text(
-                text = stringResource(R.string.share_project, name),
-                style = MaterialTheme.typography.labelSmall,
+                text = stringResource(R.string.share_failed),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.error,
+            )
+        } else {
+            CircularProgressIndicator(strokeWidth = 2.dp)
+            androidx.compose.foundation.layout.Spacer(Modifier.padding(top = 12.dp))
+            Text(
+                text = stringResource(R.string.share_saving),
+                style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+            state.projectName?.let { name ->
+                Text(
+                    text = stringResource(R.string.share_project, name),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
         }
     }
 }

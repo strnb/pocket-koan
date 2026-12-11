@@ -9,6 +9,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.contentOrNull
@@ -28,29 +29,45 @@ class OpenCodeClient(
     private val http: OkHttpClient = defaultClient(),
     private val provider: () -> ProviderConfig = { ProviderConfig() },
 ) {
+    /**
+     * Streaming calls by chat. Cancelling a coroutine does not unblock a socket read, so
+     * Stop would leave "Working…" up until the read timeout. The call itself must be
+     * cancelled from another thread, which is what [cancel] does.
+     */
+    private val activeCalls = java.util.concurrent.ConcurrentHashMap<String, okhttp3.Call>()
+
+    fun cancel(sessionId: String) {
+        activeCalls.remove(sessionId)?.cancel()
+    }
     suspend fun listModels(apiKey: String): List<ModelInfo> = withContext(Dispatchers.IO) {
-        val body = execute(
-            Request.Builder()
-                .url(provider().modelsUrl)
-                .header("Authorization", "Bearer $apiKey")
-                .header("User-Agent", APP_USER_AGENT)
-                .get()
-                .build(),
-        )
+        // A stalled catalog endpoint must not spin for the client's 10-minute call timeout:
+        // this call runs on the onboarding screen and in the model picker.
+        val body = withTimeout(METADATA_TIMEOUT_MS) {
+            execute(
+                Request.Builder()
+                    .url(provider().modelsUrl)
+                    .header("Authorization", "Bearer $apiKey")
+                    .header("User-Agent", APP_USER_AGENT)
+                    .get()
+                    .build(),
+            )
+        }
         ModelCatalog.parse(body)
     }
 
     suspend fun usage(apiKey: String): UsageReport? = withContext(Dispatchers.IO) {
         val url = provider().usageUrl ?: return@withContext null
         val body = runCatching {
-            execute(
-                Request.Builder()
-                    .url(url)
-                    .header("Authorization", "Bearer $apiKey")
-                    .header("User-Agent", APP_USER_AGENT)
-                    .get()
-                    .build(),
-            )
+            withTimeout(METADATA_TIMEOUT_MS) {
+                execute(
+                    Request.Builder()
+                        .url(url)
+                        .header("Authorization", "Bearer $apiKey")
+                        .header("User-Agent", APP_USER_AGENT)
+                        .get()
+                        .build(),
+                )
+            }
         }.getOrNull() ?: return@withContext null
         val root = runCatching { ApiJson.parseToJsonElement(body).jsonObject }.getOrNull()
             ?: return@withContext null
@@ -109,29 +126,49 @@ class OpenCodeClient(
             .build()
 
         val call = http.newCall(httpRequest)
-        currentCoroutineContext()[Job]?.invokeOnCompletion { call.cancel() }
+        activeCalls[sessionId] = call
+        // Cancelling the coroutine also cancels the call; whichever happens first wins.
+        val registered = currentCoroutineContext()[Job]
+        registered?.invokeOnCompletion { call.cancel() }
 
-        call.execute().use { response ->
-            if (!response.isSuccessful) {
-                val body = runCatching { response.body.string() }.getOrDefault("")
-                emit(
-                    StreamEvent.Failed(
-                        error = ApiException(response.code, parseServerDetail(body)),
-                        retryable = response.code >= 500,
-                    ),
-                )
-                return@use
+        try {
+            call.execute().use { response ->
+                if (!response.isSuccessful) {
+                    val body = runCatching { response.readCapped(ERROR_BODY_LIMIT) }.getOrDefault("")
+                    emit(
+                        StreamEvent.Failed(
+                            error = ApiException(response.code, parseServerDetail(body)),
+                            retryable = response.code >= 500,
+                        ),
+                    )
+                    return@use
+                }
+                val source = response.body.source()
+                val parser = SseParser()
+                var sseBytes = 0L
+                while (true) {
+                    currentCoroutineContext().ensureActive()
+                    val line = runCatching { readSseLine(source) }.getOrElse { error ->
+                        emit(StreamEvent.Failed(ApiException(502, error.message ?: "bad stream"), false))
+                        return@use
+                    } ?: break
+                    sseBytes += line.length + 1
+                    if (sseBytes > MAX_SSE_BYTES) {
+                        emit(StreamEvent.Failed(ApiException(502, "stream is too large"), false))
+                        return@use
+                    }
+                    val event = runCatching { parser.feed(line) }.getOrElse { error ->
+                        emit(StreamEvent.Failed(ApiException(502, error.message ?: "bad stream"), false))
+                        return@use
+                    } ?: continue
+                    if (event == "[DONE]") break
+                    // A malformed chunk must not kill the run: skip it, like the adapter path.
+                    val parsed = runCatching { parseChunk(event) }.getOrNull() ?: continue
+                    emit(parsed)
+                }
             }
-            val source = response.body.source()
-            val parser = SseParser()
-            while (true) {
-                currentCoroutineContext().ensureActive()
-                val line = source.readUtf8Line() ?: break
-                val event = parser.feed(line) ?: continue
-                if (event == "[DONE]") break
-                val parsed = parseChunk(event) ?: continue
-                emit(parsed)
-            }
+        } finally {
+            activeCalls.remove(sessionId, call)
         }
     }.flowOn(Dispatchers.IO)
 
@@ -156,42 +193,59 @@ class OpenCodeClient(
             .build()
 
         val call = http.newCall(httpRequest)
+        activeCalls[sessionId] = call
         currentCoroutineContext()[Job]?.invokeOnCompletion { call.cancel() }
 
-        call.execute().use { response ->
-            if (!response.isSuccessful) {
-                val body = runCatching { response.body.string() }.getOrDefault("")
-                emit(
-                    StreamEvent.Failed(
-                        error = ApiException(response.code, parseServerDetail(body)),
-                        retryable = response.code >= 500,
-                    ),
-                )
-                return@use
-            }
-            val source = response.body.source()
-            val parser = SseParser()
-            while (true) {
-                currentCoroutineContext().ensureActive()
-                val line = source.readUtf8Line() ?: break
-                val event = parser.feed(line) ?: continue
-                if (event == "[DONE]") break
-                // A malformed chunk must not kill the run silently: surface it as a
-                // protocol failure the user can see and retry.
-                val parsed = runCatching { adapter.parse(event) }.getOrElse { error ->
+        try {
+            call.execute().use { response ->
+                if (!response.isSuccessful) {
+                    val body = runCatching { response.readCapped(ERROR_BODY_LIMIT) }.getOrDefault("")
                     emit(
                         StreamEvent.Failed(
-                            error = ApiException(
-                                502,
-                                "protocol error: ${error.message ?: "bad chunk"}",
-                            ),
-                            retryable = false,
+                            error = ApiException(response.code, parseServerDetail(body)),
+                            retryable = response.code >= 500,
                         ),
                     )
-                    continue
+                    return@use
                 }
-                parsed.forEach { emit(it) }
+                val source = response.body.source()
+                val parser = SseParser()
+                var sseBytes = 0L
+                while (true) {
+                    currentCoroutineContext().ensureActive()
+                    val line = runCatching { readSseLine(source) }.getOrElse { error ->
+                        emit(StreamEvent.Failed(ApiException(502, error.message ?: "bad stream"), false))
+                        return@use
+                    } ?: break
+                    sseBytes += line.length + 1
+                    if (sseBytes > MAX_SSE_BYTES) {
+                        emit(StreamEvent.Failed(ApiException(502, "stream is too large"), false))
+                        return@use
+                    }
+                    val event = runCatching { parser.feed(line) }.getOrElse { error ->
+                        emit(StreamEvent.Failed(ApiException(502, error.message ?: "bad stream"), false))
+                        return@use
+                    } ?: continue
+                    if (event == "[DONE]") break
+                    // A malformed chunk must not kill the run silently: surface it as a
+                    // protocol failure the user can see and retry.
+                    val parsed = runCatching { adapter.parse(event) }.getOrElse { error ->
+                        emit(
+                            StreamEvent.Failed(
+                                error = ApiException(
+                                    502,
+                                    "protocol error: ${error.message ?: "bad chunk"}",
+                                ),
+                                retryable = false,
+                            ),
+                        )
+                        continue
+                    }
+                    parsed.forEach { emit(it) }
+                }
             }
+        } finally {
+            activeCalls.remove(sessionId, call)
         }
     }
 
@@ -215,14 +269,16 @@ class OpenCodeClient(
         }
 
         val finishReason = choice?.get("finish_reason")?.jsonPrimitive?.contentOrNull
-        if (finishReason != null) {
-            val usage = root["usage"] as? JsonObject
+        val usage = root["usage"] as? JsonObject
+        // With include_usage the provider sends the counts in a final chunk that has an
+        // empty choices array, so a finish_reason-only check loses them every time.
+        if (finishReason != null || usage != null) {
             return StreamEvent.Completed(
                 promptTokens = usage?.get("prompt_tokens")?.jsonPrimitive?.contentOrNull
                     ?.toIntOrNull() ?: 0,
                 completionTokens = usage?.get("completion_tokens")?.jsonPrimitive?.contentOrNull
                     ?.toIntOrNull() ?: 0,
-                finishReason = finishReason,
+                finishReason = finishReason ?: "",
             )
         }
         return null
@@ -230,7 +286,11 @@ class OpenCodeClient(
 
     private fun execute(request: Request): String {
         http.newCall(request).execute().use { response ->
-            val body = response.body.string()
+            // A broken gateway can answer with gigabytes; the catalog is the only large
+            // body this method legitimately reads, so 4 MB is generous and still bounded.
+            val body = response.readCapped(
+                if (response.isSuccessful) MAX_METADATA_BYTES else ERROR_BODY_LIMIT,
+            )
             if (!response.isSuccessful) {
                 throw ApiException(response.code, parseServerDetail(body))
             }
@@ -238,16 +298,61 @@ class OpenCodeClient(
         }
     }
 
+    /**
+     * One SSE line, bounded. A provider that never sends a newline would otherwise grow
+     * okio's buffer until the process dies; `readUtf8LineStrict` throws once the limit is
+     * crossed, and a clean end of stream returns null.
+     */
+    private fun readSseLine(source: okio.BufferedSource): String? = try {
+        source.readUtf8LineStrict(MAX_SSE_LINE)
+    } catch (eof: java.io.EOFException) {
+        if (eof.message?.contains("limit is") == true) {
+            throw IllegalStateException("SSE line is too long")
+        }
+        null
+    }
+
+    private fun okhttp3.Response.readCapped(limit: Int): String {
+        val out = java.io.ByteArrayOutputStream()
+        val buffer = ByteArray(16 * 1024)
+        body.byteStream().use { stream ->
+            while (out.size() < limit) {
+                val read = stream.read(buffer, 0, minOf(buffer.size, limit - out.size()))
+                if (read <= 0) break
+                out.write(buffer, 0, read)
+            }
+        }
+        return out.toString("UTF-8")
+    }
+
     companion object {
         private val JSON_MEDIA_TYPE = "application/json; charset=utf-8".toMediaType()
 
         private const val ANTHROPIC_DEFAULT_MAX_TOKENS = 8192
+
+        /** A single SSE line, and the whole answer, must fit in memory on a phone. */
+        private const val MAX_SSE_LINE = 1L * 1024 * 1024
+        private const val MAX_SSE_BYTES = 8L * 1024 * 1024
+
+        private const val MAX_METADATA_BYTES = 4 * 1024 * 1024
+        private const val ERROR_BODY_LIMIT = 64 * 1024
+
+        /** Catalog and usage are quick calls; the streaming client has no read timeout. */
+        private const val METADATA_TIMEOUT_MS = 30_000L
 
         fun defaultClient(): OkHttpClient = OkHttpClient.Builder()
             .connectTimeout(20, TimeUnit.SECONDS)
             .readTimeout(0, TimeUnit.MILLISECONDS)
             .writeTimeout(30, TimeUnit.SECONDS)
             .callTimeout(10, TimeUnit.MINUTES)
+            // A redirect is followed below the interceptors, so a 307 to a loopback address
+            // would carry the bearer token and the whole conversation there, and a downgrade
+            // to http would send it in clear text. Neither is worth the convenience.
+            .followRedirects(false)
+            .followSslRedirects(false)
+            // The chat body is a plain string, so OkHttp could re-send it after a connection
+            // reset and the provider would bill the turn twice. Fail and let the user retry.
+            .retryOnConnectionFailure(false)
             // The network security config allows cleartext so a local model server works.
             // This is the second lock: a plain-http request may only leave the app for a
             // loopback or private address, never for a public host carrying a bearer token.

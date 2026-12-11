@@ -221,7 +221,10 @@ class GeminiAdapter : ProtocolAdapter {
                 events.add(
                     StreamEvent.ToolCallDelta(
                         index = index,
-                        id = "call_$index",
+                        // Gemini does not send ids of its own, and a per-request counter
+                        // restarts at call_0: two steps in one chat then carry the same id,
+                        // and history pairs the older result with the newer function name.
+                        id = "call_${java.util.UUID.randomUUID()}",
                         name = (call["name"] as? JsonPrimitive)?.contentOrNull,
                         arguments = call["args"]?.toString() ?: "{}",
                     ),

@@ -20,7 +20,27 @@ sealed interface AgentEvent {
         val outputPreview: String,
     ) : AgentEvent
     data class Failed(val error: RunError) : AgentEvent
+    /** A new model step began; the notification shows its number before any tool runs. */
+    data class StepStarted(val step: Int) : AgentEvent
+    /**
+     * Live progress for the tool [id]: its human name when it starts, then any output
+     * the tool produces while it runs (currently Python's printed lines).
+     */
+    data class ToolProgress(val id: String, val line: String) : AgentEvent
+    /** The model finished with no text and no tool call: an empty turn, not a success. */
+    data object EmptyResponse : AgentEvent
     data object Done : AgentEvent}
+
+/** Short human tool name for the notification and the "Working" row. Unknown names pass through. */
+internal fun toolDisplayName(name: String): String = when (name) {
+    "run_python" -> "Python"
+    "fetch_url", "web_search" -> "Network"
+    "write_file", "edit_file", "read_file", "list_files", "search_files",
+    "stat_file", "move_file", "copy_file", "delete_file" -> "Files"
+    "create_docx", "create_pdf", "read_document" -> "Document"
+    "view_image" -> "Image"
+    else -> name
+}
 
 /**
  * Why a run stopped early. Kept as data, not a finished sentence, so the UI can

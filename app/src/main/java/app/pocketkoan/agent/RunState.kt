@@ -18,7 +18,7 @@ sealed interface RunFailure {
     data class Unexpected(val throwable: Throwable) : RunFailure
 }
 
-enum class LocalReason { NO_KEY, NO_MODEL }
+enum class LocalReason { NO_KEY, NO_MODEL, EMPTY_RESPONSE }
 
 /**
  * Live state of one chat run. It lives in the app container, not in a ViewModel, so
@@ -31,4 +31,18 @@ data class RunState(
     val error: RunFailure? = null,
     /** Epoch millis when the user pressed send; the header timer counts from here. */
     val startedAt: Long = 0L,
+    /**
+     * True once a run has ended in this process, successfully or not. The screen uses it
+     * to tell "the app died mid-run" (no run here, last row is a question) from "this run
+     * just finished and the answer is one frame away from the database".
+     */
+    val finished: Boolean = false,
+    /** The user pressed Stop themselves, so the screen must not blame a crash. */
+    val stoppedByUser: Boolean = false,
+    /** Number of the model step currently running; 0 before the first one starts. */
+    val step: Int = 0,
+    /** Human name of the last tool that started, e.g. "Python"; null before any tool. */
+    val stepLabel: String? = null,
+    /** Newest meaningful progress line, e.g. the last line printed by Python. */
+    val progressLine: String? = null,
 )

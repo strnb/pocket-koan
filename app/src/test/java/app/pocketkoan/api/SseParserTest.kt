@@ -43,4 +43,16 @@ class SseParserTest {
         parser.feed("data: [DONE]")
         assertThat(parser.feed("")).isEqualTo("[DONE]")
     }
+
+    @Test
+    fun refusesAnEventThatGrowsWithoutBound() {
+        // A provider that streams data lines and never a blank line would grow forever.
+        val parser = SseParser()
+        val chunk = "x".repeat(64 * 1024)
+        var refused = false
+        repeat(70) {
+            if (runCatching { parser.feed("data: $chunk") }.isFailure) refused = true
+        }
+        assertThat(refused).isTrue()
+    }
 }

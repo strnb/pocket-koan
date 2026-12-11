@@ -3,6 +3,8 @@ package app.pocketkoan.agent
 import app.pocketkoan.api.ApiErrorKind
 import app.pocketkoan.api.kind
 import app.pocketkoan.data.ProjectRepository
+import app.pocketkoan.data.Memory
+import app.pocketkoan.data.ProjectMemory
 import app.pocketkoan.api.ModelInfo
 import app.pocketkoan.data.SessionRepository
 import app.pocketkoan.data.SettingsStore
@@ -86,8 +88,9 @@ class AgentRuns(
             if (busy) {
                 // The queued turn must carry the mode and rules it was typed under, or a
                 // message written in Plan mode would run as Build with no project rules.
+                // It must not overwrite lastRunOptions, though: Retry still belongs to the
+                // run that is on screen, not to the message waiting behind it.
                 queue(sessionId).add(trimmed, attachments, mode, rules)
-                lastRunOptions[sessionId] = RunOptions(mode, rules)
             }
             busy
         }
@@ -103,6 +106,12 @@ class AgentRuns(
         )
     }
 
+    /**
+     * Runs the stored history without adding a message: used when the question is already
+     * in the database, e.g. a shared text or a retry.
+     */
+    fun startStored(sessionId: String) = retry(sessionId)
+
     /** Re-runs the stored history. The user's last message is already in the database. */
     fun retry(sessionId: String) {
         // Reuse the mode and rules of the previous turn: a retry of a Plan answer must not
@@ -116,11 +125,25 @@ class AgentRuns(
         )
     }
 
+    /** Chats the user stopped themselves, so the screen can show "Stopped", not "crashed". */
+    private val stopRequested = mutableSetOf<String>()
+
     fun stop(sessionId: String) {
         // Stop cancels the queue too: keeping it would surprise the user with a turn
         // they thought they had cancelled.
         queue(sessionId).clear()
-        synchronized(lock) { jobs[sessionId]?.cancel() }
+        synchronized(lock) {
+            val job = jobs[sessionId]
+            // Only a live job counts as a deliberate stop. A finished one must keep its
+            // real outcome (done or failed).
+            if (job != null && job.isActive) {
+                stopRequested.add(sessionId)
+                // Cancelling the coroutine alone cannot unblock a socket read; closing the
+                // call is what actually ends a stalled answer.
+                agent.cancel(sessionId)
+                job.cancel()
+            }
+        }
         // `running` clears when the coroutine unwinds, so the partial answer is saved first.
     }
 
@@ -133,7 +156,6 @@ class AgentRuns(
         mode: AgentMode = AgentMode.BUILD,
         rules: String? = null,
     ): Boolean {
-        synchronized(lock) { lastRunOptions[sessionId] = RunOptions(mode, rules) }
         val model = settings.model
         val state = mutableState(sessionId)
         if (state.value.running) {
@@ -143,7 +165,15 @@ class AgentRuns(
         }
 
         if (model.isBlank()) {
-            state.value = RunState(error = RunFailure.Local(LocalReason.NO_MODEL))
+            state.value = RunState(error = RunFailure.Local(LocalReason.NO_MODEL), finished = true)
+            return false
+        }
+        // Check the key before anything is stored: the caller keeps the typed text when
+        // this returns false, so a turn that cannot run must not leave a question in the
+        // history with no answer behind it.
+        val apiKey = secrets.load(settings.keySlot())
+        if (apiKey.isNullOrBlank()) {
+            state.value = RunState(error = RunFailure.Local(LocalReason.NO_KEY), finished = true)
             return false
         }
 
@@ -153,6 +183,8 @@ class AgentRuns(
                 if (userText != null) queue(sessionId).add(userText, attachments, mode, rules)
                 return true
             }
+            // Only a turn that really starts defines what Retry will replay.
+            lastRunOptions[sessionId] = RunOptions(mode, rules)
             state.value = RunState(running = true, startedAt = System.currentTimeMillis())
             activeRuns++
             // The switch in Settings is the user's choice: honour it instead of always
@@ -164,28 +196,39 @@ class AgentRuns(
                     RunService.start(
                         context,
                         context.getString(app.pocketkoan.R.string.chat_thinking),
+                        sessionId,
                     )
                 }
             }
 
-            jobs[sessionId] = scope.launch {
+            lateinit var job: Job
+            job = scope.launch {
                 val partial = StringBuilder()
+                // The live bubble is rebuilt from one buffer: `streaming + delta` on every
+                // token copies the whole answer each time, which is quadratic on a long one.
+                val liveText = StringBuilder()
+                var emitted = 0
                 var persistedByAgent = false
                 try {
-                    val apiKey = secrets.load(settings.keySlot())
-                    if (apiKey.isNullOrBlank()) {
-                        state.value = state.value.copy(
-                            running = false,
-                            error = RunFailure.Local(LocalReason.NO_KEY),
-                            startedAt = 0,
-                        )
-                        return@launch
-                    }
                     val session = sessions.get(sessionId) ?: return@launch
                     val project = projects.get(session.projectId) ?: return@launch
                     val root = java.io.File(context.filesDir, "projects/${project.dirName}")
                         .apply { mkdirs() }
                     projects.touch(project.id)
+
+                    // The memory switch is checked here, not at send time: turning it off
+                    // must take effect on the very next answer.
+                    val memory = withContext(Dispatchers.IO) {
+                        ProjectMemory.read(root, settings.isMemoryOn(sessionId))
+                    }
+                    val memoryUpdated = withContext(Dispatchers.IO) {
+                        ProjectMemory.file(root)
+                            .takeIf { it.isFile }
+                            ?.lastModified()
+                            ?.let { java.time.Instant.ofEpochMilli(it).atZone(java.time.ZoneId.systemDefault()) }
+                            ?.toLocalDate()
+                            ?.toString()
+                    }
 
                     // Attachment notes go into the stored message so the history keeps the
                     // context; images are request-only.
@@ -211,21 +254,40 @@ class AgentRuns(
                         networkToolsEnabled = settings.networkToolsEnabled,
                         mode = mode,
                         projectRules = rules,
+                        // Read on every run, not once per chat: notes written by the last
+                        // answer must be visible to the next one.
+                        memory = memory?.let { it as? Memory.Text }?.body,
+                        memoryTruncated = (memory as? Memory.Text)?.truncated == true,
+                        memoryUpdated = memoryUpdated,
                         toolAccess = settings.toolAccess,
                     ).collect { event ->
                         when (event) {
+                            // A new model step has no tool yet: fall back to the step number
+                            // instead of leaving the previous tool in the notification.
+                            is AgentEvent.StepStarted -> state.value = state.value.copy(
+                                step = event.step,
+                                stepLabel = null,
+                                progressLine = null,
+                            )
                             is AgentEvent.Text -> {
                                 persistedByAgent = false
                                 partial.append(event.delta)
-                                state.value = state.value.copy(
-                                    streaming = state.value.streaming + event.delta,
-                                )
+                                liveText.append(event.delta)
+                                // Redraw on a growing step instead of every token: a fixed
+                                // 64-char step still copies the whole string thousands of
+                                // times on a long answer.
+                                if (liveText.length - emitted >= maxOf(64, liveText.length / 8)) {
+                                    emitted = liveText.length
+                                    state.value = state.value.copy(streaming = liveText.toString())
+                                }
                             }
                             is AgentEvent.ToolStarted -> {
                                 persistedByAgent = true
                                 partial.clear()
                                 state.value = state.value.copy(
                                     streaming = "",
+                                    stepLabel = toolDisplayName(event.name),
+                                    progressLine = null,
                                     tools = state.value.tools + ToolRun(
                                         id = event.id,
                                         name = event.name,
@@ -233,6 +295,13 @@ class AgentRuns(
                                         status = ToolRun.ToolStatus.RUNNING,
                                     ),
                                 )
+                            }
+                            is AgentEvent.ToolProgress -> {
+                                // The first line for a tool repeats its step label; skip it.
+                                val current = state.value
+                                if (event.line.isNotBlank() && event.line != current.stepLabel) {
+                                    state.value = current.copy(progressLine = event.line)
+                                }
                             }
                             is AgentEvent.ToolFinished -> state.value = state.value.copy(
                                 tools = state.value.tools.map { tool ->
@@ -252,62 +321,105 @@ class AgentRuns(
                             )
                             is AgentEvent.Failed -> {
                                 persistedByAgent = true
-                                state.value = state.value.copy(error = RunFailure.Api(event.error))
-                                val api = (event.error as? RunError.Api)?.exception
-                                // A model can disappear from the plan: refresh the catalog.
-                                if (api?.kind() == ApiErrorKind.NOT_FOUND) {
-                                    runCatching { onModelMissing() }
+                                // A late failure after Stop is just the cancelled call
+                                // unwinding; it must not replace "Stopped" with a red card.
+                                if (job.isActive) {
+                                    state.value = state.value.copy(error = RunFailure.Api(event.error))
+                                    val api = (event.error as? RunError.Api)?.exception
+                                    // A model can disappear from the plan: refresh the catalog.
+                                    if (api?.kind() == ApiErrorKind.NOT_FOUND) {
+                                        runCatching { onModelMissing() }
+                                    }
                                 }
                             }
                             is AgentEvent.Usage, AgentEvent.Done -> persistedByAgent = true
+                            is AgentEvent.EmptyResponse -> {
+                                persistedByAgent = true
+                                state.value = state.value.copy(
+                                    error = RunFailure.Local(LocalReason.EMPTY_RESPONSE),
+                                )
+                            }
                         }
                     }
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (failure: Exception) {
-                    // Cancelling the OkHttp call surfaces as IOException, not CancellationException.
-                    if (currentCoroutineContext().isActive) {
+                    // Cancelling the OkHttp call surfaces as IOException, not
+                    // CancellationException. Only a job that is still live may report it:
+                    // after Stop the same IOException is just the cancelled call unwinding.
+                    if (job.isActive) {
                         state.value = state.value.copy(error = RunFailure.Unexpected(failure))
                     }
                 } finally {
                     // Losing a long derivation on Stop is worse than keeping an incomplete one.
                     if (!persistedByAgent && partial.isNotBlank()) {
                         withContext(NonCancellable) {
-                            sessions.addAssistantMessage(sessionId, partial.toString(), model = model)
-                        }
-                    }
-                    state.value = RunState()
-                    // Removing the job and taking the next turn share one lock with send(),
-                    // so a message typed in this exact moment is either already visible or
-                    // queued for the next turn, never lost.
-                    val next = synchronized(lock) {
-                        jobs.remove(sessionId)
-                        activeRuns = (activeRuns - 1).coerceAtLeast(0)
-                        queue(sessionId).poll()
-                    }
-                    if (next != null) {
-                        // Continue straight into the queued turn; the service keeps running.
-                        start(
-                            sessionId = sessionId,
-                            userText = next.text,
-                            attachments = next.attachments,
-                            mode = next.mode,
-                            rules = next.rules,
-                        )
-                    } else {
-                        synchronized(lock) {
-                            // A chat that has gone quiet no longer needs any state kept.
-                            if (states[sessionId]?.value?.running != true) {
-                                states.remove(sessionId)
-                                if (queues[sessionId]?.size == 0) queues.remove(sessionId)
+                            // The chat may have been deleted mid-run; that must not skip the
+                            // bookkeeping in finishRun.
+                            runCatching {
+                                sessions.addAssistantMessage(sessionId, partial.toString(), model = model)
                             }
-                            if (activeRuns == 0) RunService.stop(context)
                         }
                     }
                 }
             }
+            jobs[sessionId] = job
+            job.invokeOnCompletion { finishRun(sessionId, job) }
         }
         return true
+    }
+
+    /**
+     * Bookkeeping for a finished turn. It runs from [Job.invokeOnCompletion], not from the
+     * coroutine's `finally`, because a job cancelled before it is dispatched never enters
+     * its body: the "Working…" row would then stay up forever.
+     *
+     * The state entry is deliberately kept after the run. The chat screen subscribes once
+     * and would keep listening to a dead flow; removing the entry is what made every run
+     * after the first look like a fresh, never-started chat.
+     */
+    private fun finishRun(sessionId: String, job: Job) {
+        var next: QueuedTurn? = null
+        var stopService = false
+        synchronized(lock) {
+            activeRuns = (activeRuns - 1).coerceAtLeast(0)
+            val wasStopped = stopRequested.remove(sessionId)
+            if (jobs[sessionId] === job) {
+                jobs.remove(sessionId)
+                val state = mutableState(sessionId)
+                val current = state.value
+                state.value = current.copy(
+                    running = false,
+                    streaming = "",
+                    tools = emptyList(),
+                    startedAt = 0L,
+                    step = 0,
+                    stepLabel = null,
+                    progressLine = null,
+                    finished = true,
+                    // Cancelling the HTTP call surfaces as an IOException. A stop the user
+                    // pressed themselves must never be reported as a network failure.
+                    error = if (wasStopped) null else current.error,
+                    stoppedByUser = wasStopped,
+                )
+                // Taking the next turn shares this lock with send(), so a message typed in
+                // this exact moment is either already visible or queued, never lost.
+                next = queue(sessionId).poll()
+            }
+            if (activeRuns == 0) stopService = true
+        }
+        if (next != null) {
+            // Continue straight into the queued turn; the service keeps running.
+            start(
+                sessionId = sessionId,
+                userText = next.text,
+                attachments = next.attachments,
+                mode = next.mode,
+                rules = next.rules,
+            )
+        } else if (stopService) {
+            RunService.stop(context, sessionId)
+        }
     }
 
     /**

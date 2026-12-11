@@ -16,6 +16,13 @@ class SseParser {
             if (hasData) data.append('\n')
             data.append(value)
             hasData = true
+            // A provider that streams data lines without ever sending a blank line would
+            // grow this buffer until the process dies.
+            if (data.length > MAX_EVENT_CHARS) {
+                data.setLength(0)
+                hasData = false
+                throw IllegalStateException("SSE event is too large")
+            }
         }
         return null
     }
@@ -26,5 +33,9 @@ class SseParser {
         data.setLength(0)
         hasData = false
         return value
+    }
+
+    private companion object {
+        const val MAX_EVENT_CHARS = 4 * 1024 * 1024
     }
 }

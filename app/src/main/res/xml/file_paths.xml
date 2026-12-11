@@ -1,5 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!--
+  Only two places are ever handed out through the provider: project files (share/open)
+  and the camera drop folder. The cache root is deliberately absent: it holds extracted
+  document text and Python output, and a URI built from a chat-supplied name would expose
+  them.
+-->
 <paths>
     <files-path name="projects" path="projects/" />
-    <cache-path name="cache" path="." />
+    <cache-path name="camera" path="camera/" />
 </paths>

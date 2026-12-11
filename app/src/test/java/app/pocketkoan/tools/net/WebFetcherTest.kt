@@ -96,8 +96,8 @@ class WebFetcherTest {
         server.enqueue(
             MockResponse.Builder()
                 .code(200)
-                .addHeader("Content-Type", "application/pdf")
-                .body("%PDF-1.4")
+                .addHeader("Content-Type", "image/png")
+                .body("PNG")
                 .build(),
         )
 
@@ -107,8 +107,28 @@ class WebFetcherTest {
         val error = outcome.error
         assertThat(error).isInstanceOf(FetchError.UnsupportedType::class.java)
         val unsupported = error as FetchError.UnsupportedType
-        assertThat(unsupported.mime).isEqualTo("application/pdf")
+        assertThat(unsupported.mime).isEqualTo("image/png")
         assertThat(unsupported.message).contains("attach")
+    }
+
+    @Test
+    fun aPdfIsHandedBackAsBytesForExtraction() {
+        server.enqueue(
+            MockResponse.Builder()
+                .code(200)
+                .addHeader("Content-Type", "application/pdf")
+                .body("%PDF-1.4 test")
+                .build(),
+        )
+
+        val outcome = runBlocking { fetcher().fetch(baseUrl) }
+
+        assertThat(outcome.ok).isTrue()
+        assertThat(outcome.contentType).isEqualTo("application/pdf")
+        // A PDF link is a document: the caller extracts the text layer instead of the
+        // fetcher rejecting it as non-text.
+        assertThat(outcome.binary).isNotNull()
+        assertThat(outcome.text).isEmpty()
     }
 
     @Test

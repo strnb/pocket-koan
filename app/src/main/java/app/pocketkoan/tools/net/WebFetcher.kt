@@ -37,6 +37,8 @@ data class FetchOutcome(
     val upgradedToHttps: Boolean,
     val text: String,
     val error: FetchError? = null,
+    /** Raw bytes for a binary document (a PDF); [text] is empty until it is extracted. */
+    val binary: ByteArray? = null,
 ) {
     companion object {
         fun failure(url: String, error: FetchError): FetchOutcome = FetchOutcome(
@@ -239,6 +241,26 @@ class WebFetcher(
                 }
 
                 val mime = mimeOf(response)
+                if (mime == PDF_TYPE) {
+                    // A PDF link is a document, not a page: hand the bytes back so the
+                    // caller can extract its text layer instead of rejecting the link.
+                    val declared = response.body.contentLength()
+                    if (declared > MAX_PDF_BYTES) return tooLarge(rawUrl, current, upgraded, mime)
+                    val bytes = readCapped(response.body.byteStream(), MAX_PDF_BYTES)
+                        ?: return tooLarge(rawUrl, current, upgraded, mime)
+                    return FetchOutcome(
+                        ok = true,
+                        requestedUrl = rawUrl,
+                        finalUrl = current.toString(),
+                        title = current.encodedPath.substringAfterLast('/').ifBlank { "document.pdf" },
+                        contentType = mime,
+                        bytes = bytes.size,
+                        truncated = false,
+                        upgradedToHttps = upgraded,
+                        text = "",
+                        binary = bytes,
+                    )
+                }
                 if (mime !in ALLOWED_TYPES) {
                     return failed(
                         rawUrl,
@@ -328,8 +350,8 @@ class WebFetcher(
     )
 
     /** Reads at most [maxBytes] + 1 bytes; null means the body crossed the limit. */
-    private fun readCapped(stream: InputStream): ByteArray? {
-        val limit = if (maxBytes >= Int.MAX_VALUE) Int.MAX_VALUE else maxBytes + 1
+    private fun readCapped(stream: InputStream, cap: Int = maxBytes): ByteArray? {
+        val limit = if (cap >= Int.MAX_VALUE) Int.MAX_VALUE else cap + 1
         val out = ByteArrayOutputStream(limit.coerceIn(0, 8 * 1024))
         val buffer = ByteArray(8 * 1024)
         var total = 0
@@ -339,7 +361,7 @@ class WebFetcher(
             out.write(buffer, 0, read)
             total += read
         }
-        return if (total > maxBytes) null else out.toByteArray()
+        return if (total > cap) null else out.toByteArray()
     }
 
     private fun mimeOf(response: Response): String =
@@ -370,6 +392,11 @@ class WebFetcher(
         private val REDIRECT_CODES = setOf(301, 302, 303, 307, 308)
 
         private val HTML_TYPES = setOf("text/html", "application/xhtml+xml")
+
+    private val PDF_TYPE = "application/pdf"
+
+    /** PDFBox is fed untrusted bytes here, so a document from a link stays small. */
+    private val MAX_PDF_BYTES = 16 * 1024 * 1024
 
         private val ALLOWED_TYPES = HTML_TYPES + setOf(
             "text/plain",

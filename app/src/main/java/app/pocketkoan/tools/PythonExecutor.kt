@@ -5,6 +5,12 @@ import com.chaquo.python.Python
 import com.chaquo.python.android.AndroidPlatform
 import java.io.File
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.channels.BufferOverflow
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.Json
@@ -21,6 +27,9 @@ data class PythonResult(
     val session: String = "",
 )
 
+/** One printed line from a running Python tool, tagged with the caller's folder. */
+data class PythonProgress(val scope: String, val line: String)
+
 /**
  * Executes model-generated Python. Implemented by Chaquopy on device.
  *
@@ -36,6 +45,7 @@ interface PythonExecutor {
      * @param timeoutSeconds Wall-clock limit in seconds, clamped to 1..300.
      * @param cwd Folder to execute in. The scratch folder is used when null or missing.
      * @param session Namespace name reused between calls; `"new"` starts a fresh namespace.
+     * @param onProgress Called with the newest printed line while the run is executing.
      */
     suspend fun run(
         code: String,
@@ -43,6 +53,7 @@ interface PythonExecutor {
         timeoutSeconds: Int,
         cwd: File? = null,
         session: String = "default",
+        onProgress: (String) -> Unit = {},
     ): PythonResult
 
     /**
@@ -50,6 +61,23 @@ interface PythonExecutor {
      * The result is cached after the first call and is empty when Python cannot be started.
      */
     suspend fun availableModules(): List<String>
+
+    companion object {
+        private val _progress = MutableSharedFlow<PythonProgress>(
+            extraBufferCapacity = 16,
+            onBufferOverflow = BufferOverflow.DROP_OLDEST,
+        )
+
+        /**
+         * Process-wide stream of Python output. ToolRegistry cannot take a callback, so
+         * the executor publishes here and AgentLoop collects it while `run_python` runs.
+         */
+        val progress: SharedFlow<PythonProgress> = _progress
+
+        internal fun publishProgress(scope: String, line: String) {
+            _progress.tryEmit(PythonProgress(scope, line))
+        }
+    }
 }
 
 class ChaquopyExecutor(private val context: Context) : PythonExecutor {
@@ -66,25 +94,65 @@ class ChaquopyExecutor(private val context: Context) : PythonExecutor {
         timeoutSeconds: Int,
         cwd: File?,
         session: String,
+        onProgress: (String) -> Unit,
     ): PythonResult = withContext(Dispatchers.IO) {
         val seconds = timeoutSeconds.coerceIn(1, 300)
+        // Python rewrites this file at least every 500 ms; the poller below reads it.
+        // It lives in cacheDir, not workdir, so ToolRegistry does not report it as a
+        // file the model created.
+        val progressFile = runCatching {
+            File.createTempFile("koan-progress", ".txt", context.cacheDir)
+        }.getOrNull()
         // The JVM timeout is a backstop: the Python watchdog handles normal cases.
-        withTimeout((seconds + 20) * 1000L) {
-            startOnce()
-            val raw = Python.getInstance()
-                .getModule("koan_runner")
-                .callAttr(
-                    "run",
-                    code,
-                    workdir.absolutePath,
-                    seconds.toDouble(),
-                    cwd?.absolutePath ?: "",
-                    session,
-                )
-                .toString()
-            parse(raw, session)
+        try {
+            withTimeout((seconds + 20) * 1000L) {
+                startOnce()
+                val scope = cwd?.absolutePath ?: workdir.absolutePath
+                val raw = coroutineScope {
+                    val call = async(Dispatchers.IO) {
+                        Python.getInstance()
+                            .getModule("koan_runner")
+                            .callAttr(
+                                "run",
+                                code,
+                                workdir.absolutePath,
+                                seconds.toDouble(),
+                                cwd?.absolutePath ?: "",
+                                session,
+                                progressFile?.absolutePath ?: "",
+                            )
+                            .toString()
+                    }
+                    var last = ""
+                    while (!call.isCompleted) {
+                        delay(PROGRESS_POLL_MS)
+                        val line = newestLine(progressFile) ?: continue
+                        if (line == last) continue
+                        last = line
+                        onProgress(line)
+                        PythonExecutor.publishProgress(scope, line)
+                    }
+                    // Catch a line printed just before the process ended.
+                    newestLine(progressFile)?.takeIf { it != last }?.let { line ->
+                        onProgress(line)
+                        PythonExecutor.publishProgress(scope, line)
+                    }
+                    call.await()
+                }
+                parse(raw, session)
+            }
+        } finally {
+            progressFile?.delete()
         }
     }
+
+    /** Newest non-blank line in the progress dump, or null before the first write. */
+    private fun newestLine(file: File?): String? = runCatching {
+        file?.takeIf { it.exists() }?.readText()
+            ?.lineSequence()
+            ?.map { it.trim() }
+            ?.lastOrNull { it.isNotEmpty() }
+    }.getOrNull()
 
     override suspend fun availableModules(): List<String> = withContext(Dispatchers.IO) {
         cachedModules ?: synchronized(modulesLock) {
@@ -117,5 +185,9 @@ class ChaquopyExecutor(private val context: Context) : PythonExecutor {
         synchronized(lock) {
             if (!Python.isStarted()) Python.start(AndroidPlatform(context))
         }
+    }
+
+    private companion object {
+        const val PROGRESS_POLL_MS = 500L
     }
 }

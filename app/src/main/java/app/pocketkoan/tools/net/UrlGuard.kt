@@ -139,6 +139,17 @@ object UrlGuard {
         if ((first and 0xFE) == 0xFC) return false            // fc00::/7
         if (first == 0xFE && (second and 0xC0) == 0x80) return false // fe80::/10
         if (first == 0xFF) return false                       // ff00::/8
+        // Forms that carry an IPv4 address in the last four bytes: v4-compatible ::a.b.c.d,
+        // 6to4 2002:V4::/16 and NAT64 64:ff9b::/96. A stack that translates them reaches
+        // whatever the embedded v4 points at, so the embedded address decides.
+        val v4Compatible = (0..11).all { bytes[it].toInt() == 0 }
+        val sixToFour = first == 0x20 && second == 0x02
+        val nat64 = first == 0x00 && second == 0x64 &&
+            (2..3).all { bytes[it].toInt() == 0xFF } &&
+            bytes[4].u() == 0x9B && (5..11).all { bytes[it].toInt() == 0 }
+        if (v4Compatible || sixToFour || nat64) {
+            return isPublicIpv4(bytes.copyOfRange(12, 16))
+        }
         return true
     }
 

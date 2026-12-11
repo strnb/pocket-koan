@@ -234,11 +234,14 @@ class GeminiAdapterTest {
         val first = events[1] as StreamEvent.ToolCallDelta
         val second = events[2] as StreamEvent.ToolCallDelta
         assertThat(first.index).isEqualTo(0)
-        assertThat(first.id).isEqualTo("call_0")
+        // Ids are unique per call, not a per-request counter: two steps used to reuse
+        // call_0 and history paired the older result with the newer function name.
+        assertThat(first.id).isNotEmpty()
+        assertThat(first.id).isNotEqualTo(second.id)
         assertThat(first.name).isEqualTo("read_file")
         assertThat(first.arguments).isEqualTo("""{"path":"a.txt"}""")
         assertThat(second.index).isEqualTo(1)
-        assertThat(second.id).isEqualTo("call_1")
+        assertThat(second.id).isNotEmpty()
     }
 
     @Test

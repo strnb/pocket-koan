@@ -27,6 +27,10 @@ MAX_OUTPUT = 32_000
 HEAD_OUTPUT = 8_000
 OUTPUT_FILE = "output.txt"
 
+# Live progress for the chat notification: stdout/stderr lines are mirrored here.
+PROGRESS_MAX_BYTES = 8 * 1024
+PROGRESS_INTERVAL_S = 0.5
+
 # Soft ceiling for the whole app process. Peak RSS is only readable, not settable, so this
 # aborts a runaway allocation instead of letting the system kill the app mid-chat.
 MAX_RSS_KB = 900 * 1024
@@ -85,6 +89,57 @@ _MODULES_LOCK = threading.Lock()
 
 class _Timeout(BaseException):
     """Cooperative timeout; BaseException so user ``except Exception`` cannot eat it."""
+
+
+class _ProgressSink:
+    """Mirrors the last 8 KB of output to a file the JVM polls for notification text.
+
+    The file is rewritten, never appended, so it cannot grow while a chatty script runs.
+    Writing at most every PROGRESS_INTERVAL_S keeps the I/O cost off the hot print path.
+    """
+
+    def __init__(self, path):
+        self._path = path
+        self._buffer = b""
+        self._lock = threading.Lock()
+        self._last = 0.0
+
+    def feed(self, text):
+        if not self._path or not text:
+            return
+        data = text.encode("utf-8", "replace")
+        with self._lock:
+            self._buffer = (self._buffer + data)[-PROGRESS_MAX_BYTES:]
+            now = time.monotonic()
+            if now - self._last >= PROGRESS_INTERVAL_S:
+                self._write(now)
+
+    def flush(self):
+        if not self._path:
+            return
+        with self._lock:
+            self._write(time.monotonic())
+
+    def _write(self, now):
+        try:
+            with open(self._path, "wb") as handle:
+                handle.write(self._buffer)
+        except OSError:
+            pass
+        self._last = now
+
+
+class _Capture(io.StringIO):
+    """Captured output that also feeds the optional progress sink."""
+
+    def __init__(self, sink):
+        super().__init__()
+        self._sink = sink
+
+    def write(self, text):
+        if self._sink is not None:
+            self._sink.feed(text)
+        return super().write(text)
 
 
 def _peak_memory_exceeded():
@@ -284,13 +339,22 @@ def _limit_output(text, workdir):
         )
 
 
-def run(code, workdir, timeout_s=DEFAULT_TIMEOUT_S, cwd=None, session="default"):
+def run(
+    code,
+    workdir,
+    timeout_s=DEFAULT_TIMEOUT_S,
+    cwd=None,
+    session="default",
+    progress_file=None,
+):
     """Executes `code` and returns a JSON string: ok, output, duration_ms, session.
 
     `workdir` is the scratch folder for this call (created if missing) and becomes HOME.
     `cwd`, when it names an existing directory, is the working directory for the call;
     otherwise the scratch folder is used. `session` names the persistent namespace;
-    passing "new" starts from a fresh namespace each time.
+    passing "new" starts from a fresh namespace each time. When `progress_file` (or
+    KOAN_PROGRESS_FILE) is set, the last 8 KB of output is mirrored there while the run
+    executes, so the app can show live progress.
     """
     started = time.monotonic()
     try:
@@ -306,9 +370,12 @@ def run(code, workdir, timeout_s=DEFAULT_TIMEOUT_S, cwd=None, session="default")
     os.makedirs(workdir, exist_ok=True)
     session_name = str(session or "default").strip() or "default"
 
+    progress_path = progress_file or os.environ.get("KOAN_PROGRESS_FILE") or ""
+    progress = _ProgressSink(progress_path) if progress_path else None
+
     with _LOCK:
         namespace = _session_namespace(session_name)
-        capture_out, capture_err = io.StringIO(), io.StringIO()
+        capture_out, capture_err = _Capture(progress), _Capture(progress)
         previous_stdout, previous_stderr = sys.stdout, sys.stderr
         previous_home = os.environ.get("HOME")
         previous_cwd = os.getcwd()
@@ -353,6 +420,8 @@ def run(code, workdir, timeout_s=DEFAULT_TIMEOUT_S, cwd=None, session="default")
                 os.environ.pop("HOME", None)
             else:
                 os.environ["HOME"] = previous_home
+            if progress is not None:
+                progress.flush()
 
         pieces = []
         out = capture_out.getvalue()
