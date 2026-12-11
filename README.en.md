@@ -44,7 +44,7 @@ Releases and keeps it updated — no Chrome, no manual download for every releas
 
 ### APK by hand
 
-`PocketKoan-0.5.0-arm64.apk` — 49.7 MB, signed, with a SHA-256 file next to it.
+`PocketKoan-0.5.0-arm64.apk` — 55.9 MB, signed, with a SHA-256 file next to it.
 
 1. Open the release page on your phone and download the APK.
 2. Open the file and allow installs from this source.
@@ -141,7 +141,7 @@ Full plan: [`docs/plan.md`](docs/plan.md).
 - Only models on your subscription are available. OpenCode's free models are not open to
   third-party clients (HTTP 403). Pay-as-you-go is not supported yet.
 - Go and Go Plus behave the same: both go through the `/inference/go` gateway.
-- The APK bundles Python and SymPy: **49.7 MB** for arm64 in a release build
+- The APK bundles Python and SymPy: **55.9 MB** for arm64 in a release build
   (`-Pabi=arm64-v8a`). That is the price of exact math on device and the bundled ML Kit
   OCR model.
 
