@@ -33,5 +33,15 @@ class CameraStore(private val context: Context) {
         runCatching { target.file.delete() }
     }
 
+    /**
+     * Rebuilds a target from its path after the activity was recreated while the system
+     * camera was open; the result callback would otherwise see a null target and drop
+     * the photo.
+     */
+    fun restore(path: String): CameraTarget? = runCatching {
+        val file = File(path)
+        CameraTarget(FileProvider.getUriForFile(context, authority(), file), file)
+    }.getOrNull()
+
     private fun authority(): String = "${context.packageName}.files"
 }

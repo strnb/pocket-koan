@@ -85,6 +85,7 @@ class ToolRegistryTest {
             "view_image",
             "create_docx",
             "create_pdf",
+            "read_document",
         )
     }
 

@@ -16,16 +16,34 @@ object FileContent {
     const val MAX_PREVIEW_CHARS = 20_000
 
     fun docxText(file: File, limit: Int = MAX_PREVIEW_CHARS): String? = runCatching {
+        // A DOCX is a zip: the entry size is untrusted and the compressed file can be tiny
+        // while the XML inside is gigabytes. Read the entry through a cap.
+        if (file.length() > MAX_DOCX_BYTES) return@runCatching null
         ZipInputStream(file.inputStream().buffered()).use { zip ->
             while (true) {
                 val entry = zip.nextEntry ?: break
                 if (entry.name == "word/document.xml") {
-                    return@runCatching toText(String(zip.readBytes(), Charsets.UTF_8), limit)
+                    val xml = String(readCapped(zip, MAX_XML_BYTES), Charsets.UTF_8)
+                    return@runCatching toText(xml, limit)
                 }
             }
             null
         }
     }.getOrNull()
+
+    private fun readCapped(input: java.io.InputStream, limit: Int): ByteArray {
+        val out = java.io.ByteArrayOutputStream(8 * 1024)
+        val buffer = ByteArray(8 * 1024)
+        var total = 0
+        while (true) {
+            val read = input.read(buffer)
+            if (read < 0) break
+            total += read
+            if (total > limit) throw IllegalStateException("document entry is too large")
+            out.write(buffer, 0, read)
+        }
+        return out.toByteArray()
+    }
 
     fun text(file: File, limit: Int = MAX_PREVIEW_CHARS): String? = runCatching {
         if (file.length() > MAX_TEXT_BYTES) return@runCatching null
@@ -60,4 +78,6 @@ object FileContent {
     }
 
     private const val MAX_TEXT_BYTES = 2L * 1024 * 1024
+    private const val MAX_DOCX_BYTES = 40L * 1024 * 1024
+    private const val MAX_XML_BYTES = 8 * 1024 * 1024
 }

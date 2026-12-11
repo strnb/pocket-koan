@@ -40,6 +40,7 @@ val READ_ONLY_TOOLS = setOf(
     "stat_file",
     "search_files",
     "view_image",
+    "read_document",
 )
 
 /** Tools that change the project folder. */

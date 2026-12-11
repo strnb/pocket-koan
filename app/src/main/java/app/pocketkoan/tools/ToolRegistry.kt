@@ -1,10 +1,13 @@
 package app.pocketkoan.tools
 
+import android.content.Context
 import android.graphics.BitmapFactory
 import app.pocketkoan.api.ApiJson
 import app.pocketkoan.api.WireTool
 import app.pocketkoan.api.WireToolSpec
 import app.pocketkoan.files.DocBlocks
+import app.pocketkoan.files.DocResult
+import app.pocketkoan.files.DocumentText
 import app.pocketkoan.files.PdfWriter
 import app.pocketkoan.files.DocxWriter
 import app.pocketkoan.files.ProjectFiles
@@ -35,6 +38,7 @@ data class ToolResult(val ok: Boolean, val output: String)
 class ToolRegistry(
     private val python: PythonExecutor? = null,
     private val web: WebTools? = null,
+    private val context: Context? = null,
 ) {
     val specs: List<WireTool> = buildList {
         add(
@@ -230,6 +234,7 @@ class ToolRegistry(
         }
         add(createDocxTool())
         add(createPdfTool())
+        add(readDocumentTool())
         if (web?.hasFetcher == true) add(fetchUrlTool())
         if (web?.hasSearch == true) add(webSearchTool())
     }
@@ -250,6 +255,7 @@ class ToolRegistry(
                 "run_python" -> runPython(argumentsJson, root)
                 "create_docx" -> createDocx(argumentsJson, root)
                 "create_pdf" -> createPdf(argumentsJson, root)
+                "read_document" -> readDocument(argumentsJson, root)
                 "fetch_url" -> fetchUrl(argumentsJson)
                 "web_search" -> webSearch(argumentsJson)
                 else -> ToolResult(false, "ERROR: unknown tool \"$name\"")
@@ -782,6 +788,100 @@ class ToolRegistry(
         )
     }
 
+    /** Text of a PDF or office document. PDF needs the app context for PDFBox assets. */
+    private suspend fun readDocument(args: String, root: File): ToolResult {
+        val obj = parseArgs(args)
+        val path = obj["path"]?.jsonPrimitive?.contentOrNull
+            ?: return ToolResult(false, "ERROR: path is required")
+        val extension = path.substringAfterLast('.', "").lowercase(Locale.ROOT)
+        if (extension !in DocumentText.supported) {
+            return ToolResult(
+                false,
+                "ERROR: $path is not a supported document; use pdf, docx, xlsx, odt or pptx",
+            )
+        }
+        val file = PathGuard.resolve(root, path)
+        if (!file.exists()) return ToolResult(false, "ERROR: $path does not exist")
+        if (file.isDirectory) return ToolResult(false, "ERROR: $path is a directory")
+
+        val maxChars = (obj["max_chars"]?.jsonPrimitive?.contentOrNull?.toIntOrNull()
+            ?: DocumentText.DEFAULT_MAX_CHARS).coerceIn(1_000, MAX_DOCUMENT_CHARS)
+        val (firstPage, lastPage) = pageRange(obj["pages"]?.jsonPrimitive?.contentOrNull)
+
+        val result = if (extension == "pdf") {
+            val appContext = context
+                ?: return ToolResult(false, "ERROR: PDF reading is unavailable")
+            DocumentText.extract(
+                context = appContext,
+                file = file,
+                cacheDir = File(root, ".koan/cache").apply { mkdirs() },
+                maxPages = lastPage - firstPage + 1,
+                maxChars = maxChars,
+                firstPage = firstPage,
+            )
+        } else {
+            DocumentText.extractOffice(file, maxChars)
+        }
+
+        return when (result) {
+            is DocResult.Text -> {
+                if (result.text.isBlank()) {
+                    return ToolResult(false, "ERROR: no text found on the requested pages")
+                }
+                val header = buildString {
+                    append("[document] ").append(file.name)
+                    if (result.pages != null) {
+                        append(" — ").append(result.pages).append(" page(s)")
+                        result.totalPages?.let { append(" of ").append(it) }
+                    }
+                    if (result.truncatedTo != null) {
+                        append('\n')
+                        if (result.truncatedTo.isBlank()) {
+                            append("Text truncated to ").append(maxChars).append(" characters.")
+                        } else {
+                            append("Text truncated; the full text is in ")
+                                .append(result.truncatedTo)
+                        }
+                    }
+                }
+                ToolResult(true, (header + "\n\n" + result.text).take(MAX_OUTPUT_CHARS))
+            }
+            DocResult.NoTextLayer -> ToolResult(
+                false,
+                "ERROR: ${file.name} has no text layer; this PDF is a scan. OCR reads Latin only.",
+            )
+            DocResult.Encrypted -> ToolResult(
+                false,
+                "ERROR: ${file.name} is password-protected and cannot be opened",
+            )
+            DocResult.Broken -> ToolResult(
+                false,
+                "ERROR: ${file.name} is damaged and could not be read",
+            )
+            DocResult.Unsupported -> ToolResult(
+                false,
+                "ERROR: ${file.name} is not a supported document",
+            )
+        }
+    }
+
+    /** `"3"` reads one page, `"1-20"` a range; anything else falls back to the first 20. */
+    private fun pageRange(value: String?): Pair<Int, Int> {
+        val raw = value?.trim().orEmpty()
+        if (raw.isEmpty()) return 1 to DocumentText.DEFAULT_MAX_PAGES
+        val parsed = runCatching {
+            if (raw.contains('-')) {
+                val (start, end) = raw.split('-', limit = 2)
+                start.trim().toInt() to end.trim().toInt()
+            } else {
+                raw.toInt().let { it to it }
+            }
+        }.getOrNull() ?: return 1 to DocumentText.DEFAULT_MAX_PAGES
+        val first = parsed.first.coerceIn(1, MAX_DOC_PAGES)
+        val last = parsed.second.coerceIn(first, MAX_DOC_PAGES)
+        return first to last
+    }
+
     private fun parseArgs(raw: String): JsonObject = runCatching {
         ApiJson.parseToJsonElement(raw.ifBlank { "{}" }).jsonObject
     }.getOrDefault(JsonObject(emptyMap()))
@@ -866,6 +966,33 @@ class ToolRegistry(
         required = listOf("path", "blocks"),
     )
 
+    private fun readDocumentTool(): WireTool = tool(
+        name = "read_document",
+        description = "Read the text of a PDF, DOCX, XLSX, ODT or PPTX file in the project. " +
+            "Returns the text with page, slide and sheet markers. PDF scans without a text " +
+            "layer cannot be read; OCR is Latin-only. Use pages to read part of a long PDF.",
+        properties = buildJsonObject {
+            put("path", prop("string", "Document path relative to the project root."))
+            put(
+                "pages",
+                prop(
+                    "string",
+                    "PDF pages: a range like \"1-20\" or one page like \"3\". " +
+                        "Defaults to the first 20 pages.",
+                ),
+            )
+            put(
+                "max_chars",
+                prop(
+                    "integer",
+                    "Text limit, 1000-${MAX_DOCUMENT_CHARS}. Defaults to " +
+                        "${DocumentText.DEFAULT_MAX_CHARS}.",
+                ),
+            )
+        },
+        required = listOf("path"),
+    )
+
     private fun fetchUrlTool(): WireTool = tool(
         name = "fetch_url",
         description = "Read one public web page over HTTPS and return its main text. Use it " +
@@ -921,6 +1048,8 @@ class ToolRegistry(
         const val MAX_SEARCH_LINE_CHARS = 200
         const val MAX_BINARY_PROBE_BYTES = 8 * 1024
         const val MAX_PYTHON_CHARS = 20_000
+        const val MAX_DOCUMENT_CHARS = 60_000
+        const val MAX_DOC_PAGES = 100
         const val INTERNAL_DIR = ".koan"
     }
 }

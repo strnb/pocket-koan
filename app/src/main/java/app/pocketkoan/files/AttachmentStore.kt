@@ -141,7 +141,15 @@ class AttachmentStore(private val context: Context) {
         }.getOrNull()
 
         private fun dataUrl(file: File): String? = runCatching {
-            val bitmap = BitmapFactory.decodeFile(file.absolutePath) ?: return null
+            // Decode at a sample size instead of full resolution: a 12 MP photo is ~48 MB
+            // as an ARGB bitmap, and four of them in one message can kill the app.
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeFile(file.absolutePath, bounds)
+            var sample = 1
+            val longest = maxOf(bounds.outWidth, bounds.outHeight)
+            while (longest / (sample * 2) >= 1_536) sample *= 2
+            val options = BitmapFactory.Options().apply { inSampleSize = sample }
+            val bitmap = BitmapFactory.decodeFile(file.absolutePath, options) ?: return null
             dataUrl(bitmap)
         }.getOrNull()
 
