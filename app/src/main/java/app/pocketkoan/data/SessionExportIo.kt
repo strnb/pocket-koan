@@ -34,7 +34,7 @@ class SessionExportIo(private val context: Context) {
             now = java.time.Instant.now(),
         )
         runCatching {
-            context.contentResolver.openOutputStream(uri)?.use { stream ->
+            context.contentResolver.openOutputStream(uri, "wt")?.use { stream ->
                 stream.write(payload.toByteArray(Charsets.UTF_8))
             } ?: error("the file could not be opened for writing")
             WriteResult.Ok(

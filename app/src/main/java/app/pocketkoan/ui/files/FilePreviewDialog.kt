@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
@@ -24,6 +23,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -71,6 +71,7 @@ fun FilePreviewDialog(
         Surface(
             modifier = Modifier
                 .fillMaxWidth()
+                .fillMaxHeight(0.9f)
                 .padding(12.dp),
             shape = RoundedCornerShape(14.dp),
             color = MaterialTheme.colorScheme.surface,
@@ -101,7 +102,7 @@ fun FilePreviewDialog(
                 Surface(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .heightIn(max = 460.dp),
+                        .weight(1f),
                     shape = RoundedCornerShape(10.dp),
                     color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
                 ) {
@@ -254,24 +255,27 @@ private const val PREVIEW_PAGE_LIMIT = 20
 
 @Composable
 private fun TextPreviewBody(file: File) {
-    val text by produceState<String?>(initialValue = null, file) {
+    // A distinct loading value: `null` means "the read failed", so starting at null made
+    // every preview flash "Could not read this file" before the text arrived.
+    val text by produceState<Any>(initialValue = LOADING, file) {
         value = withContext(Dispatchers.IO) {
             if (FileKinds.extension(file.name) == "docx") {
                 FileContent.docxText(file)
             } else {
                 FileContent.text(file)
-            }
+            } ?: FAILED
         }
     }
     val body = text
     when {
-        body == null -> Text(
+        body === LOADING -> Loading()
+        body === FAILED -> Text(
             text = stringResource(R.string.preview_failed),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(12.dp),
         )
-        body.isBlank() -> Text(
+        (body as? String).isNullOrBlank() -> Text(
             text = stringResource(R.string.preview_empty),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -290,6 +294,9 @@ private fun TextPreviewBody(file: File) {
         }
     }
 }
+
+private val LOADING = Any()
+private val FAILED = Any()
 
 @Composable
 private fun Unsupported() {

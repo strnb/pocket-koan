@@ -46,7 +46,11 @@ fun SkillsSheet(
         containerColor = MaterialTheme.colorScheme.surface,
     ) {
         Column(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 24.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .fillMaxHeight(0.9f)
+                .padding(horizontal = 16.dp)
+                .padding(bottom = 24.dp),
         ) {
             Text(stringResource(R.string.skills_title), style = MaterialTheme.typography.titleLarge)
             Text(
@@ -55,9 +59,18 @@ fun SkillsSheet(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             Spacer(Modifier.height(12.dp))
+            // The folder is private storage, so this dialog is the only way a normal user
+            // can create a skill; without it the feature is unreachable.
+            OutlinedButton(
+                onClick = { adding = true },
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text(stringResource(R.string.skills_add))
+            }
+            Spacer(Modifier.height(12.dp))
             if (skills.isEmpty()) {
                 Box(
-                    modifier = Modifier.fillMaxWidth().padding(vertical = 32.dp),
+                    modifier = Modifier.fillMaxWidth().weight(1f),
                     contentAlignment = Alignment.Center,
                 ) {
                     Text(
@@ -69,7 +82,7 @@ fun SkillsSheet(
                 }
             } else {
                 LazyColumn(
-                    modifier = Modifier.heightIn(max = 420.dp),
+                    modifier = Modifier.weight(1f),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     items(skills, key = { it.id }) { skill ->
@@ -83,15 +96,6 @@ fun SkillsSheet(
                         )
                     }
                 }
-            }
-            Spacer(Modifier.height(12.dp))
-            // The folder is private storage, so this dialog is the only way a normal user
-            // can create a skill; without it the feature is unreachable.
-            OutlinedButton(
-                onClick = { adding = true },
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Text(stringResource(R.string.skills_add))
             }
         }
     }
@@ -125,8 +129,11 @@ fun SkillsSheet(
             },
             confirmButton = {
                 TextButton(
+                    // A save that silently does nothing is worse than a disabled button:
+                    // the user cannot tell whether the tap registered.
+                    enabled = name.isNotBlank() && body.isNotBlank(),
                     onClick = {
-                        if (name.isNotBlank() && body.isNotBlank()) onAdd(name.trim(), body.trim())
+                        onAdd(name.trim(), body.trim())
                         adding = false
                     },
                 ) {

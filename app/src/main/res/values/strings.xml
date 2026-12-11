@@ -55,12 +55,14 @@
     <string name="error_step_limit">The agent hit its step limit. Narrow the task.</string>
     <string name="error_no_key">The API key is missing. Open Settings.</string>
     <string name="error_no_model">Choose a model in Settings.</string>
+    <string name="error_empty_response">The model returned an empty answer. Send again or switch models.</string>
     <string name="error_empty_models">The key was accepted, but no models are available for it.</string>
     <string name="models_title">Models</string>
     <string name="models_search">Search models</string>
     <string name="models_clear">Clear search</string>
     <string name="models_empty">No models match.</string>
     <string name="models_badge_free">Free</string>
+    <string name="models_context">%1$s context</string>
     <string name="models_requires_protocol">Requires %1$s</string>
     <string name="models_other_apis_note">Models on Anthropic Messages, OpenAI Responses and Gemini are not supported yet, so they are listed but cannot be selected.</string>
     <string name="models_retry">Retry</string>
@@ -148,7 +150,7 @@
     <string name="attachment_note">Attached file: %1$s (%2$s). Use read_file if you need the rest.</string>
     <string name="attachment_image_note">Attached image: %1$s</string>
     <string name="attachment_image_no_vision">This model cannot see images: ask the user to describe it or switch to a model with image support.</string>    <string name="files_working_title">Working files</string>
-    <string name="files_working_hint">%1$d drafts the agent used along the way. Safe to delete.</string>
+    <string name="files_working_hint">%1$d drafts the agent used along the way.</string>
     <string name="tools_steps">%1$d steps</string>
     <string name="settings_appearance">Appearance and language</string>
     <string name="settings_theme">Theme</string>
@@ -232,7 +234,7 @@
     <string name="chat_info_messages">Messages</string>
     <string name="chat_info_created">Created</string>
     <string name="chat_info_media">Media</string>
-    <string name="chat_info_delete">Delete chat</string>
+    <string name="chat_info_delete">Delete</string>
     <string name="chat_info_effort">Reasoning effort</string>
     <string name="chat_info_effort_default">Default</string>
     <string name="chat_edit_title">Edit message</string>
@@ -281,4 +283,45 @@
     <string name="tool_access_read_hint">Lists and reads project files, shows image details. No writing, no Python.</string>
     <string name="tool_access_project_hint">Writes and edits files inside the project, runs Python, creates Word and PDF. Files outside the project are still unreachable.</string>
     <string name="tool_access_full_hint">Adds deleting and moving files inside the project. The only level that can lose data.</string>
-    <string name="chat_run_interrupted">The answer was interrupted. The app may have been closed in the background.</string></resources>
+    <string name="chat_run_interrupted">No answer was saved for this question. The run stopped before it could reply.</string>
+    <string name="chat_run_stopped">Stopped. Send a message or retry to continue.</string>
+    <string name="notif_running">%1$s · %2$s</string>
+    <string name="notif_step">Step %1$d</string>
+    <string name="notif_stop">Stop</string>
+    <string name="notif_done_title">Answer ready</string>
+    <string name="notif_done_text">%1$s</string>
+    <string name="doc_no_text">No text layer: this PDF is a scan. OCR reads Latin only, so Cyrillic pages cannot be read here.</string>
+    <string name="doc_encrypted">This document is password-protected and cannot be opened.</string>
+    <string name="doc_broken">This document is damaged and could not be read.</string>
+    <string name="doc_unsupported">This file type cannot be read as text.</string>
+    <string name="doc_truncated">The text is long: the first part is shown, the rest is in %1$s.</string>
+    <string name="doc_pages">%1$d pages</string>
+    <string name="doc_scanned_page">Page %1$d is a scan without a text layer.</string>
+
+    <string name="settings_memory">Memory between chats</string>
+    <string name="settings_memory_row">Project notes in MEMORY.md</string>
+    <string name="settings_memory_hint">Adds MEMORY.md from the project folder to the start of every chat. The file is sent to the model provider, like the conversation itself.</string>
+    <string name="settings_memory_open">What this project remembers</string>
+    <string name="memory_title">Project memory</string>
+    <string name="memory_open">Open</string>
+    <string name="memory_edit">Edit</string>
+    <string name="memory_create">Create the file</string>
+    <string name="memory_missing">No memory file in this project yet. The agent reads it at the start of every chat, so notes written here carry over.</string>
+    <string name="memory_empty">The memory file is empty.</string>
+    <string name="memory_chat_on">On</string>
+    <string name="memory_chat_on_missing">On, no file yet</string>
+    <string name="memory_chat_off">Off in this chat</string>
+    <string name="memory_chat_global_off">Off in Settings</string>
+    <string name="memory_size">%1$d chars</string>
+    <string name="memory_badge">Memory</string>
+    <string name="memory_saved">Memory saved</string>
+    <string name="memory_failed">Could not save the memory file.</string>
+    <string name="memory_hint">Short notes for the next chat: what is done, what is next, open questions. Five lines is enough. AGENTS.md outranks this file.</string>
+
+    <string name="memory_truncated">The file is longer than the prompt window: only its last 8 000 characters are sent to the model. The whole file is kept.</string>
+    <string name="memory_changed">The file changed since you opened it. Reopen the sheet to see the latest notes.</string>
+
+    <string name="save_failed">Could not save the file</string>
+    <string name="share_failed">Could not prepare the chat. Go back and try again.</string>
+    <string name="chat_continue_hint">Continue from last time</string>
+</resources>

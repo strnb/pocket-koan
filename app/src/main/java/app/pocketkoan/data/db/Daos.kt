@@ -50,6 +50,10 @@ interface SessionDao {
     @Query("UPDATE sessions SET title = :title, updatedAt = :timestamp WHERE id = :id")
     suspend fun rename(id: String, title: String, timestamp: Long)
 
+    /** Bumps the recency stamp so the chat moves to the top of the list. */
+    @Query("UPDATE sessions SET updatedAt = :timestamp WHERE id = :id")
+    suspend fun touch(id: String, timestamp: Long)
+
     @Query("UPDATE sessions SET pinnedAt = :pinnedAt WHERE id = :id")
     suspend fun setPinned(id: String, pinnedAt: Long)
 
@@ -75,9 +79,28 @@ interface MessageDao {
     )
     suspend fun lastMessages(sessionIds: List<String>): List<SessionPreview>
 
-    @Query("SELECT * FROM messages WHERE sessionId = :sessionId ORDER BY createdAt ASC, rowid ASC")
-    fun observe(sessionId: String): Flow<List<MessageEntity>>
+    @Query(
+        """
+        SELECT * FROM (
+            SELECT *, rowid AS _row FROM messages WHERE sessionId = :sessionId
+            ORDER BY createdAt DESC, rowid DESC LIMIT :limit
+        ) ORDER BY createdAt ASC, _row ASC
+        """,
+    )
+    fun observeRecent(sessionId: String, limit: Int): Flow<List<MessageEntity>>
 
+    /** Newest rows for the model, before the character budget trims them. */
+    @Query(
+        """
+        SELECT * FROM (
+            SELECT *, rowid AS _row FROM messages WHERE sessionId = :sessionId
+            ORDER BY createdAt DESC, rowid DESC LIMIT :limit
+        ) ORDER BY createdAt ASC, _row ASC
+        """,
+    )
+    suspend fun recent(sessionId: String, limit: Int): List<MessageEntity>
+
+    /** Everything, for exports and backup. The chat screen and the agent use the paged ones. */
     @Query("SELECT * FROM messages WHERE sessionId = :sessionId ORDER BY createdAt ASC, rowid ASC")
     suspend fun list(sessionId: String): List<MessageEntity>
 

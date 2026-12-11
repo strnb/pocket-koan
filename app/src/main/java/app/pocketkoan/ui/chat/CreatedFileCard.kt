@@ -160,8 +160,10 @@ private fun PdfPage(file: File) {
 @Composable
 private fun Picture(file: File) {
     val bitmap by produceState<Bitmap?>(initialValue = null, file) {
+        // A full-resolution decode of a 12 MP photo is 48 MB and can kill the app; the
+        // card shows a thumbnail, so decode at the size it is drawn.
         value = withContext(Dispatchers.IO) {
-            runCatching { BitmapFactory.decodeFile(file.absolutePath) }.getOrNull()
+            runCatching { Thumbnails.load(file, sizePx = 720) }.getOrNull()
         }
     }
     val image = bitmap
@@ -180,32 +182,38 @@ private fun Picture(file: File) {
 
 @Composable
 private fun TextBody(file: File) {
-    val text by produceState<String?>(initialValue = null, file) {
+    // A distinct loading value: `null` means "the read failed", so starting at null made
+    // every preview flash "Preview failed" before the text arrived.
+    val text by produceState<Any>(initialValue = LOADING, file) {
         value = withContext(Dispatchers.IO) {
             if (FileKinds.extension(file.name) == "docx") {
                 FileContent.docxText(file, limit = 4_000)
             } else {
                 FileContent.text(file, limit = 4_000)
-            }
+            } ?: FAILED
         }
     }
     val body = text
     when {
-        body == null -> Message(R.string.preview_failed)
-        body.isBlank() -> Message(R.string.preview_empty)
+        body === LOADING -> Loading()
+        body === FAILED -> Message(R.string.preview_failed)
+        (body as? String).isNullOrBlank() -> Message(R.string.preview_empty)
         else -> Column(
             modifier = Modifier
                 .verticalScroll(rememberScrollState())
                 .padding(10.dp),
         ) {
             Text(
-                text = body,
+                text = body as String,
                 style = MaterialTheme.typography.bodySmall,
                 fontFamily = FontFamily.Monospace,
             )
         }
     }
 }
+
+private val LOADING = Any()
+private val FAILED = Any()
 
 @Composable
 private fun Loading() {

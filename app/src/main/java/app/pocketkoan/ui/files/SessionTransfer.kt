@@ -8,6 +8,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import app.pocketkoan.AppContainer
 import app.pocketkoan.BuildConfig
@@ -70,11 +71,13 @@ fun rememberSessionTransfer(
     val archive = remember { ProjectArchive() }
 
     // The picker returns asynchronously, so the target has to outlive the button press.
-    var pendingExport by remember { mutableStateOf<Pair<String, String>?>(null) }
-    var pendingImportProject by remember { mutableStateOf<String?>(null) }
-    var pendingMarkdown by remember { mutableStateOf<Pair<String, String>?>(null) }
-    var pendingPdf by remember { mutableStateOf<Pair<String, String>?>(null) }
-    var pendingProject by remember { mutableStateOf<Pair<String, String>?>(null) }
+    // Saveable: the system picker can recreate the activity, and a target held in plain
+    // remember made a save or export return and do nothing.
+    var pendingExport by rememberSaveable { mutableStateOf<String?>(null) }
+    var pendingImportProject by rememberSaveable { mutableStateOf<String?>(null) }
+    var pendingMarkdown by rememberSaveable { mutableStateOf<String?>(null) }
+    var pendingPdf by rememberSaveable { mutableStateOf<String?>(null) }
+    var pendingProject by rememberSaveable { mutableStateOf<String?>(null) }
 
     val exportLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("application/json"),
@@ -83,12 +86,12 @@ fun rememberSessionTransfer(
         pendingExport = null
         if (uri == null || target == null) return@rememberLauncherForActivityResult
         scope.launch {
-            val session = container.sessions.get(target.first)
+            val session = container.sessions.get(target)
             if (session == null) {
                 onOutcome(TransferOutcome.Failed(null))
                 return@launch
             }
-            val messages = withContext(Dispatchers.IO) { container.sessions.history(target.first) }
+            val messages = withContext(Dispatchers.IO) { container.sessions.history(target) }
             val result = io.write(
                 uri = uri,
                 title = session.title.ifBlank { "chat" },
@@ -111,13 +114,13 @@ fun rememberSessionTransfer(
         pendingMarkdown = null
         if (uri == null || target == null) return@rememberLauncherForActivityResult
         scope.launch {
-            val session = container.sessions.get(target.first)
+            val session = container.sessions.get(target)
             if (session == null) {
                 onOutcome(TransferOutcome.Failed(null))
                 return@launch
             }
             val projectName = container.projects.get(session.projectId)?.name.orEmpty()
-            val messages = withContext(Dispatchers.IO) { container.sessions.history(target.first) }
+            val messages = withContext(Dispatchers.IO) { container.sessions.history(target) }
             val text = TranscriptExport.markdown(
                 title = session.title.ifBlank { "chat" },
                 projectName = projectName,
@@ -126,7 +129,7 @@ fun rememberSessionTransfer(
             val name = TranscriptExport.fileName(session.title.ifBlank { "chat" }, "md")
             val written = withContext(Dispatchers.IO) {
                 runCatching {
-                    container.context.contentResolver.openOutputStream(uri)?.use {
+                    container.context.contentResolver.openOutputStream(uri, "wt")?.use {
                         it.write(text.toByteArray(Charsets.UTF_8))
                     } ?: error("cannot open")
                 }.isSuccess
@@ -148,12 +151,12 @@ fun rememberSessionTransfer(
         pendingPdf = null
         if (uri == null || target == null) return@rememberLauncherForActivityResult
         scope.launch {
-            val session = container.sessions.get(target.first)
+            val session = container.sessions.get(target)
             if (session == null) {
                 onOutcome(TransferOutcome.Failed(null))
                 return@launch
             }
-            val messages = withContext(Dispatchers.IO) { container.sessions.history(target.first) }
+            val messages = withContext(Dispatchers.IO) { container.sessions.history(target) }
             val name = TranscriptExport.fileName(session.title.ifBlank { "chat" }, "pdf")
             val written = withContext(Dispatchers.IO) {
                 runCatching {
@@ -161,7 +164,7 @@ fun rememberSessionTransfer(
                         session.title.ifBlank { "chat" },
                         messages,
                     )
-                    container.context.contentResolver.openOutputStream(uri)?.use {
+                    container.context.contentResolver.openOutputStream(uri, "wt")?.use {
                         it.write(bytes)
                     } ?: error("cannot open")
                 }.isSuccess
@@ -183,7 +186,7 @@ fun rememberSessionTransfer(
         pendingProject = null
         if (uri == null || target == null) return@rememberLauncherForActivityResult
         scope.launch {
-            val project = container.projects.get(target.first)
+            val project = container.projects.get(target)
             if (project == null) {
                 onOutcome(TransferOutcome.Failed(null))
                 return@launch
@@ -202,7 +205,7 @@ fun rememberSessionTransfer(
             }
             val written = withContext(Dispatchers.IO) {
                 runCatching {
-                    container.context.contentResolver.openOutputStream(uri)?.use { out ->
+                    container.context.contentResolver.openOutputStream(uri, "wt")?.use { out ->
                         archive.write(
                             projectName = project.name,
                             sessions = chats,
@@ -232,22 +235,33 @@ fun rememberSessionTransfer(
         scope.launch {
             val outcome = when (val result = io.read(uri)) {
                 is ImportResult.Ok -> {
-                    val session = container.sessions.create(
-                        projectId = projectId,
-                        title = result.session.title.take(60).ifBlank { "Imported" },
-                    )
-                    result.session.messages.forEach { message ->
-                        container.sessions.addImportedMessage(
-                            sessionId = session.id,
-                            role = message.role,
-                            content = message.content,
-                            createdAt = message.createdAt,
-                            toolCallsJson = message.toolCallsJson,
-                            toolCallId = message.toolCallId,
-                            toolName = message.toolName,
+                    var session: app.pocketkoan.data.db.SessionEntity? = null
+                    val imported = runCatching {
+                        val created = container.sessions.create(
+                            projectId = projectId,
+                            title = result.session.title.take(60).ifBlank { "Imported" },
                         )
+                        session = created
+                        container.inTransaction {
+                            result.session.messages.forEach { message ->
+                                container.sessions.addImportedMessage(
+                                    sessionId = created.id,
+                                    role = message.role,
+                                    content = message.content,
+                                    createdAt = message.createdAt,
+                                    toolCallsJson = message.toolCallsJson,
+                                    toolCallId = message.toolCallId,
+                                    toolName = message.toolName,
+                                )
+                            }
+                        }
                     }
-                    TransferOutcome.Imported(result.session.messages.size)
+                    if (imported.isFailure) {
+                        session?.let { runCatching { container.sessions.delete(it.id) } }
+                        TransferOutcome.Failed(imported.exceptionOrNull()?.message ?: "import failed")
+                    } else {
+                        TransferOutcome.Imported(result.session.messages.size)
+                    }
                 }
                 is ImportResult.Invalid -> TransferOutcome.Failed(
                     ImportMessages.text(container.context, result),
@@ -271,39 +285,58 @@ fun rememberSessionTransfer(
             }
             val outcome = when (val result = read) {
                 is ProjectArchive.Result.Ok -> {
-                    val project = container.projects.create(
-                        result.archive.name.ifBlank { "Imported project" },
-                    )
-                    withContext(Dispatchers.IO) {
-                        val root = container.projectDir(project)
-                        result.archive.files.forEach { (path, bytes) ->
-                            val target = File(root, path)
-                            // The archive codec already refused traversal; the canonical
-                            // check here is the second lock on the same door.
-                            if (target.canonicalPath.startsWith(root.canonicalPath)) {
-                                target.parentFile?.mkdirs()
-                                runCatching { target.writeBytes(bytes) }
+                    // An import that dies halfway used to leave a broken project behind.
+                    // Create, write files and insert chats as one unit; on any failure the
+                    // project row cascades away and the folder is removed.
+                    var project: app.pocketkoan.data.db.ProjectEntity? = null
+                    val imported = runCatching {
+                        val created = container.projects.create(
+                            result.archive.name.ifBlank { "Imported project" },
+                        )
+                        project = created
+                        val root = container.projectDir(created)
+                        withContext(Dispatchers.IO) {
+                            result.archive.files.forEach { (path, bytes) ->
+                                val target = File(root, path)
+                                // The archive codec already refused traversal; the canonical
+                                // check here is the second lock on the same door.
+                                if (target.canonicalPath.startsWith(root.canonicalPath)) {
+                                    target.parentFile?.mkdirs()
+                                    target.writeBytes(bytes)
+                                } else {
+                                    error("unsafe file path in archive")
+                                }
+                            }
+                        }
+                        container.inTransaction {
+                            result.archive.sessions.forEach { chat ->
+                                val session = container.sessions.create(
+                                    projectId = created.id,
+                                    title = chat.title.take(60).ifBlank { "Imported" },
+                                )
+                                chat.messages.forEach { message ->
+                                    container.sessions.addImportedMessage(
+                                        sessionId = session.id,
+                                        role = message.role,
+                                        content = message.content,
+                                        createdAt = message.createdAt,
+                                        toolCallsJson = message.toolCallsJson,
+                                        toolCallId = message.toolCallId,
+                                        toolName = message.toolName,
+                                    )
+                                }
                             }
                         }
                     }
-                    result.archive.sessions.forEach { chat ->
-                        val session = container.sessions.create(
-                            projectId = project.id,
-                            title = chat.title.take(60).ifBlank { "Imported" },
-                        )
-                        chat.messages.forEach { message ->
-                            container.sessions.addImportedMessage(
-                                sessionId = session.id,
-                                role = message.role,
-                                content = message.content,
-                                createdAt = message.createdAt,
-                                toolCallsJson = message.toolCallsJson,
-                                toolCallId = message.toolCallId,
-                                toolName = message.toolName,
-                            )
+                    if (imported.isFailure) {
+                        project?.let { failed ->
+                            runCatching { container.projects.delete(failed.id) }
+                            runCatching { container.projectDir(failed).deleteRecursively() }
                         }
+                        TransferOutcome.Failed(imported.exceptionOrNull()?.message ?: "import failed")
+                    } else {
+                        TransferOutcome.ProjectImported(project?.name.orEmpty())
                     }
-                    TransferOutcome.ProjectImported(project.name)
                 }
                 is ProjectArchive.Result.Failed -> TransferOutcome.Failed(result.reason.name)
                 null -> TransferOutcome.Failed(null)
@@ -322,7 +355,7 @@ fun rememberSessionTransfer(
     ) {
         SessionTransfer(
             exportAction = { sessionId, title ->
-                pendingExport = sessionId to title
+                pendingExport = sessionId
                 exportLauncher.launch(io.suggestedName(title))
             },
             importAction = { projectId ->
@@ -330,15 +363,15 @@ fun rememberSessionTransfer(
                 importLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
             },
             exportMarkdownAction = { sessionId, title ->
-                pendingMarkdown = sessionId to title
+                pendingMarkdown = sessionId
                 markdownLauncher.launch(TranscriptExport.fileName(title, "md"))
             },
             exportPdfAction = { sessionId, title ->
-                pendingPdf = sessionId to title
+                pendingPdf = sessionId
                 pdfLauncher.launch(TranscriptExport.fileName(title, "pdf"))
             },
             exportProjectAction = { projectId, name ->
-                pendingProject = projectId to name
+                pendingProject = projectId
                 projectLauncher.launch("${name.ifBlank { "project" }}.zip")
             },
             importProjectAction = {

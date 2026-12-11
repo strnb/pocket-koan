@@ -25,6 +25,9 @@ class SkillsStore(private val root: File) {
             .filter { it.isFile && it.extension.equals("md", ignoreCase = true) }
             .sortedBy { it.name.lowercase() }
             .mapNotNull { file ->
+                // Read only what can be used: a stray 50 MB .md would otherwise be loaded
+                // whole on a phone just to keep its first 20 000 characters.
+                if (file.length() > MAX_SKILL_FILE_BYTES) return@mapNotNull null
                 val body = runCatching { file.readText(Charsets.UTF_8) }.getOrNull()
                     ?: return@mapNotNull null
                 val trimmed = body.trim()
@@ -74,5 +77,6 @@ class SkillsStore(private val root: File) {
 
     private companion object {
         const val MAX_SKILL_CHARS = 20_000
+        const val MAX_SKILL_FILE_BYTES = 200_000L
     }
 }

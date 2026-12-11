@@ -5,7 +5,7 @@ import androidx.room.RoomDatabase
 
 @Database(
     entities = [ProjectEntity::class, SessionEntity::class, MessageEntity::class],
-    version = 4,
+    version = 5,
     exportSchema = true,
 )
 abstract class PocketDatabase : RoomDatabase() {

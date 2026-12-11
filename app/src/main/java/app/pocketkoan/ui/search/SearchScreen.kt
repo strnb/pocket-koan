@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
@@ -28,7 +29,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
@@ -49,6 +52,7 @@ import app.pocketkoan.data.db.SearchHit
 import app.pocketkoan.ui.Dates
 import app.pocketkoan.ui.components.ScreenHeader
 import app.pocketkoan.ui.viewModelFactoryFor
+import kotlinx.coroutines.delay
 
 /** Message search across every chat, with each query term highlighted in the results. */
 @Composable
@@ -63,15 +67,26 @@ fun SearchScreen(
     val query by vm.query.collectAsState()
     val hits by vm.hits.collectAsState()
     val focusRequester = remember { FocusRequester() }
+    // The view model waits 250 ms before searching, so an empty list right after a
+    // keystroke means "not searched yet", not "nothing found".
+    var searching by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
         focusRequester.requestFocus()
+    }
+    LaunchedEffect(query) {
+        searching = query.isNotBlank()
+        if (searching) {
+            delay(SEARCH_SETTLE_MS)
+            searching = false
+        }
     }
 
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .systemBarsPadding(),
+            .systemBarsPadding()
+            .imePadding(),
     ) {
         ScreenHeader(
             title = stringResource(R.string.search_title),
@@ -112,7 +127,7 @@ fun SearchScreen(
                 modifier = Modifier.weight(1f),
             )
 
-            hits.isEmpty() -> CenteredHint(
+            hits.isEmpty() && !searching -> CenteredHint(
                 text = stringResource(R.string.search_nothing),
                 modifier = Modifier.weight(1f),
             )
@@ -247,3 +262,6 @@ private val TERM_SEPARATOR = Regex("[^\\p{L}\\p{N}]+")
 private const val MIN_TERM_LENGTH = 2
 private const val MAX_TERMS = 8
 private const val MAX_HIGHLIGHTS = 20
+
+/** Debounce in the view model plus the time a result usually takes to arrive. */
+private const val SEARCH_SETTLE_MS = 350L

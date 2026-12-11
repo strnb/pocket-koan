@@ -1,11 +1,10 @@
 package app.pocketkoan.ui.chat
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -18,13 +17,20 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.pocketkoan.R
 import kotlinx.coroutines.delay
 
 /** "Работаю… 0:12" with a live clock, so a long run never looks frozen. */
 @Composable
-fun WorkingRow(startedAt: Long, modifier: Modifier = Modifier) {
+fun WorkingRow(
+    startedAt: Long,
+    modifier: Modifier = Modifier,
+    stepLabel: String? = null,
+    progressLine: String? = null,
+) {
     // A zero anchor (state from before the run recorded its start) would print 57 years;
     // fall back to the first composition instead.
     val anchor = remember(startedAt) {
@@ -49,12 +55,32 @@ fun WorkingRow(startedAt: Long, modifier: Modifier = Modifier) {
             modifier = Modifier.size(12.dp),
             color = MaterialTheme.colorScheme.primary,
         )
-        Text(
-            text = stringResource(R.string.chat_working, formatDuration(elapsed)),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        Spacer(Modifier.width(0.dp))
+        Column(Modifier.weight(1f)) {
+            val clock = formatDuration(elapsed)
+            Text(
+                text = if (stepLabel != null) {
+                    stringResource(
+                        R.string.chat_working,
+                        stringResource(R.string.notif_running, stepLabel, clock),
+                    )
+                } else {
+                    stringResource(R.string.chat_working, clock)
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            progressLine?.takeIf { it.isNotBlank() }?.let { line ->
+                Text(
+                    text = line,
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontFamily = FontFamily.Monospace,
+                    ),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
     }
 }
 

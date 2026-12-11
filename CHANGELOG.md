@@ -3,6 +3,77 @@
 All notable changes are documented here. Format follows Keep a Changelog; versions follow
 Semantic Versioning.
 
+## [0.5.0] — 2026-12-11
+
+### Security
+
+- **The provider client no longer follows redirects and no longer retries a lost POST.** A
+  redirect is handled below application interceptors, so a `307` to a loopback address would
+  have carried the bearer token and the whole conversation there, and an `http` redirect
+  would have sent it in clear text; a retried chat request could be billed twice.
+- **Bounded reads everywhere a remote or user file is read.** SSE lines, the whole stream,
+  provider error bodies, the model catalog, DOCX entries and PDF files now stop at a limit
+  instead of allocating whatever the other side sends.
+- **Prompt-injection fence is no longer forgeable:** a page that prints the closing marker
+  cannot step out of the "untrusted data" frame.
+- **URL guard rejects IPv6 forms that embed a private IPv4 address** (`::a.b.c.d`, 6to4,
+  NAT64).
+- **FileProvider no longer exposes the whole cache directory**, only the camera drop folder.
+
+### Added
+
+- **Memory between chats.** `MEMORY.md` in the project folder is read at the start of every
+  run, so notes written in one chat carry into the next. On by default, with a switch in
+  Settings and a separate switch in each chat's info sheet. The file is trimmed to its last
+  8 000 characters, marked as data rather than instructions, and `AGENTS.md` outranks it.
+  An in-app editor creates the file and shows what the project remembers, since a phone has
+  no file manager for app storage. A new chat with a non-empty memory shows a one-tap
+  "Continue from last time" hint above the composer.
+- **Document reading.** `read_document` extracts text from PDF (PDFBox), DOCX, XLSX, ODT and
+  PPTX. A PDF opened through `fetch_url` is downloaded and turned into text with the same
+  untrusted-data frame as a page, capped at 16 MB. PDF scans without a text layer are
+  reported honestly instead of returning garbage. Archive limits guard against zip bombs.
+- **Live progress.** The background notification names the current tool and elapsed time,
+  offers a Stop action, and posts a completion note when a long run ends in the background.
+  The working row shows what is happening and the latest Python output line.
+- **Trust rules in the prompt.** Verification by a second method, "not verified" instead of
+  a confident number, instructions inside files treated as data, one clarifying question at
+  most, and a file list at the end of a turn.
+
+### Fixed
+
+- **A share that arrives while the app is open lands in a chat.** It used to be dropped
+  because the activity recreated itself and navigation restored the old back stack.
+- **The widget creates one chat, not one per rotation.** The "new chat" flag is consumed.
+- **Stop in the notification stops every running chat**, not only the most recent one.
+- **The memory editor reads and writes the whole file.** It used to show the last 8 000
+  characters that go to the prompt and save them back, deleting all older notes; a stale
+  draft now refuses to overwrite a file changed by the agent.
+- **Project import is one transaction** and cleans up after a failure; an archive with an
+  empty chat no longer makes the whole backup un-restorable.
+- **The chat screen and the agent load bounded history** (500 and 1 000 newest rows) instead
+  of the whole table on every insert.
+- **Staged attachments, camera captures and export targets survive rotation.**
+- **The model list no longer follows another provider's model**, and switching provider
+  while the catalog loads cannot overwrite the new catalog.
+- **The "answer was interrupted" row no longer appears on a healthy chat.** The per-chat
+  state flow was deleted after the first completed run while the screen kept listening to
+  it, so every later run looked like it had never started. The state now lives as long as
+  the process, and the row is shown only when no run happened here at all.
+- **Stop actually stops.** Cancelling the coroutine left the socket read blocked until the
+  timeout; the HTTP call is now cancelled too, and a deliberate stop says "Stopped" instead
+  of blaming a crash or reporting a network error.
+- **LaTeX inside tables renders.** The table path skipped the LaTeX normalizer, so `$x$`
+  cells showed raw. Normalization now also handles `\(...\)`, `\[...\]`, currency dollars and
+  stray `$`, and leaves code spans and fenced blocks untouched.
+- **Settings redesigned.** Section cards with one shared row layout, the access level as a
+  radio list where each level explains itself, and 44 dp icon actions in the drawer
+  selection bar so the Russian labels are no longer clipped.
+- The chat title no longer renders as a tinted pill, and the info sheet no longer repeats
+  the chat name in its own subtitle.
+- Files, search, model picker and preview dialogs: keyboard padding, loading states,
+  tap-target sizes, and hardcoded English strings.
+
 ## [0.4.0] — 2026-12-09
 
 ### Added

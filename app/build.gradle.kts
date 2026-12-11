@@ -18,7 +18,7 @@ android {
         minSdk = 26
         targetSdk = 36
         versionCode = (System.getenv("POCKETKOAN_VERSION_CODE") ?: "1").toInt()
-        versionName = System.getenv("POCKETKOAN_VERSION_NAME") ?: "0.4.0"
+        versionName = System.getenv("POCKETKOAN_VERSION_NAME") ?: "0.5.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables { useSupportLibrary = true }
         // Release builds for a single ABI are much smaller: ./gradlew assembleRelease -Pabi=arm64-v8a
@@ -119,6 +119,7 @@ dependencies {
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.okhttp)
     implementation(libs.jsoup)
+    implementation(libs.pdfbox.android)
     implementation(libs.androidx.documentfile)
     implementation(libs.mlkit.text.recognition)
 
@@ -131,6 +132,7 @@ dependencies {
     testImplementation(libs.kotlinx.coroutines.test)
     testImplementation(libs.turbine)
     testImplementation(libs.okhttp.mockwebserver)
+    testImplementation(libs.kxml2)
 
     androidTestImplementation(platform(libs.compose.bom))
     androidTestImplementation(libs.compose.ui.test.junit4)

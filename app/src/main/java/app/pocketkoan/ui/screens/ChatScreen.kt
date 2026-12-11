@@ -15,6 +15,7 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
@@ -36,6 +37,7 @@ import androidx.compose.animation.scaleIn
 import app.pocketkoan.ui.chat.VoiceError
 import app.pocketkoan.ui.chat.rememberVoiceInput
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -46,6 +48,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -81,6 +84,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -109,6 +113,8 @@ import app.pocketkoan.agent.RunFailure
 import app.pocketkoan.agent.ToolRun
 import app.pocketkoan.api.ApiJson
 import app.pocketkoan.api.WireToolCall
+import app.pocketkoan.data.Memory
+import app.pocketkoan.data.ProjectMemory
 import app.pocketkoan.data.db.MessageEntity
 import app.pocketkoan.files.Attachment
 import app.pocketkoan.files.AttachmentStore
@@ -118,6 +124,7 @@ import app.pocketkoan.files.ProjectFiles
 import app.pocketkoan.tools.PathGuard
 import app.pocketkoan.ui.MarkdownText
 import app.pocketkoan.ui.chat.ChatInfoSheet
+import app.pocketkoan.ui.chat.MemorySheet
 import app.pocketkoan.ui.chat.SkillsSheet
 import app.pocketkoan.ui.chat.ImageThumb
 import app.pocketkoan.ui.chat.ChatViewModel
@@ -189,7 +196,8 @@ fun ChatScreen(
     var copied by remember { mutableStateOf(false) }
     var saveOutcome by remember { mutableStateOf<SaveOutcome?>(null) }
     var preview by remember { mutableStateOf<Pair<File, String>?>(null) }
-    var attachments by remember { mutableStateOf<List<Attachment>>(emptyList()) }
+    // Held by the ViewModel so a rotation does not drop staged files.
+    val attachments = vm.attachments
     var attachmentError by remember { mutableStateOf<String?>(null) }
     var showInfo by remember { mutableStateOf(false) }
     var showPhotoPicker by remember { mutableStateOf(false) }
@@ -197,12 +205,38 @@ fun ChatScreen(
     var showRename by remember { mutableStateOf(false) }
     var showExport by remember { mutableStateOf(false) }
     var showSkills by remember { mutableStateOf(false) }
-    var skills by remember { mutableStateOf(container.skills.list()) }
+    var showMemory by remember { mutableStateOf(false) }
+    // Recomputed when the sheet closes or the chat changes, so the badge is honest.
+    var memoryReload by remember { mutableStateOf(0) }
+    var memoryRoot by remember(projectId) { mutableStateOf<File?>(null) }
+    LaunchedEffect(projectId, memoryReload) {
+        memoryRoot = projectId?.let { container.projectDirById(it) }
+    }
+    val memoryEnabled = container.settings.isMemoryOn(sessionId)
+    // Loaded off the composition thread: reading a file during composition is a StrictMode
+    // disk read on the main thread.
+    var memoryState by remember { mutableStateOf<Memory>(Memory.Missing) }
+    LaunchedEffect(memoryRoot, memoryEnabled, memoryReload) {
+        memoryState = withContext(Dispatchers.IO) {
+            val root = memoryRoot
+            if (root == null) Memory.Missing else ProjectMemory.read(root, memoryEnabled)
+        }
+    }
+    // Disk work belongs off the composition thread: reading every skill file here was a
+    // StrictMode read on the first frame.
+    var skills by remember { mutableStateOf<List<app.pocketkoan.data.Skill>>(emptyList()) }
+    val uiScope = rememberCoroutineScope()
+    LaunchedEffect(Unit) {
+        skills = withContext(Dispatchers.IO) { container.skills.list() }
+    }
     var editingId by remember { mutableStateOf<String?>(null) }
     var editingText by remember { mutableStateOf("") }
     // Only the newest answer offers "retry"; older ones would confuse the history.
     val lastAssistantId = messages.lastOrNull { it.role == "assistant" }?.id
     var cameraTarget by remember { mutableStateOf<app.pocketkoan.files.CameraTarget?>(null) }
+    // The system camera can recreate the activity; the path survives, so the photo is not
+    // dropped and the temp file is not leaked.
+    var cameraPath by rememberSaveable { mutableStateOf<String?>(null) }
     var mode by remember { mutableStateOf(container.settings.agentMode) }
     // Read once per chat: the rules file is a snapshot, not something that changes mid-run.
     var projectRules by remember(projectId) { mutableStateOf<String?>(null) }
@@ -212,8 +246,9 @@ fun ChatScreen(
     val cameraLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.TakePicture(),
     ) { saved ->
-        val target = cameraTarget
+        val target = cameraTarget ?: cameraPath?.let(cameraStore::restore)
         cameraTarget = null
+        cameraPath = null
         val currentProject = projectId
         if (!saved || target == null || currentProject == null) {
             target?.let(cameraStore::discard)
@@ -225,27 +260,15 @@ fun ChatScreen(
                 runCatching { container.attachments.import(target.uri, root) }.getOrNull()
             }
             cameraStore.discard(target)
-            if (added != null) attachments = attachments + added
+            if (added != null) vm.addAttachment(added)
         }
     }
     val transfer = app.pocketkoan.ui.files.rememberSessionTransfer(container) { }
     val saveFile = rememberSaveToPhone(container) { saveOutcome = it }
 
-    // Asked the first time the user sends something: at that moment the reason is clear,
-    // and the request does not cover the onboarding screen.
-    val notificationPermission = rememberLauncherForActivityResult(
-        ActivityResultContracts.RequestPermission(),
-    ) { }
-    fun askForNotificationsOnce() {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
-        if (container.settings.notificationAsked) return
-        container.settings.notificationAsked = true
-        val granted = ContextCompat.checkSelfPermission(
-            context,
-            Manifest.permission.POST_NOTIFICATIONS,
-        ) == PackageManager.PERMISSION_GRANTED
-        if (!granted) notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
-    }
+    // The notification permission is asked in Settings, next to the background-runs
+    // switch: asking it over the chat interrupted a send for something the user had not
+    // opted into yet.
 
     // The picker changes the model on another destination; ON_RESUME brings it back.
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -286,7 +309,7 @@ fun ChatScreen(
                     .onSuccess { added += it }
                     .onFailure { failure = context.getString(R.string.attachment_failed, name) }
             }
-            attachments = attachments + added
+            vm.addAttachments(added)
             attachmentError = failure
         }
     }
@@ -393,34 +416,75 @@ fun ChatScreen(
     // Every trailing row counts: the working row sits after the last message, and leaving
     // it out of the total meant the auto-scroll stopped one row short, so the status line
     // was rendered below the viewport and looked like it had vanished.
+    //
+    // A question with no answer only means a crash if no run has ended here: a run that
+    // just finished keeps `running` false for a frame or two before Room emits the answer,
+    // and a user-pressed Stop is not a crash either.
     val interrupted = !run.running &&
+        !run.finished &&
+        !run.stoppedByUser &&
         run.streaming.isEmpty() &&
         run.error == null &&
         messages.lastOrNull()?.role == "user"
+    // A deliberate stop before or after some text is not a crash. It stays until the next
+    // run starts, so it is honest on reopen too.
+    val stopped = run.stoppedByUser && !run.running && run.error == null
     val total = feed.size +
         (if (run.streaming.isNotEmpty()) 1 else 0) +
         (if (run.running) 1 else 0) +
         (if (run.error != null) 1 else 0) +
-        (if (interrupted) 1 else 0)
+        (if (interrupted) 1 else 0) +
+        (if (stopped) 1 else 0)
 
-    LaunchedEffect(scrollToMessageId, feed.size) {
-        val target = scrollToMessageId ?: return@LaunchedEffect
+    // A searched message is the destination once: after the jump the chat behaves
+    // normally again. Keying the follow effect on the raw parameter left it switched off
+    // for the whole visit, so a new answer was never followed.
+    var pendingScroll by remember(scrollToMessageId) {
+        mutableStateOf(scrollToMessageId)
+    }
+    LaunchedEffect(pendingScroll, feed.size) {
+        val target = pendingScroll ?: return@LaunchedEffect
         val index = feed.indexOfFirst { row ->
             row is FeedRow.Message && row.message.id == target
         }
-        if (index >= 0) listState.scrollToItem(index)
+        if (index >= 0) {
+            listState.scrollToItem(index)
+            pendingScroll = null
+        }
+    }
+
+    // Follow the tail until the reader deliberately scrolls back into history; then stop
+    // pulling them down on every new token.
+    var followTail by remember { mutableStateOf(true) }
+    LaunchedEffect(listState) {
+        snapshotFlow { listState.isScrollInProgress }
+            .collect { scrolling ->
+                if (scrolling) {
+                    val info = listState.layoutInfo
+                    val last = info.visibleItemsInfo.lastOrNull()?.index ?: -1
+                    followTail = last >= info.totalItemsCount - 2
+                }
+            }
     }
 
     LaunchedEffect(total, run.running, run.streaming.length) {
-        // A searched message is the destination: do not yank the reader back to the end.
-        if (scrollToMessageId != null) return@LaunchedEffect
+        // Wait until the searched message has been located; then follow as usual.
+        if (pendingScroll != null) return@LaunchedEffect
         if (total == 0) return@LaunchedEffect
-        // Follow new output only when the reader is already at the end: a token stream
-        // must not yank someone who scrolled up to re-read an earlier derivation.
-        val info = listState.layoutInfo
-        val lastVisible = info.visibleItemsInfo.lastOrNull()
-        val nearEnd = lastVisible == null || lastVisible.index >= info.totalItemsCount - 2
-        if (nearEnd) listState.scrollToItem(total - 1)
+        // A new chat or a fresh open starts at the answer, not somewhere in the middle.
+        if (followTail) listState.scrollToItem(total - 1)
+    }
+
+    // Sending is an explicit "take me to the answer": even a reader who scrolled up to an
+    // old message must see their own question and the working row, not stay behind.
+    val lastUserId = messages.lastOrNull { it.role == "user" }?.id
+    var seenUserId by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(lastUserId, total) {
+        if (lastUserId == null) return@LaunchedEffect
+        if (seenUserId == lastUserId) return@LaunchedEffect
+        val wasKnown = seenUserId != null
+        seenUserId = lastUserId
+        if (wasKnown && total > 0) listState.scrollToItem(total - 1)
     }
 
     val currentProjectId = projectId
@@ -477,7 +541,7 @@ fun ChatScreen(
                 isOpen = drawerState.isOpen,
                 onDeleteSelected = { ids ->
                     scope.launch {
-                        ids.forEach { id -> container.sessions.delete(id) }
+                        ids.forEach { id -> container.sessions.delete(id); container.settings.forgetChat(id) }
                         if (sessionId in ids) {
                             drawerState.close()
                             onBack()
@@ -516,7 +580,9 @@ fun ChatScreen(
             },
         )
 
-        if (visible.isEmpty() && run.streaming.isEmpty() && liveTools.isEmpty()) {
+        if (visible.isEmpty() && run.streaming.isEmpty() && liveTools.isEmpty() &&
+            run.error == null && !run.running
+        ) {
             // An empty chat stays empty: no sample prompts, no invitation text.
             Spacer(modifier = Modifier.weight(1f))
         } else {
@@ -524,10 +590,17 @@ fun ChatScreen(
                 LazyColumn(
                     state = listState,
                     modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                    contentPadding = PaddingValues(
+                        start = 12.dp,
+                        end = 12.dp,
+                        top = 8.dp,
+                        // Room for the jump-to-end button: it floats over the last row, and
+                        // a file card's action row was sitting underneath it.
+                        bottom = 56.dp,
+                    ),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    items(feed, key = { row -> rowKey(row) }) { row ->
+                    itemsIndexed(feed, key = { index, row -> rowKey(row, index) }) { _, row ->
                         Box(Modifier.animateItem()) {
                             when (row) {
                                 is FeedRow.Message -> MessageBubble(
@@ -552,7 +625,8 @@ fun ChatScreen(
                                     },
                                     onRetry = if (
                                         row.message.role == "assistant" &&
-                                        row.message.id == lastAssistantId
+                                        row.message.id == lastAssistantId &&
+                                        !run.running
                                     ) {
                                         { vm.retryLastAnswer() }
                                     } else {
@@ -579,7 +653,11 @@ fun ChatScreen(
                     // screen by the composer, the keyboard or a queue of attachments.
                     if (run.running) {
                         item(key = "working") {
-                            WorkingRow(startedAt = run.startedAt)
+                            WorkingRow(
+                                startedAt = run.startedAt,
+                                stepLabel = run.stepLabel,
+                                progressLine = run.progressLine,
+                            )
                         }
                     }
                     run.error?.let { error ->
@@ -592,6 +670,11 @@ fun ChatScreen(
                     if (interrupted) {
                         item(key = "interrupted") {
                             InterruptedRow(onRetry = vm::retry)
+                        }
+                    }
+                    if (stopped) {
+                        item(key = "stopped") {
+                            StoppedRow(onRetry = vm::retry)
                         }
                     }
                 }
@@ -646,6 +729,12 @@ fun ChatScreen(
 
         AnimatedVisibility(visible = saveOutcome != null) {
             saveOutcome?.let { result ->
+                // The line is a passing confirmation, not a permanent fixture between the
+                // chat and composer: it would keep shrinking the list otherwise.
+                LaunchedEffect(result) {
+                    kotlinx.coroutines.delay(3_500)
+                    saveOutcome = null
+                }
                 val message = when (result) {
                     is SaveOutcome.Saved -> if (result.fellBackToDownloads) {
                         stringResource(R.string.files_saved_fallback, result.location)
@@ -673,15 +762,14 @@ fun ChatScreen(
             exit = fadeOut(),
         ) {
             // A thin line under the header keeps progress visible when the user scrolls
-            // up to re-read an earlier derivation.
+            // up to re-read an earlier derivation. Indeterminate: a determinate bar pinned
+            // at 1f looked like a finished job for the whole run.
             LinearProgressIndicator(
-                progress = { 1f },
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(2.dp),
                 color = MaterialTheme.colorScheme.primary,
                 trackColor = MaterialTheme.colorScheme.surfaceVariant,
-                drawStopIndicator = {},
             )
         }
 
@@ -689,6 +777,8 @@ fun ChatScreen(
             model = model,
             mode = mode,
             rulesActive = !projectRules.isNullOrBlank(),
+            memoryLoaded = memoryState is Memory.Text,
+            onOpenMemory = { showMemory = true },
             onModeChange = {
                 mode = it
                 container.settings.agentMode = it
@@ -714,7 +804,7 @@ fun ChatScreen(
                     attachments = attachments,
                     projectId = projectId,
                     container = container,
-                    onRemove = { target -> attachments = attachments - target },
+                    onRemove = { target -> vm.removeAttachment(target) },
                 )
             }
         }
@@ -723,6 +813,21 @@ fun ChatScreen(
             queued = queued,
             onRemove = vm::removeQueued,
         )
+
+        // A new chat in a project that already remembers something: one tap fills the
+        // field, the user still decides whether to send it.
+        if (messages.isEmpty() && memoryState is Memory.Text) {
+            val hint = stringResource(R.string.chat_continue_hint)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp),
+            ) {
+                TextButton(onClick = { input = hint }) {
+                    Text(hint, style = MaterialTheme.typography.labelLarge)
+                }
+            }
+        }
 
         Composer(
             value = input,
@@ -735,6 +840,7 @@ fun ChatScreen(
                 val target = cameraStore.newTarget()
                 if (target != null) {
                     cameraTarget = target
+                    cameraPath = target.file.absolutePath
                     cameraLauncher.launch(target.uri)
                 }
             },
@@ -743,18 +849,21 @@ fun ChatScreen(
                 input = if (input.isBlank()) dictated else "$input $dictated"
             },
             onSkills = {
-                skills = container.skills.list()
-                showSkills = true
+                uiScope.launch {
+                    skills = withContext(Dispatchers.IO) { container.skills.list() }
+                    showSkills = true
+                }
             },
             onSend = {
                 val text = input
                 val files = attachments
-                askForNotificationsOnce()
                 // Clear only when the run really started or was queued: a missing key or
                 // model must not eat the paragraph the user just typed.
+                // A one-off failure banner must not sit above the composer forever.
                 if (vm.send(text, files, mode, projectRules)) {
                     input = ""
-                    attachments = emptyList()
+                    vm.clearAttachments()
+                    attachmentError = null
                 }
             },
             onStop = vm::stop,
@@ -808,7 +917,7 @@ fun ChatScreen(
                                         }.getOrNull()
                                     }
                                 }
-                                attachments = attachments + added
+                                vm.addAttachments(added)
                             }
                         }
                     },
@@ -818,8 +927,9 @@ fun ChatScreen(
     }
 
     if (showInfo) {
-        ChatInfoSheet(
-            title = title.ifBlank { stringResource(R.string.app_name) },
+        ChatInfoSheet(            // The sheet is about this chat: the project name belongs in the subtitle, not
+            // in both the title and the subtitle.
+            title = chatTitle.ifBlank { title }.ifBlank { stringResource(R.string.app_name) },
             projectName = projectName,
             createdAt = messages.firstOrNull()?.createdAt ?: System.currentTimeMillis(),
             messageCount = messages.size,
@@ -834,6 +944,12 @@ fun ChatScreen(
                 ?.firstOrNull { it.id == model }
                 ?.reasoningEfforts
                 .orEmpty(),
+            memoryOn = container.settings.isMemoryOn(sessionId),
+            memoryGlobalOn = container.settings.memoryAcrossChats,
+            memorySize = (memoryState as? Memory.Text)?.body?.length,
+            memoryMissing = memoryState is Memory.Missing,
+            onToggleMemory = { on -> container.settings.setMemoryInChat(sessionId, on) },
+            onOpenMemory = { showMemory = true },
             onDismiss = { showInfo = false },
             onRename = {
                 showInfo = false
@@ -863,6 +979,7 @@ fun ChatScreen(
                 showInfo = false
                 scope.launch {
                     container.sessions.delete(sessionId)
+                                container.settings.forgetChat(sessionId)
                     onBack()
                 }
             },
@@ -997,6 +1114,18 @@ fun ChatScreen(
         )
     }
 
+    if (showMemory) {
+        val root = memoryRoot
+        if (root != null) {
+            MemorySheet(root = root, onDismiss = {
+                showMemory = false
+                memoryReload++
+            })
+        } else {
+            showMemory = false
+        }
+    }
+
     if (showSkills) {
         SkillsSheet(
             skills = skills,
@@ -1004,43 +1133,55 @@ fun ChatScreen(
                 input = if (input.isBlank()) skill.body else input + "\n\n" + skill.body
             },
             onDelete = { skill ->
-                container.skills.delete(skill.id)
-                skills = container.skills.list()
+                uiScope.launch {
+                    withContext(Dispatchers.IO) { container.skills.delete(skill.id) }
+                    skills = withContext(Dispatchers.IO) { container.skills.list() }
+                }
             },
             onAdd = { name, body ->
-                container.skills.save(name, body)
-                skills = container.skills.list()
+                uiScope.launch {
+                    withContext(Dispatchers.IO) { container.skills.save(name, body) }
+                    skills = withContext(Dispatchers.IO) { container.skills.list() }
+                }
             },
             onDismiss = { showSkills = false },
         )
     }
 
     if (showExport) {
-        var menu by remember { mutableStateOf(false) }
-        menu = true
-        DropdownMenu(expanded = menu, onDismissRequest = { showExport = false }) {
-            DropdownMenuItem(
-                text = { Text(stringResource(R.string.export_json)) },
-                onClick = {
-                    showExport = false
-                    transfer.export(sessionId, title.ifBlank { "chat" })
-                },
-            )
-            DropdownMenuItem(
-                text = { Text(stringResource(R.string.export_markdown)) },
-                onClick = {
-                    showExport = false
-                    transfer.exportMarkdown(sessionId, title.ifBlank { "chat" })
-                },
-            )
-            DropdownMenuItem(
-                text = { Text(stringResource(R.string.export_pdf)) },
-                onClick = {
-                    showExport = false
-                    transfer.exportPdf(sessionId, title.ifBlank { "chat" })
-                },
-            )
-        }
+        // A dialog, not a menu anchored to nothing: the sheet closes first, so a dropdown
+        // would have no place to point at and would land in a screen corner.
+        AlertDialog(
+            onDismissRequest = { showExport = false },
+            title = { Text(stringResource(R.string.export_title)) },
+            text = {
+                Column {
+                    TextButton(
+                        onClick = {
+                            showExport = false
+                            transfer.export(sessionId, title.ifBlank { "chat" })
+                        },
+                    ) { Text(stringResource(R.string.export_json)) }
+                    TextButton(
+                        onClick = {
+                            showExport = false
+                            transfer.exportMarkdown(sessionId, title.ifBlank { "chat" })
+                        },
+                    ) { Text(stringResource(R.string.export_markdown)) }
+                    TextButton(
+                        onClick = {
+                            showExport = false
+                            transfer.exportPdf(sessionId, title.ifBlank { "chat" })
+                        },
+                    ) { Text(stringResource(R.string.export_pdf)) }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showExport = false }) {
+                    Text(stringResource(R.string.common_cancel))
+                }
+            },
+        )
     }
 
     preview?.let { (file, path) ->
@@ -1074,6 +1215,7 @@ private fun AttachmentsRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .horizontalScroll(rememberScrollState())
             .padding(horizontal = 12.dp, vertical = 4.dp),
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
@@ -1121,11 +1263,14 @@ private fun AttachmentsRow(
                         imageVector = Icons.Filled.Close,
                         contentDescription = removeLabel,
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        // A 48 dp target around an 18 dp glyph: the icon is small, the tap
+                        // area is not.
                         modifier = Modifier
-                            .padding(start = 6.dp)
-                            .size(18.dp)
+                            .padding(start = 2.dp)
+                            .size(34.dp)
                             .clip(CircleShape)
-                            .clickable { onRemove(attachment) },
+                            .clickable { onRemove(attachment) }
+                            .padding(8.dp),
                     )
                 }
             }
@@ -1139,6 +1284,8 @@ private fun SelectorsRow(
     model: String,
     mode: AgentMode,
     rulesActive: Boolean,
+    memoryLoaded: Boolean,
+    onOpenMemory: () -> Unit,
     onModeChange: (AgentMode) -> Unit,
     onOpenModels: () -> Unit,
 ) {
@@ -1155,12 +1302,32 @@ private fun SelectorsRow(
             onClick = onOpenModels,
         )
         ModeChip(mode = mode, onModeChange = onModeChange)
+        if (memoryLoaded) {
+            // A quiet marker that this answer already had the project's notes in view.
+            // Tapping it opens the file, which is how the user edits it on a phone.
+            Surface(
+                shape = RoundedCornerShape(8.dp),
+                color = MaterialTheme.colorScheme.surfaceVariant,
+                modifier = Modifier.clickable(onClick = onOpenMemory),
+            ) {
+                Text(
+                    text = stringResource(R.string.memory_badge),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                )
+            }
+        }
         if (rulesActive) {
             Text(
                 text = stringResource(R.string.chat_rules_active),
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                // Without a weight the label is measured at full width and clipped off
+                // the screen edge when the model chip is long.
+                modifier = Modifier.weight(1f, fill = false),
             )
         }
     }
@@ -1305,9 +1472,11 @@ private fun MessageBubble(
                     shape = RoundedCornerShape(18.dp, 18.dp, 6.dp, 18.dp),
                     color = MaterialTheme.colorScheme.primaryContainer,
                 ) {
-                    MarkdownText(
-                        markdown = message.content,
-                        markwon = markwon,
+                    // A user's own words stay plain text: Markdown would collapse their
+                    // line breaks and turn "$5 and $10" into a formula.
+                    Text(
+                        text = message.content,
+                        style = MaterialTheme.typography.bodyLarge,
                         modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
                     )
                 }
@@ -1334,7 +1503,7 @@ private fun MessageBubble(
                     if (onRetry != null) {
                         IconButton(
                             onClick = onRetry,
-                            modifier = Modifier.size(28.dp),
+                            modifier = Modifier.size(40.dp),
                         ) {
                             Icon(
                                 painter = painterResource(R.drawable.ic_refresh),
@@ -1379,7 +1548,9 @@ private fun ToolRunCard(
     onPreviewFile: (File, String) -> Unit,
 ) {
     if (calls.isEmpty()) return
-    var expanded by remember(calls.map { it.id }) { mutableStateOf(false) }
+    // Keyed on the first call, not the whole list: a tool joining the group mid-run must
+    // not snap an open card shut.
+    var expanded by remember(calls.first().id) { mutableStateOf(false) }
     val chevron by animateFloatAsState(if (expanded) 180f else 0f, label = "chevron")
     val overall = overallStatus(calls)
 
@@ -1390,11 +1561,14 @@ private fun ToolRunCard(
         shape = RoundedCornerShape(10.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
     ) {
-        Column(Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
+        Column {
             Row(
+                // The whole header area is the target, not just the 21 dp text line:
+                // the card's padding is clickable too.
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clickable { expanded = !expanded },
+                    .clickable { expanded = !expanded }
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 if (calls.size == 1) {
@@ -1423,6 +1597,16 @@ private fun ToolRunCard(
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f),
                 )
+                if (overall == ToolStatus.RUNNING) {
+                    // A static "Running" label looked like a frozen card; a spinner shows
+                    // that something is actually happening.
+                    androidx.compose.material3.CircularProgressIndicator(
+                        modifier = Modifier.size(12.dp),
+                        strokeWidth = 1.5.dp,
+                        color = statusColor(overall),
+                    )
+                    Spacer(Modifier.width(5.dp))
+                }
                 Text(
                     text = statusLabel(overall),
                     style = MaterialTheme.typography.labelSmall,
@@ -1443,7 +1627,7 @@ private fun ToolRunCard(
                 enter = fadeIn() + expandVertically(),
                 exit = fadeOut() + shrinkVertically(),
             ) {
-                Column {
+                Column(Modifier.padding(horizontal = 12.dp).padding(bottom = 10.dp)) {
                     calls.forEachIndexed { index, call ->
                         if (index > 0) {
                             HorizontalDivider(
@@ -1452,30 +1636,40 @@ private fun ToolRunCard(
                                 color = MaterialTheme.colorScheme.outline.copy(alpha = 0.6f),
                             )
                         }
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(
-                                text = call.name,
-                                style = MaterialTheme.typography.labelLarge,
-                                fontFamily = FontFamily.Monospace,
-                            )
-                            Spacer(Modifier.width(8.dp))
-                            Text(
-                                text = statusLabel(call.status),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = statusColor(call.status),
-                            )
+                        // For a single call the header already names the tool and its
+                        // argument; repeating them inside looked like a duplicated line.
+                        if (calls.size > 1) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(
+                                    text = call.name,
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontFamily = FontFamily.Monospace,
+                                )
+                                Spacer(Modifier.width(8.dp))
+                                Text(
+                                    text = statusLabel(call.status),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = statusColor(call.status),
+                                )
+                            }
                         }
                         val details = buildToolDetails(call)
                         if (details.isNotBlank()) {
                             Spacer(Modifier.height(6.dp))
                             Surface(
-                                modifier = Modifier.fillMaxWidth(),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    // A long build log used to push the chat off screen:
+                                    // cap the detail box and let it scroll inside.
+                                    .heightIn(max = 240.dp),
                                 shape = RoundedCornerShape(8.dp),
                                 color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
                             ) {
                                 Text(
                                     text = details,
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                                    modifier = Modifier
+                                        .verticalScroll(rememberScrollState())
+                                        .padding(horizontal = 10.dp, vertical = 8.dp),
                                     style = MaterialTheme.typography.bodySmall,
                                     fontFamily = FontFamily.Monospace,
                                 )
@@ -1517,10 +1711,11 @@ private sealed interface FeedRow {
     data class ModelNotice(val model: String) : FeedRow
 }
 
-private fun rowKey(row: FeedRow): String = when (row) {
+private fun rowKey(row: FeedRow, index: Int): String = when (row) {
     is FeedRow.Message -> "m-${row.message.id}"
     is FeedRow.Tools -> "g-${row.calls.first().id}"
-    is FeedRow.ModelNotice -> "n-${row.model}"
+    // Switching models back and forth repeats a model name, so an index keeps keys unique.
+    is FeedRow.ModelNotice -> "n-$index-${row.model}"
 }
 
 private fun firstLine(text: String): String =
@@ -1629,6 +1824,27 @@ private fun InterruptedRow(onRetry: () -> Unit) {
     }
 }
 
+/** The user pressed Stop before any text arrived: neutral wording, not a crash report. */
+@Composable
+private fun StoppedRow(onRetry: () -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = stringResource(R.string.chat_run_stopped),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.weight(1f),
+        )
+        TextButton(onClick = onRetry) {
+            Text(stringResource(R.string.chat_retry))
+        }
+    }
+}
+
 /** A quiet line where the answering model changed. */@Composable
 private fun ModelNoticeRow(model: String) {
     Row(
@@ -1673,7 +1889,9 @@ private fun StreamingAnswer(text: String, markwon: io.noties.markwon.Markwon) {
     MarkdownText(
         markdown = shown,
         markwon = markwon,
-        modifier = Modifier.fillMaxWidth(),
+        // The same cap as a stored answer, or the text visibly jumps narrower when the
+        // stream ends and the real bubble appears.
+        modifier = Modifier.widthIn(max = 360.dp),
         // Formulas render once the answer is complete; parsing them on every token is what
         // made the block jump.
         streaming = true,

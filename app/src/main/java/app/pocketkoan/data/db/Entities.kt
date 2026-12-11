@@ -26,7 +26,9 @@ data class ProjectEntity(
             onDelete = ForeignKey.CASCADE,
         ),
     ],
-    indices = [Index("projectId")],
+    // Composite, not just the foreign key: every session list sorts by updatedAt within
+    // a project, and the composite covers the FK lookup as its prefix.
+    indices = [Index("projectId", "updatedAt")],
 )
 data class SessionEntity(
     @PrimaryKey val id: String,
@@ -48,7 +50,9 @@ data class SessionEntity(
             onDelete = ForeignKey.CASCADE,
         ),
     ],
-    indices = [Index("sessionId")],
+    // Covers both the per-chat query and its ORDER BY createdAt; a separate sessionId
+    // index would be a duplicate prefix.
+    indices = [Index("sessionId", "createdAt")],
 )
 data class MessageEntity(
     @PrimaryKey val id: String,

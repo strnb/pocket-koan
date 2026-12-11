@@ -72,6 +72,14 @@ class ProjectArchive {
         val now = Instant.now()
         val zip = ZipOutputStream(out, Charsets.UTF_8)
 
+        // An empty chat is not worth an entry, and the reader used to reject the whole
+        // archive because of it: "create a chat, export, reinstall, import" produced a
+        // backup the app refused.
+        val chats = sessions.filter { it.second.isNotEmpty() }
+        if (chats.size > MAX_CHATS) {
+            throw IllegalStateException("project has more than $MAX_CHATS chats with messages")
+        }
+
         zip.putNextEntry(ZipEntry(MANIFEST_NAME))
         zip.write(
             ApiJson.encodeToString(
@@ -79,16 +87,14 @@ class ProjectArchive {
                 Manifest(
                     schema = SCHEMA,
                     name = projectName,
-                    chats = minOf(sessions.size, MAX_CHATS),
+                    chats = chats.size,
                     createdAt = now.toString(),
                 ),
             ).toByteArray(Charsets.UTF_8),
         )
         zip.closeEntry()
 
-        // The reader rejects more than MAX_CHATS, so the writer must stop at the same
-        // number; otherwise it produces a backup that can never be restored.
-        sessions.take(MAX_CHATS).forEachIndexed { index, (title, messages) ->
+        chats.forEachIndexed { index, (title, messages) ->
             val entryName = CHATS_PREFIX + (index + 1).toString().padStart(3, '0') + ".json"
             zip.putNextEntry(ZipEntry(entryName))
             zip.write(
@@ -175,17 +181,22 @@ class ProjectArchive {
 
                     name.startsWith(CHATS_PREFIX) -> {
                         if (sessions.size >= MAX_CHATS) return Result.Failed(Reason.TOO_LARGE)
-                        val session = when (val result = SessionExport.decode(bytes.toString(Charsets.UTF_8))) {
-                            is ImportResult.Ok -> result.session
-                            is ImportResult.Invalid -> return Result.Failed(
-                                if (result.reason == ImportResult.Reason.TOO_LARGE) {
-                                    Reason.TOO_LARGE
-                                } else {
-                                    Reason.BAD_MANIFEST
-                                },
-                            )
+                        when (val result = SessionExport.decode(bytes.toString(Charsets.UTF_8))) {
+                            is ImportResult.Ok -> sessions +=
+                                ArchiveSession(result.session.title, result.session.messages)
+                            is ImportResult.Invalid -> {
+                                // An older build wrote chats with no messages; skip them
+                                // instead of failing the whole restore.
+                                if (result.reason == ImportResult.Reason.EMPTY) continue
+                                return Result.Failed(
+                                    if (result.reason == ImportResult.Reason.TOO_LARGE) {
+                                        Reason.TOO_LARGE
+                                    } else {
+                                        Reason.BAD_MANIFEST
+                                    },
+                                )
+                            }
                         }
-                        sessions += ArchiveSession(session.title, session.messages)
                     }
 
                     name.startsWith(FILES_PREFIX) -> {

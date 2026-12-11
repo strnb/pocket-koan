@@ -43,6 +43,26 @@ val MIGRATION_3_4 = object : Migration(3, 4) {
 }
 
 /**
+ * Replaces the single-column foreign-key indices with composites that also cover the sort
+ * orders: sessions are listed by project and recency, messages by chat and creation time.
+ * Without them every chat open runs a temporary B-tree sort over all its rows.
+ */
+val MIGRATION_4_5 = object : Migration(4, 5) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("DROP INDEX IF EXISTS index_sessions_projectId")
+        db.execSQL(
+            "CREATE INDEX IF NOT EXISTS index_sessions_projectId_updatedAt " +
+                "ON sessions(projectId, updatedAt)",
+        )
+        db.execSQL("DROP INDEX IF EXISTS index_messages_sessionId")
+        db.execSQL(
+            "CREATE INDEX IF NOT EXISTS index_messages_sessionId_createdAt " +
+                "ON messages(sessionId, createdAt)",
+        )
+    }
+}
+
+/**
  * Builds the search table and the triggers that keep it in sync with `messages`.
  * Called both by [MIGRATION_2_3] and by the Room `onCreate` callback.
  */

@@ -21,11 +21,14 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalDrawerSheet
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -171,7 +174,23 @@ fun ChatDrawerSheet(
                 )
             }
         } else {
-            Box(modifier = Modifier.weight(1f)) {
+            Column(modifier = Modifier.weight(1f)) {
+                // In the column, not floating over the list: an overlay cut the first row
+                // in half and the sliver underneath looked like a rendering bug.
+                if (selected.isNotEmpty()) {
+                    SelectionHeader(
+                        count = selected.size,
+                        onClose = ::clear,
+                        onPin = {
+                            onPinSelected(selected)
+                            clear()
+                        },
+                        onDelete = {
+                            onDeleteSelected(selected)
+                            clear()
+                        },
+                    )
+                }
                 LazyColumn(
                     modifier = Modifier.fillMaxSize(),
                     contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
@@ -189,23 +208,6 @@ fun ChatDrawerSheet(
                             onLongPress = { toggle(session.id) },
                         )
                     }
-                }
-                // An overlay, not a header swap: replacing the tall header would move every
-                // row mid-gesture and the drag would select the wrong chat.
-                if (selected.isNotEmpty()) {
-                    SelectionHeader(
-                        count = selected.size,
-                        onClose = ::clear,
-                        onPin = {
-                            onPinSelected(selected)
-                            clear()
-                        },
-                        onDelete = {
-                            onDeleteSelected(selected)
-                            clear()
-                        },
-                        modifier = Modifier.align(Alignment.TopCenter),
-                    )
                 }
             }
         }
@@ -225,7 +227,12 @@ fun ChatDrawerSheet(
     }
 }
 
-/** The bar that floats over the list while chats are selected. */
+/**
+ * The bar that floats over the list while chats are selected.
+ *
+ * Icon-only actions, not text buttons: "Отмена · Выбрано: 2 · Закрепить · Удалить" does not
+ * fit a 300 dp drawer in Russian, and the count was the part that got squeezed to nothing.
+ */
 @Composable
 private fun SelectionHeader(
     count: Int,
@@ -234,30 +241,50 @@ private fun SelectionHeader(
     onDelete: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .background(MaterialTheme.colorScheme.surfaceVariant)
-            .padding(start = 8.dp, end = 8.dp, top = 6.dp, bottom = 6.dp),
-        verticalAlignment = Alignment.CenterVertically,
+    Surface(
+        modifier = modifier.fillMaxWidth(),
+        color = MaterialTheme.colorScheme.surfaceVariant,
+        tonalElevation = 2.dp,
     ) {
-        TextButton(onClick = onClose) {
-            Text(stringResource(R.string.common_cancel))
-        }
-        Text(
-            text = stringResource(R.string.sessions_selected, count),
-            style = MaterialTheme.typography.titleMedium,
-            modifier = Modifier.weight(1f),
-            maxLines = 1,
-        )
-        TextButton(onClick = onPin) {
-            Text(stringResource(R.string.sessions_pin))
-        }
-        TextButton(onClick = onDelete) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 4.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            IconButton(onClick = onClose, modifier = Modifier.size(44.dp)) {
+                Icon(
+                    imageVector = Icons.Filled.Close,
+                    contentDescription = stringResource(R.string.common_cancel),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(20.dp),
+                )
+            }
             Text(
-                text = stringResource(R.string.common_delete),
-                color = MaterialTheme.colorScheme.error,
+                text = stringResource(R.string.sessions_selected, count),
+                style = MaterialTheme.typography.titleMedium,
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(horizontal = 4.dp),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
+            IconButton(onClick = onPin, modifier = Modifier.size(44.dp)) {
+                Icon(
+                    painter = painterResource(R.drawable.ic_pin),
+                    contentDescription = stringResource(R.string.sessions_pin),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(19.dp),
+                )
+            }
+            IconButton(onClick = onDelete, modifier = Modifier.size(44.dp)) {
+                Icon(
+                    imageVector = Icons.Filled.Delete,
+                    contentDescription = stringResource(R.string.common_delete),
+                    tint = MaterialTheme.colorScheme.error,
+                    modifier = Modifier.size(20.dp),
+                )
+            }
         }
     }
 }

@@ -14,7 +14,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import io.noties.markwon.Markwon
@@ -26,53 +25,170 @@ private const val BODY_TEXT_SIZE = 17f
 private const val INLINE_MATH_SP = 17f
 private const val BLOCK_MATH_SP = 21f
 
-private val TABLE_SEPARATOR = Regex("""^\s*\|?[\s:-]+\|[\s|:-]*$""")
-private val PIPE_LINE = Regex("""^\s*\|.*$""")
+private val DELIMITER_CELL = Regex("""^\s*:?-{1,}:?\s*$""")
+private const val MIN_TABLE_COLUMNS = 1
+private const val MAX_TABLE_COLUMNS = 12
+private const val COLUMN_WIDTH_DP = 150
 
 /**
  * The message split into plain prose and tables.
  *
  * A table is rendered in its own scrolling box, so a wide matrix never drags the
- * surrounding paragraphs sideways with it.
+ * surrounding paragraphs sideways with it. [columns] is taken from the delimiter row.
  */
 internal sealed interface MarkdownSegment {
     data class Prose(val text: String) : MarkdownSegment
-    data class Table(val text: String) : MarkdownSegment
+    data class Table(val text: String, val columns: Int) : MarkdownSegment
 }
 
 /**
- * Splits Markdown at table boundaries. A table starts at a `|---|` separator line and
- * grows backwards and forwards over contiguous pipe lines; everything else stays prose.
- * A lone line with a pipe is prose: without a separator it is not a Markdown table.
+ * Splits Markdown at table boundaries. A table starts at a line with an unescaped pipe
+ * followed by a delimiter row (`---`, `:---:`, ...) and grows over contiguous rows with
+ * an unescaped pipe. The leading pipe is optional (GFM), and fenced code blocks are
+ * never inspected: a pipe table shown as an example stays inside its code block.
  */
 internal fun splitTableSegments(markdown: String): List<MarkdownSegment> {
     val lines = markdown.lines()
-    val table = BooleanArray(lines.size)
-    lines.forEachIndexed { index, line ->
-        if (!TABLE_SEPARATOR.matches(line)) return@forEachIndexed
-        var start = index
-        while (start > 0 && PIPE_LINE.matches(lines[start - 1])) start--
-        var end = index
-        while (end + 1 < lines.size && PIPE_LINE.matches(lines[end + 1])) end++
-        for (i in start..end) table[i] = true
-    }
-    if (table.none { it }) return listOf(MarkdownSegment.Prose(markdown))
-
-    val segments = mutableListOf<MarkdownSegment>()
+    val inTable = BooleanArray(lines.size)
+    val columnsAt = IntArray(lines.size)
+    var fenceChar: Char? = null
+    var fenceLen = 0
     var i = 0
     while (i < lines.size) {
-        if (table[i]) {
-            val start = i
-            while (i < lines.size && table[i]) i++
-            segments += MarkdownSegment.Table(lines.subList(start, i).joinToString("\n"))
+        val line = lines[i]
+        if (fenceChar != null) {
+            if (closesFence(line, fenceChar, fenceLen)) {
+                fenceChar = null
+                fenceLen = 0
+            }
+            i++
+            continue
+        }
+        val fence = fenceStart(line)
+        if (fence != null) {
+            fenceChar = fence.first
+            fenceLen = fence.second
+            i++
+            continue
+        }
+
+        val columns = delimiterColumns(line)
+        if (columns != null && i > 0 && hasUnescapedPipe(line) && !inTable[i - 1] &&
+            !isDelimiterLine(lines[i - 1]) && hasUnescapedPipe(lines[i - 1])
+        ) {
+            val clamped = columns.coerceIn(MIN_TABLE_COLUMNS, MAX_TABLE_COLUMNS)
+            inTable[i - 1] = true
+            inTable[i] = true
+            columnsAt[i - 1] = clamped
+            var end = i + 1
+            while (end < lines.size && !inTable[end] && hasUnescapedPipe(lines[end]) &&
+                !isDelimiterLine(lines[end]) && fenceStart(lines[end]) == null
+            ) {
+                inTable[end] = true
+                end++
+            }
+            i = end
+            continue
+        }
+        i++
+    }
+    if (inTable.none { it }) return listOf(MarkdownSegment.Prose(markdown))
+
+    val segments = mutableListOf<MarkdownSegment>()
+    var start = 0
+    while (start < lines.size) {
+        if (inTable[start]) {
+            val tableStart = start
+            while (start < lines.size && inTable[start]) start++
+            segments += MarkdownSegment.Table(
+                text = lines.subList(tableStart, start).joinToString("\n"),
+                columns = columnsAt[tableStart].coerceIn(MIN_TABLE_COLUMNS, MAX_TABLE_COLUMNS),
+            )
         } else {
-            val start = i
-            while (i < lines.size && !table[i]) i++
-            val text = lines.subList(start, i).joinToString("\n")
+            val proseStart = start
+            while (start < lines.size && !inTable[start]) start++
+            val text = lines.subList(proseStart, start).joinToString("\n")
+            // Blank lines stay in the prose, so paragraphs around a table never glue together.
             if (text.isNotBlank()) segments += MarkdownSegment.Prose(text)
         }
     }
     return segments
+}
+
+/** Opening fence kind and length, or null when the line is not a fence. */
+private fun fenceStart(line: String): Pair<Char, Int>? {
+    var i = 0
+    while (i < line.length && (line[i] == ' ' || line[i] == '\t')) i++
+    if (i >= line.length) return null
+    val c = line[i]
+    if (c != '`' && c != '~') return null
+    var run = 0
+    while (i + run < line.length && line[i + run] == c) run++
+    return if (run >= 3) c to run else null
+}
+
+private fun closesFence(line: String, fenceChar: Char, fenceLen: Int): Boolean {
+    var i = 0
+    while (i < line.length && (line[i] == ' ' || line[i] == '\t')) i++
+    var run = 0
+    while (i + run < line.length && line[i + run] == fenceChar) run++
+    if (run < fenceLen) return false
+    var rest = i + run
+    while (rest < line.length && (line[rest] == ' ' || line[rest] == '\t')) rest++
+    return rest == line.length
+}
+
+/** Number of columns in a delimiter row, or null when the line is not one. */
+private fun delimiterColumns(line: String): Int? {
+    val trimmed = line.trim()
+    if (trimmed.isEmpty()) return null
+    var cells = splitCells(trimmed)
+    if (cells.first().isBlank()) cells = cells.drop(1)
+    if (cells.isNotEmpty() && cells.last().isBlank()) cells = cells.dropLast(1)
+    if (cells.isEmpty()) return null
+    if (cells.any { !DELIMITER_CELL.matches(it) }) return null
+    return cells.size
+}
+
+private fun isDelimiterLine(line: String): Boolean = delimiterColumns(line) != null
+
+private fun hasUnescapedPipe(line: String): Boolean {
+    var i = 0
+    while (i < line.length) {
+        when (line[i]) {
+            '\\' -> i += 2
+            '|' -> return true
+            else -> i++
+        }
+    }
+    return false
+}
+
+/** Splits a row on unescaped pipes; `\|` stays inside the cell. */
+private fun splitCells(line: String): List<String> {
+    val cells = mutableListOf<String>()
+    val current = StringBuilder()
+    var i = 0
+    while (i < line.length) {
+        val c = line[i]
+        when {
+            c == '\\' && i + 1 < line.length && line[i + 1] == '|' -> {
+                current.append('|')
+                i += 2
+            }
+            c == '|' -> {
+                cells += current.toString()
+                current.setLength(0)
+                i++
+            }
+            else -> {
+                current.append(c)
+                i++
+            }
+        }
+    }
+    cells += current.toString()
+    return cells
 }
 
 /**
@@ -136,17 +252,26 @@ fun MarkdownText(
     val textColor = MaterialTheme.colorScheme.onSurface.toArgb()
     val activeMarkwon = if (streaming) rememberMarkwon(includeLatex = false) else markwon
     val segments = remember(markdown) { splitTableSegments(markdown) }
+    // While streaming there is no LaTeX plugin, so rewriting `$x$` to `$$x$$` would show
+    // the dollars instead of hiding them. Normalize only when a formula can be rendered.
+    val normalize = !streaming
     if (segments.size <= 1 && segments.firstOrNull() is MarkdownSegment.Prose) {
-        ProseText(segments.first().let { it as MarkdownSegment.Prose }.text, activeMarkwon, textColor, modifier)
+        ProseText(
+            markdown = (segments.first() as MarkdownSegment.Prose).text,
+            markwon = activeMarkwon,
+            textColor = textColor,
+            normalize = normalize,
+            modifier = modifier,
+        )
         return
     }
     Column(modifier = modifier.fillMaxWidth()) {
         segments.forEach { segment ->
             when (segment) {
                 is MarkdownSegment.Prose ->
-                    ProseText(segment.text, activeMarkwon, textColor, Modifier)
+                    ProseText(segment.text, activeMarkwon, textColor, normalize, Modifier)
                 is MarkdownSegment.Table ->
-                    TableText(segment.text, activeMarkwon, textColor, Modifier)
+                    TableText(segment.text, segment.columns, activeMarkwon, textColor, Modifier)
             }
         }
     }
@@ -158,6 +283,7 @@ private fun ProseText(
     markdown: String,
     markwon: Markwon,
     textColor: Int,
+    normalize: Boolean,
     modifier: Modifier = Modifier,
 ) {
     AndroidView(
@@ -172,7 +298,7 @@ private fun ProseText(
         update = { view ->
             view.setTextColor(textColor)
             view.setHorizontallyScrolling(false)
-            markwon.setMarkdown(view, normalizeInlineLatex(markdown))
+            markwon.setMarkdown(view, if (normalize) normalizeInlineLatex(markdown) else markdown)
             view.movementMethod = SafeLinkMovementMethod()
         },
     )
@@ -182,24 +308,17 @@ private fun ProseText(
 @Composable
 private fun TableText(
     markdown: String,
+    columns: Int,
     markwon: Markwon,
     textColor: Int,
     modifier: Modifier = Modifier,
 ) {
     val scroll = rememberScrollState()
-    val density = LocalDensity.current
     // Markwon splits the measured width evenly between columns, so on a phone a six-column
     // table wraps every word. A minimum width per column makes the table wider than the
-    // screen, which is what the horizontal scroll is for.
-    val columns = remember(markdown) {
-        markdown.lineSequence()
-            .firstOrNull { it.trimStart().startsWith("|") }
-            ?.trim()?.trim('|')?.count { it == '|' }?.plus(1)
-            ?: 1
-    }
-    val tableWidth = remember(columns) {
-        (columns.coerceIn(1, 8) * 150).dp
-    }
+    // screen, which is what the horizontal scroll is for. fontScale is deliberately not
+    // applied: the fixed width keeps the column layout stable at every text size.
+    val tableWidth = (columns.coerceIn(MIN_TABLE_COLUMNS, MAX_TABLE_COLUMNS) * COLUMN_WIDTH_DP).dp
     androidx.compose.foundation.layout.Box(
         modifier = modifier
             .fillMaxWidth()
@@ -221,7 +340,7 @@ private fun TableText(
             update = { view ->
                 view.setTextColor(textColor)
                 view.setHorizontallyScrolling(true)
-                markwon.setMarkdown(view, markdown)
+                markwon.setMarkdown(view, normalizeInlineLatex(markdown))
                 view.movementMethod = SafeLinkMovementMethod()
             },
         )

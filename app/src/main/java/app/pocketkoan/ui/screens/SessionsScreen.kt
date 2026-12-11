@@ -126,7 +126,7 @@ fun SessionsScreen(
                 sessions = vm.sessions.map {
                     app.pocketkoan.ui.components.DrawerSession(
                         id = it.id,
-                        title = it.title.ifBlank { "New chat" },
+                        title = it.title.ifBlank { stringResource(R.string.sessions_untitled) },
                         updatedAt = it.updatedAt,
                         preview = previews[it.id].orEmpty(),
                         pinned = it.pinnedAt != 0L,
@@ -311,8 +311,9 @@ fun SessionsScreen(
             },
             confirmButton = {
                 TextButton(
+                    enabled = title.isNotBlank(),
                     onClick = {
-                        vm.rename(session.id, title)
+                        vm.rename(session.id, title.trim())
                         renaming = null
                     },
                 ) {

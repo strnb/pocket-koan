@@ -44,7 +44,7 @@ Releases and keeps it updated — no Chrome, no manual download for every releas
 
 ### APK by hand
 
-`PocketKoan-0.4.0-arm64.apk` — 49.7 MB, signed, with a SHA-256 file next to it.
+`PocketKoan-0.5.0-arm64.apk` — 49.7 MB, signed, with a SHA-256 file next to it.
 
 1. Open the release page on your phone and download the APK.
 2. Open the file and allow installs from this source.
@@ -63,13 +63,13 @@ warning off. Verifiability matters more than silence:
 - Every release is signed with the same key, `CN=Pocket Koan`; a changed signature shows in
   Android.
 - A SHA-256 file is published next to the APK. Verify on the phone with
-  `sha256sum PocketKoan-0.4.0-arm64.apk` (or `certutil -hashfile ... SHA256` on Windows).
+  `sha256sum PocketKoan-0.5.0-arm64.apk` (or `certutil -hashfile ... SHA256` on Windows).
 
 ---
 
 ## What it does today
 
-Version `0.4.0`: agent access levels, the full file-tool set, persistent Python sessions and Markdown preview — on top of Plan/Build modes, skills, project rules and the fixed tables from 0.3.
+Version `0.5.0`: memory between chats (MEMORY.md), PDF/DOCX/XLSX/ODT/PPTX reading, and a live notification with progress and Stop — on top of the access levels, file tools and Python sessions from 0.4.
 
 | Capability | Now | Next |
 | --- | --- | --- |
@@ -120,7 +120,7 @@ Version `0.4.0`: agent access levels, the full file-tool set, persistent Python 
 | Save location: `Download/PocketKoan` or your own folder | ✅ | per-project target |
 | Markdown, tables and LaTeX formulas in chat | ✅ | — |
 | Background work (foreground service) | ✅ | — |
-| Signed APK on GitHub Releases | ✅ v0.4.0 | Play Store |
+| Signed APK on GitHub Releases | ✅ v0.5.0 | Play Store |
 
 Full plan: [`docs/plan.md`](docs/plan.md).
 
@@ -149,7 +149,7 @@ Full plan: [`docs/plan.md`](docs/plan.md).
 
 ## Install
 
-1. Download `PocketKoan-0.4.0-arm64.apk` from **Releases**, or use Obtainium.
+1. Download `PocketKoan-0.5.0-arm64.apk` from **Releases**, or use Obtainium.
 2. Allow installs from this source (browser or file manager).
 3. Open the app, paste the key, wait for the model list, pick a model.
 

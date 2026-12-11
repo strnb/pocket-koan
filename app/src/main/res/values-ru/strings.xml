@@ -55,12 +55,14 @@
     <string name="error_step_limit">Агент упёрся в лимит шагов. Уточните задачу.</string>
     <string name="error_no_key">Ключ API не найден. Откройте настройки.</string>
     <string name="error_no_model">Выберите модель в настройках.</string>
+    <string name="error_empty_response">Модель вернула пустой ответ. Отправьте ещё раз или смените модель.</string>
     <string name="error_empty_models">Ключ принят, но доступных моделей для него нет.</string>
     <string name="models_title">Модели</string>
     <string name="models_search">Поиск моделей</string>
     <string name="models_clear">Очистить поиск</string>
     <string name="models_empty">Ничего не найдено.</string>
     <string name="models_badge_free">Бесплатно</string>
+    <string name="models_context">контекст %1$s</string>
     <string name="models_requires_protocol">Нужен %1$s</string>
     <string name="models_other_apis_note">Модели на Anthropic Messages, OpenAI Responses и Gemini пока не поддерживаются: они видны в списке, но выбрать их нельзя.</string>
     <string name="models_retry">Повторить</string>
@@ -152,7 +154,7 @@
     <string name="attachment_note">Приложенный файл: %1$s (%2$s). Остальное при необходимости открой через read_file.</string>
     <string name="attachment_image_note">Приложенное изображение: %1$s</string>
     <string name="attachment_image_no_vision">Эта модель не видит изображения: попроси пользователя описать его или смени модель с поддержкой картинок.</string>    <string name="files_working_title">Рабочие файлы</string>
-    <string name="files_working_hint">%1$d черновиков, которые агент использовал по пути. Можно удалить.</string>
+    <string name="files_working_hint">%1$d черновиков, которые агент использовал по пути.</string>
     <string name="tools_steps">%1$d шагов</string>
     <string name="settings_appearance">Вид и язык</string>
     <string name="settings_theme">Тема</string>
@@ -236,7 +238,7 @@
     <string name="chat_info_messages">Сообщений</string>
     <string name="chat_info_created">Создан</string>
     <string name="chat_info_media">Медиа</string>
-    <string name="chat_info_delete">Удалить чат</string>
+    <string name="chat_info_delete">Удалить</string>
     <string name="chat_info_effort">Усилие</string>
     <string name="chat_info_effort_default">По умолчанию</string>
     <string name="chat_edit_title">Изменить сообщение</string>
@@ -285,4 +287,45 @@
     <string name="tool_access_read_hint">Показывает список и читает файлы проекта, показывает сведения о картинках. Без записи и Python.</string>
     <string name="tool_access_project_hint">Пишет и правит файлы внутри проекта, запускает Python, создаёт Word и PDF. Файлы вне проекта по-прежнему недоступны.</string>
     <string name="tool_access_full_hint">Добавляет удаление и перемещение файлов внутри проекта. Единственный уровень, на котором можно потерять данные.</string>
-    <string name="chat_run_interrupted">Ответ прервался. Возможно, приложение было закрыто в фоне.</string></resources>
+    <string name="chat_run_interrupted">Ответ не сохранился: прогон остановился до ответа.</string>
+    <string name="chat_run_stopped">Остановлено. Отправь сообщение или повтори.</string>
+    <string name="notif_running">%1$s · %2$s</string>
+    <string name="notif_step">Шаг %1$d</string>
+    <string name="notif_stop">Стоп</string>
+    <string name="notif_done_title">Ответ готов</string>
+    <string name="notif_done_text">%1$s</string>
+    <string name="doc_no_text">Текстового слоя нет: это скан. OCR читает только латиницу, кириллические страницы так не распознать.</string>
+    <string name="doc_encrypted">Документ защищён паролем, открыть его нельзя.</string>
+    <string name="doc_broken">Документ повреждён, прочитать не удалось.</string>
+    <string name="doc_unsupported">Этот тип файла нельзя прочитать как текст.</string>
+    <string name="doc_truncated">Текст длинный: показано начало, остальное записано в %1$s.</string>
+    <string name="doc_pages">%1$d стр.</string>
+    <string name="doc_scanned_page">Страница %1$d — скан без текстового слоя.</string>
+
+    <string name="settings_memory">Память между чатами</string>
+    <string name="settings_memory_row">Заметки проекта в MEMORY.md</string>
+    <string name="settings_memory_hint">Добавляет MEMORY.md из папки проекта в начало каждого чата. Файл уходит провайдеру модели, как и переписка.</string>
+    <string name="settings_memory_open">Что помнит проект</string>
+    <string name="memory_title">Память проекта</string>
+    <string name="memory_open">Открыть</string>
+    <string name="memory_edit">Изменить</string>
+    <string name="memory_create">Создать файл</string>
+    <string name="memory_missing">В проекте ещё нет файла памяти. Агент читает его в начале каждого чата, поэтому записи отсюда переносятся дальше.</string>
+    <string name="memory_empty">Файл памяти пуст.</string>
+    <string name="memory_chat_on">Включена</string>
+    <string name="memory_chat_on_missing">Включена, файла нет</string>
+    <string name="memory_chat_off">Выключена в этом чате</string>
+    <string name="memory_chat_global_off">Выключена в настройках</string>
+    <string name="memory_size">%1$d симв.</string>
+    <string name="memory_badge">Память</string>
+    <string name="memory_saved">Память сохранена</string>
+    <string name="memory_failed">Не удалось сохранить файл памяти.</string>
+    <string name="memory_hint">Короткие заметки для следующего чата: что сделано, что дальше, открытые вопросы. Пяти строк достаточно. AGENTS.md главнее этого файла.</string>
+
+    <string name="memory_truncated">Файл длиннее окна промпта: в модель уходят только последние 8 000 символов. Сам файл сохраняется целиком.</string>
+    <string name="memory_changed">Файл изменился с момента открытия. Открой шторку заново, чтобы увидеть свежие заметки.</string>
+
+    <string name="save_failed">Не удалось сохранить файл</string>
+    <string name="share_failed">Не удалось подготовить чат. Вернись назад и попробуй снова.</string>
+    <string name="chat_continue_hint">Продолжи с прошлого раза</string>
+</resources>

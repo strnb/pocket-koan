@@ -38,6 +38,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -103,6 +104,7 @@ fun SettingsScreen(
     var keepInBackground by remember {
         mutableStateOf(container.settings.keepRunningInBackground)
     }
+    var memoryOn by remember { mutableStateOf(container.settings.memoryAcrossChats) }
     val notificationsAllowed = remember {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
             true
@@ -113,6 +115,10 @@ fun SettingsScreen(
             ) == PackageManager.PERMISSION_GRANTED
         }
     }
+    // Asked here, when the user turns background runs on, not over the chat mid-send.
+    val notifyPermission = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission(),
+    ) { }
     var usedBytes by remember { mutableStateOf<Long?>(null) }
     var projectCount by remember { mutableStateOf(0) }
     var chatCount by remember { mutableStateOf(0) }
@@ -184,43 +190,51 @@ fun SettingsScreen(
         ) {
             SettingsSection(title = stringResource(R.string.tool_access_title)) {
                 var access by remember { mutableStateOf(container.settings.toolAccess) }
-                ChoiceChips(
-                    options = ToolAccess.entries.map { level ->
-                        level to stringResource(
-                            when (level) {
-                                ToolAccess.READ_ONLY -> R.string.tool_access_read
-                                ToolAccess.PROJECT -> R.string.tool_access_project
-                                ToolAccess.FULL -> R.string.tool_access_full
+                // A radio list, not chips. Three chips wrapped onto a second line in
+                // Russian, the grey ones read as disabled, and one shared hint below could
+                // not say which level it described. Each level now shows its own cost.
+                Column(Modifier.padding(vertical = 4.dp)) {
+                    ToolAccess.entries.forEach { level ->
+                        ToolAccessOption(
+                            title = stringResource(
+                                when (level) {
+                                    ToolAccess.READ_ONLY -> R.string.tool_access_read
+                                    ToolAccess.PROJECT -> R.string.tool_access_project
+                                    ToolAccess.FULL -> R.string.tool_access_full
+                                },
+                            ),
+                            hint = stringResource(
+                                when (level) {
+                                    ToolAccess.READ_ONLY -> R.string.tool_access_read_hint
+                                    ToolAccess.PROJECT -> R.string.tool_access_project_hint
+                                    ToolAccess.FULL -> R.string.tool_access_full_hint
+                                },
+                            ),
+                            selected = level == access,
+                            // Only the level that can lose data is marked as risky.
+                            risky = level == ToolAccess.FULL,
+                            onSelect = {
+                                access = level
+                                container.settings.toolAccess = level
                             },
                         )
-                    },
-                    selected = access,
-                    onSelect = {
-                        access = it
-                        container.settings.toolAccess = it
-                    },
-                )
-                Text(
-                    text = stringResource(
-                        when (access) {
-                            ToolAccess.READ_ONLY -> R.string.tool_access_read_hint
-                            ToolAccess.PROJECT -> R.string.tool_access_project_hint
-                            ToolAccess.FULL -> R.string.tool_access_full_hint
-                        },
-                    ),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+                        if (level != ToolAccess.entries.last()) {
+                            HorizontalDivider(
+                                modifier = Modifier.padding(start = 44.dp),
+                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f),
+                            )
+                        }
+                    }
+                }
             }
 
             SettingsSection(title = stringResource(R.string.settings_provider)) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
+                        .clip(RoundedCornerShape(10.dp))
                         .clickable { showProviderSheet = true }
-                        .padding(horizontal = 12.dp, vertical = 12.dp),
+                        .padding(vertical = 12.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
@@ -251,6 +265,7 @@ fun SettingsScreen(
                     ),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(bottom = 8.dp),
                 )
                 if (preset.isCustom) {
                     OutlinedTextField(
@@ -356,17 +371,20 @@ fun SettingsScreen(
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(10.dp))
                         .clickable(onClick = onOpenModels)
-                        .padding(vertical = 6.dp),
+                        .padding(vertical = 12.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Column(Modifier.weight(1f)) {
+                        val displayName = modelInfo?.name ?: model.ifBlank {
+                            stringResource(R.string.settings_no_model)
+                        }
                         Text(
-                            text = modelInfo?.name ?: model.ifBlank {
-                                stringResource(R.string.settings_no_model)
-                            },
+                            text = displayName,
                             style = MaterialTheme.typography.titleMedium,
                         )
-                        if (model.isNotBlank() && modelInfo?.name != model) {
+                        // Only show the id when it adds something: with no catalog the name
+                        // falls back to the id, and the row read "mock-1 / mock-1".
+                        if (model.isNotBlank() && displayName != model) {
                             Spacer(Modifier.height(2.dp))
                             Text(
                                 text = model,
@@ -394,7 +412,7 @@ fun SettingsScreen(
                 val efforts = modelInfo?.reasoningEfforts.orEmpty()
                 if (efforts.isNotEmpty()) {
                     Divider()
-                    Spacer(Modifier.height(8.dp))
+                    Spacer(Modifier.height(4.dp))
                     Text(
                         text = stringResource(R.string.settings_effort),
                         style = MaterialTheme.typography.labelLarge,
@@ -421,9 +439,10 @@ fun SettingsScreen(
             SettingsSection(title = stringResource(R.string.settings_appearance)) {
                 Text(
                     text = stringResource(R.string.settings_theme),
-                    style = MaterialTheme.typography.bodyMedium,
+                    style = MaterialTheme.typography.bodyLarge,
+                    modifier = Modifier.padding(top = 10.dp, bottom = 2.dp),
                 )
-                Spacer(Modifier.height(6.dp))
+                Spacer(Modifier.height(8.dp))
                 ChoiceChips(
                     options = listOf(
                         ThemeMode.SYSTEM to stringResource(R.string.theme_system),
@@ -438,12 +457,12 @@ fun SettingsScreen(
                 )
 
                 Divider()
-                Spacer(Modifier.height(8.dp))
                 Text(
                     text = stringResource(R.string.settings_language),
-                    style = MaterialTheme.typography.bodyMedium,
+                    style = MaterialTheme.typography.bodyLarge,
+                    modifier = Modifier.padding(top = 4.dp, bottom = 2.dp),
                 )
-                Spacer(Modifier.height(6.dp))
+                Spacer(Modifier.height(8.dp))
                 ChoiceChips(
                     options = listOf(
                         "" to stringResource(R.string.language_system),
@@ -460,79 +479,92 @@ fun SettingsScreen(
                 )
 
                 Divider()
-                Spacer(Modifier.height(8.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column(Modifier.weight(1f)) {
-                        Text(
-                            text = stringResource(R.string.settings_background_runs),
-                            style = MaterialTheme.typography.bodyMedium,
+                SettingsRow(
+                    title = stringResource(R.string.settings_background_runs),
+                    subtitle = stringResource(R.string.settings_background_runs_hint),
+                    onClick = {
+                        val enabled = !keepInBackground
+                        keepInBackground = enabled
+                        container.settings.keepRunningInBackground = enabled
+                        if (enabled && !notificationsAllowed &&
+                            Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+                        ) {
+                            notifyPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+                        }
+                    },
+                    trailing = {
+                        androidx.compose.material3.Switch(
+                            checked = keepInBackground,
+                            onCheckedChange = { enabled ->
+                                keepInBackground = enabled
+                                container.settings.keepRunningInBackground = enabled
+                                if (enabled && !notificationsAllowed &&
+                                    Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+                                ) {
+                                    notifyPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+                                }
+                            },
                         )
-                        Text(
-                            text = stringResource(R.string.settings_background_runs_hint),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    Spacer(Modifier.width(12.dp))
-                    androidx.compose.material3.Switch(
-                        checked = keepInBackground,
-                        onCheckedChange = { enabled ->
-                            keepInBackground = enabled
-                            container.settings.keepRunningInBackground = enabled
-                        },
-                    )
-                }
+                    },
+                )
                 if (!notificationsAllowed) {
-                    Spacer(Modifier.height(6.dp))
                     Text(
                         text = stringResource(R.string.settings_notifications_blocked),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.padding(bottom = 10.dp),
                     )
                 }
             }
 
+            SettingsSection(title = stringResource(R.string.settings_memory)) {
+                SettingsRow(
+                    // The section already says "Memory between chats"; repeating it as the
+                    // row title read like a stutter.
+                    title = stringResource(R.string.settings_memory_row),
+                    subtitle = stringResource(R.string.settings_memory_hint),
+                    onClick = {
+                        container.settings.memoryAcrossChats =
+                            !container.settings.memoryAcrossChats
+                        memoryOn = container.settings.memoryAcrossChats
+                    },
+                    trailing = {
+                        androidx.compose.material3.Switch(
+                            checked = memoryOn,
+                            onCheckedChange = { on ->
+                                container.settings.memoryAcrossChats = on
+                                memoryOn = on
+                            },
+                        )
+                    },
+                )
+            }
+
             SettingsSection(title = stringResource(R.string.settings_web_tools)) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable {
-                            container.settings.networkToolsEnabled =
-                                !container.settings.networkToolsEnabled
-                            webTools = container.settings.networkToolsEnabled
-                        }
-                        .padding(vertical = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column(Modifier.weight(1f)) {
-                        Text(
-                            text = stringResource(
-                                if (webTools) {
-                                    R.string.settings_web_tools_on
-                                } else {
-                                    R.string.settings_web_tools_off
-                                },
-                            ),
-                            style = MaterialTheme.typography.bodyMedium,
-                        )
-                        Text(
-                            text = stringResource(R.string.settings_web_tools_hint),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    Spacer(Modifier.width(12.dp))
-                    androidx.compose.material3.Switch(
-                        checked = webTools,
-                        onCheckedChange = { enabled ->
-                            container.settings.networkToolsEnabled = enabled
-                            webTools = enabled
+                SettingsRow(
+                    title = stringResource(
+                        if (webTools) {
+                            R.string.settings_web_tools_on
+                        } else {
+                            R.string.settings_web_tools_off
                         },
-                    )
-                }
+                    ),
+                    subtitle = stringResource(R.string.settings_web_tools_hint),
+                    onClick = {
+                        container.settings.networkToolsEnabled =
+                            !container.settings.networkToolsEnabled
+                        webTools = container.settings.networkToolsEnabled
+                    },
+                    trailing = {
+                        androidx.compose.material3.Switch(
+                            checked = webTools,
+                            onCheckedChange = { enabled ->
+                                container.settings.networkToolsEnabled = enabled
+                                webTools = enabled
+                            },
+                        )
+                    },
+                )
             }
 
             SettingsSection(title = stringResource(R.string.settings_export)) {
@@ -540,6 +572,7 @@ fun SettingsScreen(
                     text = container.exportLocationLabel(),
                     style = MaterialTheme.typography.bodyMedium,
                     fontFamily = FontFamily.Monospace,
+                    modifier = Modifier.padding(top = 8.dp),
                 )
                 Spacer(Modifier.height(4.dp))
                 Text(
@@ -568,6 +601,7 @@ fun SettingsScreen(
             // on the provider's own dashboard, so the section would be a lie there.
             if (preset.isSubscription) {
             SettingsSection(title = stringResource(R.string.settings_usage)) {
+                Spacer(Modifier.height(8.dp))
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
@@ -605,8 +639,15 @@ fun SettingsScreen(
             }
 
             SettingsSection(title = stringResource(R.string.settings_storage)) {
+                Spacer(Modifier.height(8.dp))
                 InfoRow(
-                    title = stringResource(R.string.settings_storage_size, formatSize(usedBytes)),
+                    title = stringResource(
+                        R.string.settings_storage_size,
+                        // ICU formatting: Latin "B" in English, "Б" in Russian, without a
+                        // hand-written table of unit names.
+                        usedBytes?.let { android.text.format.Formatter.formatFileSize(context, it) }
+                            ?: "-",
+                    ),
                     detail = pluralStringResource(
                         R.plurals.settings_projects,
                         projectCount,
@@ -625,6 +666,7 @@ fun SettingsScreen(
             }
 
             SettingsSection(title = stringResource(R.string.settings_about_title)) {
+                Spacer(Modifier.height(8.dp))
                 Text(
                     text = stringResource(R.string.settings_about),
                     style = MaterialTheme.typography.bodySmall,
@@ -648,21 +690,119 @@ fun SettingsScreen(
     }
 }
 
+/**
+ * One permission level: a radio, a title, and what the level allows in plain words.
+ *
+ * The risky level carries a warning color on its hint text only; painting the whole row red
+ * would make the normal choice look like an error.
+ */
+@Composable
+private fun ToolAccessOption(
+    title: String,
+    hint: String,
+    selected: Boolean,
+    risky: Boolean,
+    onSelect: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(10.dp))
+            .clickable(onClick = onSelect)
+            .padding(horizontal = 4.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.Top,
+    ) {
+        RadioButton(selected = selected, onClick = onSelect)
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .padding(start = 4.dp, top = 10.dp),
+        ) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.bodyLarge,
+                color = if (selected) {
+                    MaterialTheme.colorScheme.onSurface
+                } else {
+                    MaterialTheme.colorScheme.onSurfaceVariant
+                },
+            )
+            Spacer(Modifier.height(2.dp))
+            Text(
+                text = hint,
+                style = MaterialTheme.typography.bodySmall,
+                color = if (risky) {
+                    MaterialTheme.colorScheme.error.copy(alpha = 0.9f)
+                } else {
+                    MaterialTheme.colorScheme.onSurfaceVariant
+                },
+            )
+        }
+    }
+}
+
 @Composable
 private fun SettingsSection(title: String, content: @Composable () -> Unit) {
     Column {
         Text(
             text = title,
-            style = MaterialTheme.typography.labelLarge,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(start = 4.dp, bottom = 6.dp),
+            style = MaterialTheme.typography.titleSmall,
+            color = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.padding(start = 4.dp, bottom = 8.dp),
         )
         Surface(
             modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(14.dp),
+            shape = RoundedCornerShape(16.dp),
             color = MaterialTheme.colorScheme.surface,
+            tonalElevation = 1.dp,
         ) {
-            Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) { content() }
+            Column(Modifier.padding(horizontal = 14.dp, vertical = 4.dp)) { content() }
+        }
+    }
+}
+
+/**
+ * One setting: a title, an optional explanation, and a control on the right.
+ *
+ * Every toggle used to set its own padding, so rows sat at different heights and some were
+ * glued to the card edge. One row, one height.
+ */
+@Composable
+private fun SettingsRow(
+    title: String,
+    subtitle: String? = null,
+    onClick: (() -> Unit)? = null,
+    trailing: @Composable (() -> Unit)? = null,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .then(
+                if (onClick != null) {
+                    Modifier
+                        .clip(RoundedCornerShape(10.dp))
+                        .clickable(onClick = onClick)
+                } else {
+                    Modifier
+                },
+            )
+            .padding(vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(text = title, style = MaterialTheme.typography.bodyLarge)
+            if (subtitle != null) {
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+        if (trailing != null) {
+            Spacer(Modifier.width(12.dp))
+            trailing()
         }
     }
 }
@@ -833,12 +973,4 @@ private fun LinkRow(label: String, url: String) {
         maxLines = 1,
         overflow = TextOverflow.Ellipsis,
     )
-}
-
-private fun formatSize(bytes: Long?): String = when {
-    bytes == null -> "—"
-    bytes >= 1024L * 1024 * 1024 -> String.format(java.util.Locale.ROOT, "%.1f GB", bytes / (1024.0 * 1024 * 1024))
-    bytes >= 1024L * 1024 -> String.format(java.util.Locale.ROOT, "%.1f MB", bytes / (1024.0 * 1024))
-    bytes >= 1024 -> "${bytes / 1024} KB"
-    else -> "$bytes B"
 }

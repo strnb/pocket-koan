@@ -32,15 +32,25 @@ class SearchRepository(private val dao: SearchDao) {
      * about text that is right there.
      */
     private fun substringFlow(query: String, limit: Int): Flow<List<SearchHit>> {
-        if (query.isBlank()) return flowOf(emptyList())
+        if (query.isBlank() || isTooShortForScan(query)) return flowOf(emptyList())
         val pattern = "%${escapeLike(query.trim())}%"
         return dao.observe(SimpleSQLiteQuery(SUBSTRING_SQL, arrayOf<Any>(pattern, limit)))
     }
 
     private suspend fun substringList(query: String, limit: Int): List<SearchHit> {
-        if (query.isBlank()) return emptyList()
+        if (query.isBlank() || isTooShortForScan(query)) return emptyList()
         val pattern = "%${escapeLike(query.trim())}%"
         return dao.list(SimpleSQLiteQuery(SUBSTRING_SQL, arrayOf<Any>(pattern, limit)))
+    }
+
+    /**
+     * One letter is not a search: a LIKE '%c%' has no index to use and runs over every
+     * message body on each debounce tick. `C++` still goes through, because its scan
+     * cannot be avoided and the result is meaningful.
+     */
+    private fun isTooShortForScan(query: String): Boolean {
+        val text = query.trim()
+        return text.length == 1 && text[0].isLetterOrDigit()
     }
 
 

@@ -30,6 +30,9 @@ class ModelPickerViewModel(private val container: AppContainer) : ViewModel() {
     var ui by mutableStateOf(UiState(selected = container.settings.model))
         private set
 
+    /** One fetch at a time: a result from the previous provider must not land after a switch. */
+    private var loadJob: kotlinx.coroutines.Job? = null
+
     init {
         // Show the stored catalog at once, then revalidate: the plan's models change over time.
         val cached = container.cachedModels()
@@ -42,7 +45,7 @@ class ModelPickerViewModel(private val container: AppContainer) : ViewModel() {
     fun refresh() {
         if (ui.loading) return
         ui = ui.copy(loading = true, error = null)
-        viewModelScope.launch {
+        loadJob = viewModelScope.launch {
             runCatching { container.loadModels(force = true) }
                 .onSuccess { applyModels(it, fetchedAt = container.settings.modelsFetchedAt) }
                 .onFailure {
@@ -78,6 +81,10 @@ class ModelPickerViewModel(private val container: AppContainer) : ViewModel() {
 
     /** The provider changed under the screen: the old catalog is meaningless. */
     fun onProviderChanged() {
+        // A fetch for the previous provider may still be in flight; its result must not
+        // overwrite the new provider's catalog.
+        loadJob?.cancel()
+        loadJob = null
         ui = ui.copy(
             loading = false,
             error = null,

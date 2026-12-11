@@ -34,6 +34,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -54,6 +55,7 @@ import app.pocketkoan.data.db.ProjectEntity
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
@@ -66,7 +68,10 @@ fun ProjectsScreen(
     onOpenSearch: () -> Unit = {},
 ) {
     // null until Room emits the first list, so the empty state does not flash on launch.
-    val projects by container.projects.observeAll().collectAsState(initial = null)
+    // Remembered: an unremembered flow is a new instance on every recomposition, and
+    // collectAsState restarts the database observer each time.
+    val projectFlow = remember { container.projects.observeAll() }
+    val projects by projectFlow.collectAsState(initial = null)
     val scope = rememberCoroutineScope()
     var showNewDialog by remember { mutableStateOf(false) }
     var pendingDelete by remember { mutableStateOf<ProjectEntity?>(null) }
@@ -146,6 +151,21 @@ fun ProjectsScreen(
             },
         )
 
+        transferMessage?.let { message ->
+            Text(
+                text = message,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+            )
+        }
+        LaunchedEffect(transferMessage) {
+            if (transferMessage != null) {
+                delay(4_000)
+                transferMessage = null
+            }
+        }
+
         val list = projects
         if (list == null) {
             // First emission pending: keep the area empty instead of claiming "no projects".
@@ -224,8 +244,9 @@ fun ProjectsScreen(
             },
             confirmButton = {
                 TextButton(
+                    enabled = newName.isNotBlank(),
                     onClick = {
-                        val name = newName.trim().ifBlank { untitled }
+                        val name = newName.trim()
                         showNewDialog = false
                         newName = ""
                         scope.launch {
@@ -264,10 +285,11 @@ fun ProjectsScreen(
             },
             confirmButton = {
                 TextButton(
+                    enabled = name.isNotBlank(),
                     onClick = {
                         val target = project
                         renamingProject = null
-                        scope.launch { container.projects.rename(target.id, name) }
+                        scope.launch { container.projects.rename(target.id, name.trim()) }
                     },
                 ) {
                     Text(stringResource(R.string.sessions_save))
@@ -294,8 +316,11 @@ fun ProjectsScreen(
                     onClick = {
                         pendingDelete = null
                         scope.launch {
-                            container.projects.delete(project.id)
+                            // Files first: if the folder cannot be removed the project row
+                            // stays, so a failed delete does not leave a listed project
+                            // pointing at nothing.
                             container.deleteProjectFiles(project)
+                            container.projects.delete(project.id)
                         }
                     },
                 ) {

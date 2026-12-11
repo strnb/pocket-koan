@@ -15,7 +15,8 @@ class SessionRepository(
 
     fun observeAll(projectId: String): Flow<List<SessionEntity>> = sessions.observeAll(projectId)
 
-    fun observeMessages(sessionId: String): Flow<List<MessageEntity>> = messages.observe(sessionId)
+    fun observeMessages(sessionId: String): Flow<List<MessageEntity>> =
+        messages.observeRecent(sessionId, UI_MESSAGE_LIMIT)
 
     suspend fun rename(sessionId: String, title: String) =
         sessions.rename(sessionId, title, System.currentTimeMillis())
@@ -23,6 +24,14 @@ class SessionRepository(
     suspend fun get(id: String): SessionEntity? = sessions.get(id)
 
     suspend fun history(sessionId: String): List<MessageEntity> = messages.list(sessionId)
+
+    /**
+     * The newest rows only. A chat can hold thousands of messages; the agent trims to a
+     * character budget anyway, and loading the whole table for every turn is what made a
+     * long chat quadratic.
+     */
+    suspend fun recentHistory(sessionId: String): List<MessageEntity> =
+        messages.recent(sessionId, AGENT_MESSAGE_LIMIT)
 
     suspend fun create(projectId: String, title: String = ""): SessionEntity {
         val now = System.currentTimeMillis()
@@ -56,6 +65,10 @@ class SessionRepository(
                 ?.take(60)
                 ?: ""
             if (title.isNotEmpty()) sessions.rename(sessionId, title, now)
+        } else {
+            // Without this bump a chat that receives a new message never rises to the top
+            // of the drawer, and its preview line looks stale.
+            sessions.touch(sessionId, now)
         }
         return message
     }
@@ -76,6 +89,7 @@ class SessionRepository(
             model = model,
         )
         messages.insert(message)
+        sessions.touch(sessionId, message.createdAt)
         return message
     }
 
@@ -95,10 +109,18 @@ class SessionRepository(
             createdAt = System.currentTimeMillis(),
         )
         messages.insert(message)
+        sessions.touch(sessionId, message.createdAt)
         return message
     }
 
     suspend fun delete(sessionId: String) = sessions.delete(sessionId)
+
+    private companion object {
+        /** Enough to read on a phone, small enough that a redraw is cheap. */
+        const val UI_MESSAGE_LIMIT = 500
+        /** The budget trims by characters; this only bounds the query. */
+        const val AGENT_MESSAGE_LIMIT = 1_000
+    }
 
     /** Toggles pinning: pinned chats sort to the top of the drawer and chat list. */
     suspend fun setPinned(sessionId: String, pinned: Boolean) {

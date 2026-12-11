@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBarsPadding
@@ -77,7 +78,8 @@ fun ModelPickerScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .systemBarsPadding(),
+            .systemBarsPadding()
+            .imePadding(),
     ) {
         ScreenHeader(
             title = stringResource(R.string.models_title),
@@ -331,14 +333,10 @@ private fun ModelRow(
 ) {
     val meta = buildList {
         add(model.id)
-        model.contextLabel?.let { add("$it context") }
+        model.contextLabel?.let { add(stringResource(R.string.models_context, it)) }
     }.joinToString(" · ")
 
-    val hint = if (!enabled) {
-        model.otherProtocolLabel?.let { stringResource(R.string.models_requires, it) }
-    } else {
-        null
-    }
+    val hint = if (!enabled) model.otherProtocolLabel else null
 
     Column(
         modifier = Modifier
@@ -372,10 +370,7 @@ private fun ModelRow(
                         Spacer(Modifier.padding(horizontal = 3.dp))
                         Badge(stringResource(R.string.models_badge_free))
                     }
-                    IconButton(
-                        onClick = onToggleFavorite,
-                        modifier = Modifier.size(28.dp),
-                    ) {
+                    IconButton(onClick = onToggleFavorite) {
                         Icon(
                             painter = painterResource(
                                 if (favorite) {

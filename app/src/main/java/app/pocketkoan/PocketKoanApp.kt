@@ -3,6 +3,7 @@ package app.pocketkoan
 import android.app.Application
 import android.content.Context
 import androidx.room.Room
+import androidx.room.withTransaction
 import app.pocketkoan.agent.AgentLoop
 import app.pocketkoan.agent.AgentRuns
 import app.pocketkoan.api.ApiException
@@ -39,6 +40,7 @@ class AppContainer(context: Context) {
             app.pocketkoan.data.db.MIGRATION_1_2,
             app.pocketkoan.data.db.MIGRATION_2_3,
             app.pocketkoan.data.db.MIGRATION_3_4,
+            app.pocketkoan.data.db.MIGRATION_4_5,
         )
         // A fresh install never runs a migration, so the search index is built here too.
         .addCallback(
@@ -61,12 +63,17 @@ class AppContainer(context: Context) {
     val secrets = SecretStore(appContext)
     val tools = ToolRegistry(
         python = ChaquopyExecutor(appContext),
-        web = WebTools(fetcher = WebFetcher(), search = WebSearch()),
+        web = WebTools(fetcher = WebFetcher(), search = WebSearch(), context = appContext),
+        context = appContext,
     )
     val client = OpenCodeClient(provider = { settings.providerConfig() })
     val agent = AgentLoop(client, tools, sessions)
     val exports = ExportStore(appContext)
     val attachments = AttachmentStore(appContext)
+
+    /** One database transaction for multi-row work: an import either lands whole or not. */
+    suspend fun <T> inTransaction(block: suspend () -> T): T =
+        database.withTransaction { block() }
 
     /** App-wide agent runs: they survive leaving the chat screen. */
     val runs = AgentRuns(
@@ -148,18 +155,28 @@ class AppContainer(context: Context) {
 
     /** Fetches the catalog and keeps the selection valid for the current key. */
     suspend fun loadModels(force: Boolean = false): List<ModelInfo> {
-        if (!force) modelCache?.let { return it }
-        val key = currentKey() ?: throw ApiException(401)
-        return client.listModels(key).also { models ->
-            modelCache = models
-            settings.modelsJson = ModelCatalog.encode(models)
-            settings.modelsFetchedAt = System.currentTimeMillis()
-            // Only models the chat can actually call may become the default.
-            val supported = models.filter { it.supportsChatCompletions }
-            if (supported.none { it.id == settings.model }) {
-                supported.firstOrNull()?.let { settings.model = it.id }
+        if (!force) {
+            modelCache?.let { cached ->
+                val age = System.currentTimeMillis() - settings.modelsFetchedAt
+                // A cached catalog is good until the TTL expires; without the bound it
+                // would never notice a model being added or retired.
+                if (age in 0..CATALOG_TTL_MILLIS) return cached
             }
         }
+        val key = currentKey() ?: throw ApiException(401)
+        val models = client.listModels(key)
+        // An empty answer is a broken plan or a gateway bug, not a reason to wipe a
+        // working catalog and lose context windows and protocol routing.
+        if (models.isEmpty() && modelCache != null) return modelCache.orEmpty()
+        modelCache = models
+        settings.modelsJson = ModelCatalog.encode(models)
+        settings.modelsFetchedAt = System.currentTimeMillis()
+        // Only models the chat can actually call may become the default.
+        val supported = models.filter { it.supportsChatCompletions }
+        if (supported.none { it.id == settings.model }) {
+            supported.firstOrNull()?.let { settings.model = it.id }
+        }
+        return models
     }
 
     /** Drops the catalog when the key changes or is removed. */

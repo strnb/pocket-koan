@@ -11,6 +11,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.ContextCompat
@@ -40,7 +41,8 @@ fun rememberSaveToPhone(
 ): (File) -> Unit {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    var pending by remember { mutableStateOf<File?>(null) }
+    // A path, not a File: the permission dialog can recreate the activity.
+    var pendingPath by rememberSaveable { mutableStateOf<String?>(null) }
 
     fun save(file: File) {
         scope.launch {
@@ -56,7 +58,7 @@ fun rememberSaveToPhone(
                 onSuccess = {
                     SaveOutcome.Saved(it.displayName, it.location, it.fellBackToDownloads)
                 },
-                onFailure = { SaveOutcome.Failed(it.message ?: "Could not save the file") },
+                onFailure = { SaveOutcome.Failed(it.message ?: context.getString(app.pocketkoan.R.string.save_failed)) },
             )
             onOutcome(outcome)
         }
@@ -65,8 +67,8 @@ fun rememberSaveToPhone(
     val permissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission(),
     ) { granted ->
-        val file = pending
-        pending = null
+        val file = pendingPath?.let(::File)
+        pendingPath = null
         if (granted && file != null) save(file)
     }
 
@@ -77,7 +79,7 @@ fun rememberSaveToPhone(
                 Manifest.permission.WRITE_EXTERNAL_STORAGE,
             ) != PackageManager.PERMISSION_GRANTED
         if (needsPermission) {
-            pending = file
+            pendingPath = file.absolutePath
             permissionLauncher.launch(Manifest.permission.WRITE_EXTERNAL_STORAGE)
         } else {
             save(file)
