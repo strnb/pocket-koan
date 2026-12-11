@@ -31,6 +31,7 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
@@ -68,6 +69,13 @@ fun ChatInfoSheet(
     effort: String?,
     effortOptions: List<String>,
     pinned: Boolean,
+    memoryOn: Boolean,
+    memoryGlobalOn: Boolean,
+    memorySize: Int?,
+    /** The switch is on but the project has no MEMORY.md yet. */
+    memoryMissing: Boolean,
+    onToggleMemory: (Boolean) -> Unit,
+    onOpenMemory: () -> Unit,
     onDismiss: () -> Unit,
     onRename: () -> Unit,
     onPickModel: () -> Unit,
@@ -78,6 +86,8 @@ fun ChatInfoSheet(
     onDelete: () -> Unit,
 ) {
     val state = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    // SettingsStore is not Compose state, so a switch bound straight to it never redraws.
+    var memoryOnState by remember(memoryOn) { mutableStateOf(memoryOn) }
     val share = ContextBudget.usedShare(
         usedTokens = estimatedTokens,
         contextTokens = contextTokens,
@@ -110,7 +120,11 @@ fun ChatInfoSheet(
                     overflow = TextOverflow.Ellipsis,
                 )
                 Text(
-                    text = "$projectName · ${Dates.short(createdAt)}",
+                    text = if (projectName.isBlank() || projectName == title) {
+                        Dates.short(createdAt)
+                    } else {
+                        "$projectName · ${Dates.short(createdAt)}"
+                    },
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
@@ -219,6 +233,21 @@ fun ChatInfoSheet(
                         share = share,
                     )
                     InfoDivider()
+                    MemoryRow(
+                        on = memoryOnState,
+                        globalOn = memoryGlobalOn,
+                        size = memorySize,
+                        missing = memoryMissing,
+                        onToggle = { on ->
+                            memoryOnState = on
+                            onToggleMemory(on)
+                        },
+                        onOpen = {
+                            onOpenMemory()
+                            onDismiss()
+                        },
+                    )
+                    InfoDivider()
                     InfoRow(
                         label = stringResource(R.string.chat_info_messages),
                         value = messageCount.toString(),
@@ -227,11 +256,6 @@ fun ChatInfoSheet(
                     InfoRow(
                         label = stringResource(R.string.chat_info_created),
                         value = Dates.short(createdAt),
-                    )
-                    InfoDivider()
-                    InfoRow(
-                        label = stringResource(R.string.chat_info_media),
-                        value = stringResource(R.string.files_title),
                     )
                 }
             }
@@ -302,6 +326,16 @@ private fun EffortRow(
     onSelect: (String?) -> Unit,
 ) {
     val levels = listOf(null) + options
+    if (levels.size == 1) {
+        // A model with a single fixed level has nothing to choose; say so in the same
+        // left-label/right-value shape as the rows around it. If the catalog has not
+        // loaded yet, show the stored level rather than a misleading "Default".
+        InfoRow(
+            label = stringResource(R.string.chat_info_effort),
+            value = current ?: stringResource(R.string.chat_info_effort_default),
+        )
+        return
+    }
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -313,41 +347,33 @@ private fun EffortRow(
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         Spacer(Modifier.height(8.dp))
-        if (levels.size == 1) {
-            // A model with a single fixed level has nothing to choose; say so plainly.
-            Text(
-                text = stringResource(R.string.chat_info_effort_default),
-                style = MaterialTheme.typography.bodyMedium,
-            )
-        } else {
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                levels.forEach { level ->
-                    val active = level == current
-                    Text(
-                        text = level ?: stringResource(R.string.chat_info_effort_default),
-                        style = MaterialTheme.typography.labelMedium,
-                        color = if (active) {
-                            MaterialTheme.colorScheme.onPrimary
-                        } else {
-                            MaterialTheme.colorScheme.onSurfaceVariant
-                        },
-                        maxLines = 1,
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(
-                                if (active) {
-                                    MaterialTheme.colorScheme.primary
-                                } else {
-                                    MaterialTheme.colorScheme.surface
-                                },
-                            )
-                            .clickable { onSelect(level) }
-                            .padding(horizontal = 10.dp, vertical = 6.dp),
-                    )
-                }
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            levels.forEach { level ->
+                val active = level == current
+                Text(
+                    text = level ?: stringResource(R.string.chat_info_effort_default),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = if (active) {
+                        MaterialTheme.colorScheme.onPrimary
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    },
+                    maxLines = 1,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(
+                            if (active) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                MaterialTheme.colorScheme.surface
+                            },
+                        )
+                        .clickable { onSelect(level) }
+                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                )
             }
         }
     }
@@ -419,6 +445,57 @@ private fun InfoRow(
     }
 }
 
+/**
+ * Memory has one switch here, next to what it costs: the notes are sent to the model
+ * provider with every request, and a chat that does not need them can opt out.
+ */
+@Composable
+private fun MemoryRow(
+    on: Boolean,
+    globalOn: Boolean,
+    size: Int?,
+    /** True when the switch is on but there is no MEMORY.md to read. */
+    missing: Boolean,
+    onToggle: (Boolean) -> Unit,
+    onOpen: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 14.dp, vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .clickable(onClick = onOpen)
+                .padding(vertical = 7.dp),
+        ) {
+            Text(
+                text = stringResource(R.string.memory_title),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Text(
+                text = when {
+                    !globalOn -> stringResource(R.string.memory_chat_global_off)
+                    on -> stringResource(R.string.memory_chat_on)
+                    else -> stringResource(R.string.memory_chat_off)
+                } + if (size != null && globalOn && on) {
+                    " · " + stringResource(R.string.memory_size, size)
+                } else {
+                    ""
+                },
+                style = MaterialTheme.typography.bodyMedium,
+            )
+        }
+        Switch(
+            checked = on && globalOn,
+            enabled = globalOn,
+            onCheckedChange = onToggle,
+        )
+    }
+}
 @Composable
 private fun InfoDivider() {
     HorizontalDivider(

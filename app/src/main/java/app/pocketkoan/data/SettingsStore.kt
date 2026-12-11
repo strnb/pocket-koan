@@ -155,16 +155,13 @@ class SettingsStore(context: Context) {
         }
     }
 
-    /** Stored model for a preset; falls back to the pre-0.2 global model for Go. */
+    /**
+     * Stored model for a preset. No fallback to the global key: since 0.2 that key holds
+     * the *active* provider's model, so falling back would hand OpenCode Go a model chosen
+     * for a custom endpoint (and then persist it there on the next switch).
+     */
     fun storedModelFor(preset: ProviderPreset): String =
-        prefs.getString(modelSlot(preset), "").orEmpty().ifBlank {
-            // 0.1.4 kept one global model, which belonged to the OpenCode subscription.
-            if (preset == ProviderPreset.OPENCODE_GO) {
-                prefs.getString(KEY_MODEL, "").orEmpty()
-            } else {
-                ""
-            }
-        }
+        prefs.getString(modelSlot(preset), "").orEmpty()
 
     /**
      * Version of the cached catalog format. Bumped when parsed fields change, so an old
@@ -190,8 +187,42 @@ class SettingsStore(context: Context) {
             prefs.edit { putString(KEY_AGENT_MODE, value.storageValue) }
         }
 
-    /** Models the user starred; the picker shows them in a separate section on top. */    val favoriteModels: Set<String>
-        get() = prefs.getStringSet(KEY_FAVORITES, emptySet()).orEmpty()
+    /**
+     * Adds the project's MEMORY.md to the start of every run. On by default: the file is
+     * the user's own notes, and a chat that ignores them repeats the same work. The file
+     * goes to the model provider, so switching it off is one tap away in Settings and in
+     * each chat.
+     */
+    var memoryAcrossChats: Boolean
+        get() = prefs.getBoolean(KEY_MEMORY, true)
+        set(value) {
+            prefs.edit { putBoolean(KEY_MEMORY, value) }
+        }
+
+    /** Chats where memory was turned off, as a set of session ids. */
+    val memoryOffChats: Set<String>
+        // SharedPreferences hands out its own mutable set; a copy keeps callers from
+        // editing the stored value by accident.
+        get() = prefs.getStringSet(KEY_MEMORY_OFF, emptySet()).orEmpty().toSet()
+
+    fun isMemoryOn(sessionId: String): Boolean =
+        memoryAcrossChats && sessionId !in memoryOffChats
+
+    fun setMemoryInChat(sessionId: String, on: Boolean) {
+        val current = memoryOffChats.toMutableSet()
+        if (on) current -= sessionId else current += sessionId
+        prefs.edit { putStringSet(KEY_MEMORY_OFF, current) }
+    }
+
+    /** Drops per-chat preferences when the chat is gone, so the set cannot grow forever. */
+    fun forgetChat(sessionId: String) {
+        if (sessionId !in memoryOffChats) return
+        prefs.edit { putStringSet(KEY_MEMORY_OFF, memoryOffChats - sessionId) }
+    }
+
+    /** Models the user starred; the picker shows them in a separate section on top. */
+    val favoriteModels: Set<String>
+        get() = prefs.getStringSet(KEY_FAVORITES, emptySet()).orEmpty().toSet()
 
     fun setFavorite(modelId: String, favorite: Boolean) {
         val current = favoriteModels.toMutableSet()
@@ -221,6 +252,8 @@ class SettingsStore(context: Context) {
         const val KEY_EXPORT_TREE = "export_tree_uri"
         const val KEY_NOTIFICATION_ASKED = "notification_asked"
         const val KEY_BACKGROUND_RUNS = "background_runs"
+        const val KEY_MEMORY = "memory_across_chats"
+        const val KEY_MEMORY_OFF = "memory_off_chats"
         const val KEY_THEME = "theme_mode"
         const val KEY_LANGUAGE = "language_tag"
         const val KEY_PRESET = "provider_preset"
