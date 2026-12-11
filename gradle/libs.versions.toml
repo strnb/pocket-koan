@@ -17,7 +17,7 @@ okhttp = "5.2.3"
 pdfbox-android = "2.0.27.0"
 
 junit = "4.13.2"
-truth = "1.4.4"
+truth = "1.4.5"
 robolectric = "4.16"
 kxml2 = "2.3.0"
 mlkit-text-recognition = "16.0.1"
