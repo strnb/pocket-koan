@@ -48,12 +48,16 @@ private const val RELOCK_AFTER_MILLIS = 30_000L
  */
 @Composable
 fun AppLockGate(
+    /** A getter, not a value: SettingsStore is not Compose state, so the switch used to take
+     * effect only after the process restarted. */
+    lockEnabled: () -> Boolean,
+    /** The setting, as state, so the switch itself redraws once saved. */
     enabled: Boolean,
     content: @Composable () -> Unit,
 ) {
     val context = LocalContext.current
-    // Read once: turning the switch on should not slam the lock screen in the user's face
-    // while they are still in Settings. It takes effect on the next return from background.
+    // Turning the switch on must not slam the lock screen in the user's face while they are
+    // still in Settings; it takes effect on the next return from background.
     var locked by remember { mutableStateOf(enabled) }
     var unavailable by remember { mutableStateOf(false) }
     val backgroundedAt = remember { mutableLongStateOf(0L) }
@@ -67,13 +71,14 @@ fun AppLockGate(
 
     // Re-lock after a real absence, not on every configuration change.
     val lifecycleOwner = LocalLifecycleOwner.current
-    DisposableEffect(lifecycleOwner, enabled) {
+    DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
                 Lifecycle.Event.ON_STOP -> backgroundedAt.longValue = System.currentTimeMillis()
                 Lifecycle.Event.ON_START -> {
                     val away = System.currentTimeMillis() - backgroundedAt.longValue
-                    if (enabled && backgroundedAt.longValue > 0 && away > RELOCK_AFTER_MILLIS) {
+                    // Read the setting now, not from the captured value.
+                    if (lockEnabled() && backgroundedAt.longValue > 0 && away > RELOCK_AFTER_MILLIS) {
                         locked = true
                     }
                 }

@@ -7,8 +7,16 @@ import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-/** Decodes and caches small image previews for the chat. */
+/** Decodes and caches image previews for the chat. */
 object Thumbnails {
+
+    /**
+     * Cache budget: an eighth of the heap, the usual fraction for bitmap caches.
+     *
+     * The cache used to count entries, not bytes, so 64 full-screen 1536 px bitmaps — about
+     * 9 MB each — could sit in memory at once. Sized by bytes instead, the budget is real.
+     */
+    private const val CACHE_FRACTION = 8
 
     /**
      * Small bitmap for a file on disk, or null when it is not an image or cannot be read.
@@ -21,11 +29,8 @@ object Thumbnails {
         return bitmap
     }
 
-    /** Recycles nothing the caller owns; caches up to 64 bitmaps by path+size. */
+    /** Recycles nothing the caller owns; caches bitmaps until the byte budget is spent. */
     fun cached(file: File, sizePx: Int): Bitmap? = Cache.get(key(file, sizePx))
-
-    /** Drops every cached thumbnail; the bitmaps are not recycled. */
-    fun clear() = Cache.clear()
 
     /**
      * Largest power of two that still decodes both sides above [target], so the result
@@ -53,19 +58,17 @@ object Thumbnails {
         BitmapFactory.decodeFile(file.absolutePath, options)
     }.getOrNull()
 
-    /** Main-thread only. [LruCache] counts entries because its default sizeOf is 1. */
+    /** Main-thread only. Sized in bytes, so a big preview cannot fill the heap. */
     private object Cache {
-        private const val MAX_ENTRIES = 64
-        private val bitmaps = LruCache<String, Bitmap>(MAX_ENTRIES)
+        private val budget = (Runtime.getRuntime().maxMemory() / CACHE_FRACTION).toInt()
+        private val bitmaps = object : LruCache<String, Bitmap>(budget) {
+            override fun sizeOf(key: String, value: Bitmap): Int = value.byteCount
+        }
 
         fun get(key: String): Bitmap? = bitmaps.get(key)
 
         fun put(key: String, bitmap: Bitmap) {
             bitmaps.put(key, bitmap)
-        }
-
-        fun clear() {
-            bitmaps.evictAll()
         }
     }
 }

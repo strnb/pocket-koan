@@ -46,7 +46,12 @@ class SessionRepository(
         return session
     }
 
-    suspend fun addUserMessage(sessionId: String, text: String): MessageEntity {
+    suspend fun addUserMessage(
+        sessionId: String,
+        text: String,
+        /** JSON list of attachment references, in the user's order. */
+        attachmentsJson: String? = null,
+    ): MessageEntity {
         val now = System.currentTimeMillis()
         val message = MessageEntity(
             id = UUID.randomUUID().toString(),
@@ -54,6 +59,7 @@ class SessionRepository(
             role = "user",
             content = text,
             createdAt = now,
+            attachmentsJson = attachmentsJson,
         )
         messages.insert(message)
         val session = sessions.get(sessionId)
@@ -168,6 +174,7 @@ class SessionRepository(
         toolCallsJson: String?,
         toolCallId: String?,
         toolName: String?,
+        attachmentsJson: String? = null,
     ) {
         messages.insert(
             MessageEntity(
@@ -179,6 +186,7 @@ class SessionRepository(
                 toolCallId = toolCallId,
                 toolName = toolName,
                 createdAt = createdAt,
+                attachmentsJson = attachmentsJson,
             ),
         )
     }

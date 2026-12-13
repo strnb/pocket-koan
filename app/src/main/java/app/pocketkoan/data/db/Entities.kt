@@ -69,10 +69,43 @@ data class MessageEntity(
     val promptTokens: Int = 0,
     /** Output tokens the provider reported for this turn; 0 when it reports none. */
     val completionTokens: Int = 0,
+    /**
+     * Attachments of this message as JSON, in the user's chosen order.
+     *
+     * A reference, never the pixels: the file lives in the project folder, and Room stays
+     * small. Null for messages written before this column existed, which the UI reads with
+     * the legacy note parser.
+     */
+    val attachmentsJson: String? = null,
 )
 
 /** Projection for the drawer preview: one line of the newest message per session. */
 data class SessionPreview(
     val sessionId: String,
     val content: String,
+)
+
+/**
+ * The user's unfinished message in one chat: text and attachments, in order.
+ *
+ * It lives in Room, not in `rememberSaveable`: a draft must survive process death, and the
+ * attachments are files, so a string in the saved-state bundle is not enough.
+ */
+@Entity(
+    tableName = "drafts",
+    foreignKeys = [
+        ForeignKey(
+            entity = SessionEntity::class,
+            parentColumns = ["id"],
+            childColumns = ["sessionId"],
+            onDelete = ForeignKey.CASCADE,
+        ),
+    ],
+    indices = [Index("sessionId")],
+)
+data class DraftEntity(
+    @PrimaryKey val sessionId: String,
+    val text: String,
+    val attachmentsJson: String? = null,
+    val updatedAt: Long,
 )

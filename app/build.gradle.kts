@@ -18,7 +18,7 @@ android {
         minSdk = 26
         targetSdk = 36
         versionCode = (System.getenv("POCKETKOAN_VERSION_CODE") ?: "1").toInt()
-        versionName = System.getenv("POCKETKOAN_VERSION_NAME") ?: "0.5.0"
+        versionName = System.getenv("POCKETKOAN_VERSION_NAME") ?: "0.6.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables { useSupportLibrary = true }
         // Release builds for a single ABI are much smaller: ./gradlew assembleRelease -Pabi=arm64-v8a
@@ -83,6 +83,14 @@ ksp {
     arg("room.generateKotlin", "true")
 }
 
+// MigrationTestHelper reads the exported schemas from the test assets, not from the disk
+// path above; without this line the tests fail with "Cannot find the schema file".
+android {
+    sourceSets {
+        getByName("androidTest").assets.srcDir("$projectDir/schemas")
+    }
+}
+
 // A numpy wheel for CPython 3.13 / arm64 comes only from chaquo.com, which drops the
 // connection here. The runner already allows numpy, so installing it later needs only
 // one line: install("numpy==1.26.2").
@@ -121,6 +129,7 @@ dependencies {
     implementation(libs.jsoup)
     implementation(libs.pdfbox.android)
     implementation(libs.androidx.documentfile)
+    implementation(libs.androidx.exifinterface)
     implementation(libs.mlkit.text.recognition)
 
     implementation(libs.markwon.core)
@@ -139,5 +148,6 @@ dependencies {
     androidTestImplementation(libs.androidx.test.ext.junit)
     androidTestImplementation(libs.androidx.test.runner)
     androidTestImplementation(libs.truth)
+    androidTestImplementation(libs.androidx.room.testing)
     debugImplementation(libs.compose.ui.test.manifest)
 }

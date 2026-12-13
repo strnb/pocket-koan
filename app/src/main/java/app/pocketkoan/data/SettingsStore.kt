@@ -258,6 +258,73 @@ class SettingsStore(context: Context) {
         prefs.edit { putString(modelSlot(preset), modelId) }
     }
 
+    /**
+     * Keeps unsent text and attachments in the chat. On by default: losing a half-written
+     * question to a process death is worse than a few kilobytes on disk.
+     */
+    var draftAutoSave: Boolean
+        get() = prefs.getBoolean(KEY_DRAFT_AUTOSAVE, true)
+        set(value) {
+            prefs.edit { putBoolean(KEY_DRAFT_AUTOSAVE, value) }
+        }
+
+    /** Longest side of an image sent to a vision model, in pixels. */
+    var imageMaxSide: Int
+        get() = prefs.getInt(KEY_IMAGE_MAX_SIDE, DEFAULT_IMAGE_MAX_SIDE)
+            .coerceIn(MIN_IMAGE_MAX_SIDE, MAX_IMAGE_MAX_SIDE)
+        set(value) {
+            prefs.edit { putInt(KEY_IMAGE_MAX_SIDE, value.coerceIn(MIN_IMAGE_MAX_SIDE, MAX_IMAGE_MAX_SIDE)) }
+        }
+
+    /** JPEG quality for images sent to a vision model. */
+    var imageQuality: Int
+        get() = prefs.getInt(KEY_IMAGE_QUALITY, DEFAULT_IMAGE_QUALITY)
+            .coerceIn(MIN_IMAGE_QUALITY, MAX_IMAGE_QUALITY)
+        set(value) {
+            prefs.edit { putInt(KEY_IMAGE_QUALITY, value.coerceIn(MIN_IMAGE_QUALITY, MAX_IMAGE_QUALITY)) }
+        }
+
+    /** Opens the crop/rotate editor right after a camera shot. */
+    var openEditorAfterCamera: Boolean
+        get() = prefs.getBoolean(KEY_OPEN_EDITOR_AFTER_CAMERA, true)
+        set(value) {
+            prefs.edit { putBoolean(KEY_OPEN_EDITOR_AFTER_CAMERA, value) }
+        }
+
+    /** Keeps the untouched camera file when the editor saves an edited copy. */
+    var keepCameraOriginal: Boolean
+        get() = prefs.getBoolean(KEY_KEEP_CAMERA_ORIGINAL, false)
+        set(value) {
+            prefs.edit { putBoolean(KEY_KEEP_CAMERA_ORIGINAL, value) }
+        }
+
+    /** Extra transitions on top of the system animation scale. */
+    var extraAnimations: Boolean
+        get() = prefs.getBoolean(KEY_EXTRA_ANIMATIONS, true)
+        set(value) {
+            prefs.edit { putBoolean(KEY_EXTRA_ANIMATIONS, value) }
+        }
+
+    /** Stored as a string so the store stays free of UI enums; see files/FileSort.kt. */
+    var fileSortField: String
+        get() = prefs.getString(KEY_FILE_SORT_FIELD, "date").orEmpty().ifBlank { "date" }
+        set(value) {
+            prefs.edit { putString(KEY_FILE_SORT_FIELD, value) }
+        }
+
+    var fileSortAscending: Boolean
+        get() = prefs.getBoolean(KEY_FILE_SORT_ASCENDING, false)
+        set(value) {
+            prefs.edit { putBoolean(KEY_FILE_SORT_ASCENDING, value) }
+        }
+
+    /** Stored as a string so the store stays free of UI enums; see files/FileSort.kt. */
+    var fileGrouping: String
+        get() = prefs.getString(KEY_FILE_GROUPING, "sections").orEmpty().ifBlank { "sections" }
+        set(value) {
+            prefs.edit { putString(KEY_FILE_GROUPING, value) }
+        }
+
     private fun modelSlot(preset: ProviderPreset): String = "model_${preset.keySlot}"
     private companion object {
         const val KEY_MODEL = "model"
@@ -282,6 +349,21 @@ class SettingsStore(context: Context) {
         const val KEY_PRESET = "provider_preset"
         const val KEY_PROVIDER_LEGACY = "provider_kind"
         const val KEY_CUSTOM_BASE = "custom_base_url"
+        const val KEY_DRAFT_AUTOSAVE = "draft_auto_save"
+        const val KEY_IMAGE_MAX_SIDE = "image_max_side"
+        const val KEY_IMAGE_QUALITY = "image_quality"
+        const val KEY_OPEN_EDITOR_AFTER_CAMERA = "open_editor_after_camera"
+        const val KEY_KEEP_CAMERA_ORIGINAL = "keep_camera_original"
+        const val KEY_EXTRA_ANIMATIONS = "extra_animations"
+        const val KEY_FILE_SORT_FIELD = "file_sort_field"
+        const val KEY_FILE_SORT_ASCENDING = "file_sort_ascending"
+        const val KEY_FILE_GROUPING = "file_grouping"
+        const val DEFAULT_IMAGE_MAX_SIDE = 1536
+        const val MIN_IMAGE_MAX_SIDE = 768
+        const val MAX_IMAGE_MAX_SIDE = 2048
+        const val DEFAULT_IMAGE_QUALITY = 85
+        const val MIN_IMAGE_QUALITY = 70
+        const val MAX_IMAGE_QUALITY = 95
         const val MAX_RECENT = 5
         const val SEPARATOR = "\u0001"
 

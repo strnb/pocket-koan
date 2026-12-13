@@ -2,6 +2,8 @@ package app.pocketkoan.data
 
 import app.pocketkoan.data.db.MessageEntity
 import app.pocketkoan.files.DocBlock
+import app.pocketkoan.files.StoredAttachment
+import app.pocketkoan.files.StoredAttachments
 import com.google.common.truth.Truth.assertThat
 import java.time.LocalDate
 import org.junit.Assume.assumeTrue
@@ -16,6 +18,7 @@ class TranscriptExportTest {
         content: String,
         toolName: String? = null,
         toolCallsJson: String? = null,
+        attachmentsJson: String? = null,
     ) = MessageEntity(
         id = "message-$role-${content.length}",
         sessionId = "session",
@@ -24,6 +27,14 @@ class TranscriptExportTest {
         toolCallsJson = toolCallsJson,
         toolName = toolName,
         createdAt = 1_766_000_000_000,
+        attachmentsJson = attachmentsJson,
+    )
+
+    private fun attachmentsJson() = StoredAttachments.encode(
+        listOf(
+            StoredAttachment("uploads/IMG_1234.jpg", "IMG_1234.jpg", "image/jpeg", 2_048, order = 0),
+            StoredAttachment("uploads/report.pdf", "report.pdf", "application/pdf", 4_096, order = 1),
+        ),
     )
 
     @Test
@@ -113,6 +124,56 @@ class TranscriptExportTest {
             DocBlock.Heading(2, "Tool: read_file"),
             DocBlock.Code("file body"),
         ).inOrder()
+    }
+
+    @Test
+    fun storedAttachmentsRenderReadableLabels() {
+        val markdown = TranscriptExport.markdown(
+            title = "Photos",
+            projectName = "Project",
+            messages = listOf(message("user", "Look at this", attachmentsJson = attachmentsJson())),
+            now = now,
+        )
+
+        assertThat(markdown).contains(
+            "## You\n\nLook at this\n\n[Image: IMG_1234.jpg]\n[File: report.pdf]",
+        )
+    }
+
+    @Test
+    fun legacyAttachmentNotesAreReplacedByLabels() {
+        val markdown = TranscriptExport.markdown(
+            title = "Old chat",
+            projectName = "Project",
+            messages = listOf(
+                message(
+                    "user",
+                    "Look\n\nAttached image: uploads/IMG_1234.jpg\nAttached file: report.pdf",
+                ),
+            ),
+            now = now,
+        )
+
+        assertThat(markdown).contains("[Image: IMG_1234.jpg]")
+        assertThat(markdown).contains("[File: report.pdf]")
+        assertThat(markdown).doesNotContain("Attached image:")
+        assertThat(markdown).doesNotContain("Attached file:")
+    }
+
+    @Test
+    fun blocksUseTheProvidedLocalizedLabels() {
+        val blocks = TranscriptExport.blocks(
+            title = "Photos",
+            messages = listOf(message("user", "Look", attachmentsJson = attachmentsJson())),
+            labels = TranscriptExport.Labels(
+                image = "[Bild: %1\$s]",
+                file = "[Datei: %1\$s]",
+            ),
+        )
+
+        val paragraphs = blocks.filterIsInstance<DocBlock.Paragraph>()
+        assertThat(paragraphs.single().text)
+            .isEqualTo("Look\n\n[Bild: IMG_1234.jpg]\n[Datei: report.pdf]")
     }
 
     @Test

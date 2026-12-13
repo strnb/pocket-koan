@@ -63,6 +63,17 @@ class ProjectFilesTest {
     }
 
     @Test
+    fun listedFilesSortByNameThroughTheSharedSorter() {
+        val root = project()
+        File(root, "beta.md").writeText("1")
+        File(root, "alpha.md").writeText("2")
+
+        val sorted = sortFiles(ProjectFiles.list(root), FileSortField.NAME, true)
+
+        assertThat(sorted.map { it.relativePath }).containsExactly("alpha.md", "beta.md").inOrder()
+    }
+
+    @Test
     fun formatsSizesForHumans() {
         assertThat(ProjectFiles.formatSize(512)).isEqualTo("512 B")
         assertThat(ProjectFiles.formatSize(2048)).isEqualTo("2 KB")

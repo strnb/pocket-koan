@@ -34,7 +34,6 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import app.pocketkoan.AppContainer
 import app.pocketkoan.R
 import app.pocketkoan.data.db.MessageEntity
 import app.pocketkoan.ui.MarkdownText
@@ -46,8 +45,8 @@ internal fun MessageBubble(
     message: MessageEntity,
     markwon: Markwon,
     toolArgs: String?,
-    projectId: String?,
-    container: AppContainer,
+    /** Resolved once by the screen: a lookup per bubble was a query per message. */
+    projectRoot: File?,
     onSaveFile: (File) -> Unit,
     onPreviewFile: (File, String) -> Unit,
     onCopy: () -> Unit,
@@ -58,6 +57,24 @@ internal fun MessageBubble(
     // A formula list is only offered when there is something in it.
     val hasFormulas = remember(message.content) { extractFormulas(message.content).isNotEmpty() }
     var showFormulas by remember { mutableStateOf(false) }
+
+    // New rows carry attachments as a list; old rows still have the notes inside `content`,
+    // so the visible text goes through the parser and the notes are shown as chips.
+    val stored = remember(message.attachmentsJson) {
+        app.pocketkoan.files.StoredAttachments.decode(message.attachmentsJson)
+    }
+    val parsed = remember(message.content) {
+        if (stored.isEmpty()) parseLegacyNotes(message.content) else ParsedContent(message.content, emptyList())
+    }
+    val visibleText = parsed.text
+    val root = projectRoot
+    var viewerIndex by remember { mutableStateOf<Int?>(null) }
+    val imageFiles = remember(stored, root) {
+        val base = root
+        if (base == null) emptyList() else stored.filter { it.isImage }.map {
+            java.io.File(base, it.path)
+        }
+    }
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = if (isUser) Arrangement.End else Arrangement.Start,
@@ -78,11 +95,28 @@ internal fun MessageBubble(
                 ) {
                     // A user's own words stay plain text: Markdown would collapse their
                     // line breaks and turn "$5 and $10" into a formula.
-                    Text(
-                        text = message.content,
-                        style = MaterialTheme.typography.bodyLarge,
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                    )
+                    Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)) {
+                        if (visibleText.isNotBlank()) {
+                            Text(
+                                text = visibleText,
+                                style = MaterialTheme.typography.bodyLarge,
+                                modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp),
+                            )
+                        }
+                        if (stored.isNotEmpty() && root != null) {
+                            AttachmentRow(
+                                attachments = stored,
+                                projectRoot = root!!,
+                                onOpen = { index -> viewerIndex = index },
+                            )
+                        }
+                        // Messages from before 0.6 carry their attachments as text notes.
+                        // The parser strips them from the visible text; without this the
+                        // whole pre-update history looks as if it never had attachments.
+                        if (stored.isEmpty() && parsed.notes.isNotEmpty()) {
+                            LegacyAttachmentChips(parsed.notes)
+                        }
+                    }
                 }
             } else {
                 // A long derivation is worth collapsing: 40 lines push the rest of the
@@ -91,9 +125,9 @@ internal fun MessageBubble(
                 var expandedAnswer by remember(message.id) { mutableStateOf(false) }
                 MarkdownText(
                     markdown = if (collapsible && !expandedAnswer) {
-                        message.content.lines().take(COLLAPSE_PREVIEW).joinToString("\n")
+                        visibleText.lines().take(COLLAPSE_PREVIEW).joinToString("\n")
                     } else {
-                        message.content
+                        visibleText
                     },
                     markwon = markwon,
                     modifier = Modifier
@@ -151,6 +185,15 @@ internal fun MessageBubble(
                 }
             }
         }
+    }
+
+    viewerIndex?.let { index ->
+        PhotoViewer(
+            files = imageFiles,
+            names = stored.filter { it.isImage }.map { it.name },
+            initialIndex = index,
+            onDismiss = { viewerIndex = null },
+        )
     }
 
     if (showFormulas) {

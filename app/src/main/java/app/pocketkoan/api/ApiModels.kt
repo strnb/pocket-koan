@@ -45,6 +45,12 @@ data class WireMessage(
      * accept images use the array form of `content`; everything else keeps a plain string.
      */
     val images: List<String> = emptyList(),
+    /**
+     * Files the user attached to this message. Not sent as is: the wire body is built from
+     * them per model, so a model without vision gets the text note instead of pixels.
+     */
+    @Transient
+    val attachments: List<app.pocketkoan.files.StoredAttachment> = emptyList(),
 )
 
 @Serializable

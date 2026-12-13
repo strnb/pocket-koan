@@ -131,3 +131,22 @@ interface MessageDao {
     )
     suspend fun lastUserMessageId(sessionId: String): String?
 }
+
+@Dao
+interface DraftDao {
+    /** One chat's unfinished message; null when there is no draft. */
+    @Query("SELECT * FROM drafts WHERE sessionId = :sessionId")
+    suspend fun get(sessionId: String): DraftEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(draft: DraftEntity)
+
+    @Query("DELETE FROM drafts WHERE sessionId = :sessionId")
+    suspend fun delete(sessionId: String)
+
+    @Query("DELETE FROM drafts")
+    suspend fun deleteAll()
+
+    @Query("SELECT COUNT(*) FROM drafts")
+    suspend fun count(): Int
+}

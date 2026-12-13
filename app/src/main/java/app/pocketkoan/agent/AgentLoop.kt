@@ -49,7 +49,6 @@ class AgentLoop(
         modelInfo: ModelInfo? = null,
         contextTokens: Long? = null,
         reasoningEffort: String? = null,
-        imageDataUrls: List<String> = emptyList(),
         mode: AgentMode = AgentMode.BUILD,
         projectRules: String? = null,
         /** Tail of the project's MEMORY.md, already trimmed by the caller. */
@@ -58,6 +57,15 @@ class AgentLoop(
         memoryUpdated: String? = null,
         toolAccess: ToolAccess = ToolAccess.PROJECT,
         networkToolsEnabled: Boolean = true,
+        /** Downscale and JPEG settings for images sent to vision models. */
+        imageMaxSide: Int = app.pocketkoan.files.AttachmentPolicy.IMAGE_MAX_SIDE,
+        imageQuality: Int = app.pocketkoan.files.AttachmentPolicy.IMAGE_QUALITY,
+        /**
+         * Builds the text a model sees for a user message with attachments: the file notes
+         * and, for documents, a short excerpt. Supplied by the caller because it needs
+         * resources and the project folder; the stored message keeps only the visible text.
+         */
+        attachmentNotes: (List<app.pocketkoan.files.StoredAttachment>) -> String = { "" },
     ): Flow<AgentEvent> = flow {
         val history = sessions.recentHistory(sessionId).mapNotNull { it.toWireMessage() }
         val budget = HistoryBudget.trimDetailed(
@@ -66,12 +74,70 @@ class AgentLoop(
         )
         val conversation = ToolPairRepair.repair(budget.messages).toMutableList()
 
-        // Images belong to this request only; persistence would need a schema change and
-        // the answer has already used them.
-        if (imageDataUrls.isNotEmpty()) {
-            val lastUser = conversation.indexOfLast { it.role == "user" }
-            if (lastUser >= 0) {
-                conversation[lastUser] = conversation[lastUser].copy(images = imageDataUrls)
+        // Attachments are stored on the message, so a retry, an edit or a later turn sees
+        // the same files the first send did. The notes are rebuilt here, per model.
+        conversation.replaceAll { message ->
+            if (message.role == "user" && message.attachments.isNotEmpty()) {
+                val notes = attachmentNotes(message.attachments).trim()
+                val content = message.content.orEmpty()
+                message.copy(
+                    content = if (notes.isEmpty()) content else "$content\n\n$notes".trim(),
+                )
+            } else {
+                message
+            }
+        }
+
+        // Vision: whole messages, newest first, within the count and payload budget.
+        val supportsImages = modelInfo?.supportsImages == true
+        if (supportsImages) {
+            val imagePlan = ImageContext.plan(
+                messages = conversation,
+                // The prepared copy is what the request carries, so that is what the budget
+                // counts. Using the original file size made every real camera photo too
+                // large and dropped all of them.
+                sizeOf = { attachment ->
+                    app.pocketkoan.files.AttachmentStore.estimatedChars(
+                        file = File(projectRoot, attachment.path),
+                        cacheRoot = projectRoot,
+                        maxSide = imageMaxSide,
+                        quality = imageQuality,
+                    )
+                },
+            )
+            imagePlan.byMessageIndex.forEach { (index, attachmentsHere) ->
+                // The store speaks `Attachment`; convert so order and MIME stay in one shape.
+                val pairs = attachmentsHere.map {
+                    app.pocketkoan.files.Attachment(
+                        relativePath = it.path,
+                        name = it.name,
+                        mime = it.mime,
+                        size = it.size,
+                    ) to File(projectRoot, it.path)
+                }
+                val urls = app.pocketkoan.files.AttachmentStore.imageDataUrls(
+                    files = pairs,
+                    cacheRoot = projectRoot,
+                    maxImages = attachmentsHere.size,
+                    maxSide = imageMaxSide,
+                    quality = imageQuality,
+                )
+                if (urls.isNotEmpty()) {
+                    conversation[index] = conversation[index].copy(images = urls)
+                }
+            }
+            // Say so when older photos were left out. Dropping them silently is what made
+            // a follow-up question look like the model had forgotten the images.
+            if (imagePlan.droppedMessages > 0) {
+                conversation.add(
+                    0,
+                    WireMessage(
+                        role = "system",
+                        content = "Earlier messages had photos, but only the most recent " +
+                            "${imagePlan.byMessageIndex.size} message(s) with images are " +
+                            "included to stay within the request size limit.",
+                    ),
+                )
             }
         }
         // Tell the model that the start of the conversation is gone, so it can ask again

@@ -68,7 +68,7 @@ class AttachmentStoreTest {
     }
 
     @Test
-    fun imagesBecomeDataUrls() {
+    fun imagesBecomeDataUrls() = runBlocking {
         val root = project()
         val png = File(root, "plot.png")
         val bitmap = Bitmap.createBitmap(80, 40, Bitmap.Config.ARGB_8888)
@@ -84,24 +84,7 @@ class AttachmentStoreTest {
     }
 
     @Test
-    fun pdfPagesBecomeDataUrlsForVisionModels() {
-        val root = project()
-        val pdf = File(root, "doc.pdf")
-        pdf.writeBytes(
-            PdfWriter { null }.build(
-                "Test",
-                listOf(DocBlock.Paragraph("Первая страница")),
-            ),
-        )
-
-        val urls = AttachmentStore.pdfPageDataUrls(pdf)
-
-        assertThat(urls).isNotEmpty()
-        assertThat(urls.first()).startsWith("data:image/jpeg;base64,")
-    }
-
-    @Test
-    fun nonImageAttachmentsProduceNoImages() {
+    fun nonImageAttachmentsProduceNoImages() = runBlocking {
         val root = project()
         val file = File(root, "notes.txt").apply { writeText("text") }
         val attachment = Attachment("uploads/notes.txt", "notes.txt", "text/plain", file.length())

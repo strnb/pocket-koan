@@ -13,7 +13,13 @@ class SessionExportTest {
         role: String = "user",
         content: String = "hello",
         createdAt: Long = 1_766_000_000_000,
-    ) = ExportedMessage(role = role, content = content, createdAt = createdAt)
+        attachments: List<ExportedAttachment> = emptyList(),
+    ) = ExportedMessage(
+        role = role,
+        content = content,
+        createdAt = createdAt,
+        attachments = attachments,
+    )
 
     private fun encode(messages: List<ExportedMessage>, title: String = "Trip planning"): String =
         SessionExport.encode(title, messages, "pocket-koan/0.1.4", now)
@@ -76,7 +82,7 @@ class SessionExportTest {
     fun futureSchemaIsRejected() {
         val json = """
             {
-              "schema": 2,
+              "schema": 3,
               "exportedAt": "2026-12-05T09:30:00Z",
               "app": "pocket-koan/0.1.4",
               "title": "Trip",
@@ -85,6 +91,77 @@ class SessionExportTest {
         """.trimIndent()
 
         assertThat(reasonOf(json)).isEqualTo(ImportResult.Reason.WRONG_SCHEMA)
+    }
+
+    @Test
+    fun v1FileWithoutAttachmentsStillImports() {
+        val json = """
+            {
+              "schema": 1,
+              "exportedAt": "2026-12-05T09:30:00Z",
+              "app": "pocket-koan/0.1.4",
+              "title": "Trip",
+              "messages": [{"role": "user", "content": "hi", "createdAt": 1}]
+            }
+        """.trimIndent()
+
+        val session = okOf(json)
+
+        assertThat(session.messages.single().content).isEqualTo("hi")
+        assertThat(session.messages.single().attachments).isEmpty()
+    }
+
+    @Test
+    fun v2RoundTripKeepsAttachmentOrderAndPaths() {
+        val attachments = listOf(
+            ExportedAttachment(
+                path = "uploads/IMG_1234.jpg",
+                name = "IMG_1234.jpg",
+                mime = "image/jpeg",
+                size = 2_048,
+                order = 0,
+            ),
+            ExportedAttachment(
+                path = "uploads/report.pdf",
+                name = "report.pdf",
+                mime = "application/pdf",
+                size = 4_096,
+                order = 1,
+            ),
+        )
+
+        val session = okOf(encode(listOf(message(content = "look", attachments = attachments))))
+
+        assertThat(SessionExport.SCHEMA).isEqualTo(2)
+        assertThat(session.schema).isEqualTo(2)
+        assertThat(session.messages.single().attachments.map { it.path })
+            .containsExactly("uploads/IMG_1234.jpg", "uploads/report.pdf")
+            .inOrder()
+        assertThat(session.messages.single().attachments).isEqualTo(attachments)
+    }
+
+    @Test
+    fun unsafeAttachmentPathsAreRejected() {
+        val unsafe = listOf(
+            "../escape.jpg",
+            "uploads/../escape.jpg",
+            "/data/photo.jpg",
+            "uploads\\photo.jpg",
+            "C:/photo.jpg",
+            "uploads/photo\u0000.jpg",
+        )
+
+        unsafe.forEach { path ->
+            val attachment = ExportedAttachment(
+                path = path,
+                name = "photo.jpg",
+                mime = "image/jpeg",
+                size = 1,
+            )
+            val json = encode(listOf(message(attachments = listOf(attachment))))
+
+            assertThat(reasonOf(json)).isEqualTo(ImportResult.Reason.BAD_MESSAGE)
+        }
     }
 
     @Test

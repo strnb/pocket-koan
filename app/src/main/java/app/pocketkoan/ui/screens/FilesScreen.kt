@@ -4,12 +4,15 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.clickable
 import android.widget.Toast
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.wrapContentHeight
 import app.pocketkoan.files.FileIcon
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -21,14 +24,19 @@ import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -39,7 +47,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
@@ -49,6 +56,9 @@ import app.pocketkoan.AppContainer
 import app.pocketkoan.ui.components.ScreenHeader
 import app.pocketkoan.R
 import app.pocketkoan.files.FileActions
+import app.pocketkoan.files.FileGrouping
+import app.pocketkoan.files.FileKind
+import app.pocketkoan.files.FileSortField
 import app.pocketkoan.files.ProjectFile
 import app.pocketkoan.files.ProjectFiles
 import app.pocketkoan.ui.files.FilePreviewDialog
@@ -82,6 +92,7 @@ fun FilesScreen(
     val ui = vm.ui
     var outcome by remember { mutableStateOf<SaveOutcome?>(null) }
     var preview by remember { mutableStateOf<ProjectFile?>(null) }
+    var showSort by remember { mutableStateOf(false) }
     val save = rememberSaveToPhone(container) { outcome = it }
     val noViewer = stringResource(R.string.files_no_viewer)
 
@@ -96,6 +107,15 @@ fun FilesScreen(
             title = stringResource(R.string.files_title),
             subtitle = container.exportLocationLabel(),
             onBack = onBack,
+            actions = {
+                IconButton(onClick = { showSort = true }) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.List,
+                        contentDescription = stringResource(R.string.files_sort_title),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            },
         )
 
         outcome?.let { result ->
@@ -143,47 +163,73 @@ fun FilesScreen(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            else -> LazyColumn(
-                modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(bottom = 24.dp),
-            ) {
-                val sections = FileSections.split(
-                    ui.files.map {
-                        ProjectFileView(
-                            relativePath = it.relativePath,
-                            name = it.file.name,
-                            size = it.size,
-                        )
-                    },
-                )
-                sections.forEach { section ->
-                    if (section.kind == FileSection.Kind.WORKING) {
-                        item(key = "working-header") {
-                            WorkingFilesHeader(count = section.items.size)
+            else -> {
+                Column(modifier = Modifier.weight(1f)) {
+                // Grouping is derived, not sorted: the ViewModel already applied the order.
+                val sections = remember(ui.files, ui.grouping) {
+                    FileSections.group(
+                        ui.files.map {
+                            ProjectFileView(
+                                relativePath = it.relativePath,
+                                name = it.file.name,
+                                size = it.size,
+                            )
+                        },
+                        ui.grouping,
+                    )
+                }
+                LazyColumn(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f),
+                    contentPadding = PaddingValues(bottom = 24.dp),
+                ) {
+                    sections.forEach { section ->
+                        when (section.kind) {
+                            FileSection.Kind.WORKING -> item(key = "working-header") {
+                                WorkingFilesHeader(count = section.items.size)
+                            }
+                            FileSection.Kind.TYPE -> item(key = "type-${section.fileKind}") {
+                                section.fileKind?.let { TypeHeader(it) }
+                            }
+                            FileSection.Kind.DELIVERABLES, FileSection.Kind.ALL -> Unit
+                        }
+                        items(section.items, key = { it.relativePath }) { view ->
+                            val file = ui.files.first { it.relativePath == view.relativePath }
+                            FileRow(
+                                file = file,
+                                onSave = { save(file.file) },
+                                onShare = { FileActions.share(context, file.file) },
+                                onOpen = {
+                                    if (!FileActions.open(context, file.file)) {
+                                        Toast.makeText(context, noViewer, Toast.LENGTH_LONG).show()
+                                    }
+                                },
+                                onPreview = { preview = file },
+                            )
+                            HorizontalDivider(
+                                thickness = 0.5.dp,
+                                color = MaterialTheme.colorScheme.outline.copy(alpha = 0.6f),
+                                modifier = Modifier.padding(start = 16.dp),
+                            )
                         }
                     }
-                    items(section.items, key = { it.relativePath }) { view ->
-                        val file = ui.files.first { it.relativePath == view.relativePath }
-                        FileRow(
-                            file = file,
-                            onSave = { save(file.file) },
-                            onShare = { FileActions.share(context, file.file) },
-                            onOpen = {
-                                if (!FileActions.open(context, file.file)) {
-                                    Toast.makeText(context, noViewer, Toast.LENGTH_LONG).show()
-                                }
-                            },
-                            onPreview = { preview = file },
-                        )
-                        HorizontalDivider(
-                            thickness = 0.5.dp,
-                            color = MaterialTheme.colorScheme.outline.copy(alpha = 0.6f),
-                            modifier = Modifier.padding(start = 16.dp),
-                        )
-                    }
+                }
                 }
             }
         }
+    }
+
+    if (showSort) {
+        FileSortSheet(
+            field = ui.sortField,
+            ascending = ui.ascending,
+            grouping = ui.grouping,
+            onField = { vm.setSort(it, ui.ascending) },
+            onAscending = { vm.setSort(ui.sortField, it) },
+            onGrouping = { vm.setGrouping(it) },
+            onDismiss = { showSort = false },
+        )
     }
 
     preview?.let { file ->
@@ -201,6 +247,117 @@ fun FilesScreen(
         )
     }
 }
+
+/** Sort field, direction and grouping; every change is saved and applied immediately. */
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@Composable
+private fun FileSortSheet(
+    field: FileSortField,
+    ascending: Boolean,
+    grouping: FileGrouping,
+    onField: (FileSortField) -> Unit,
+    onAscending: (Boolean) -> Unit,
+    onGrouping: (FileGrouping) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val state = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = state,
+        containerColor = MaterialTheme.colorScheme.surface,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp)
+                .padding(bottom = 24.dp),
+        ) {
+            Text(
+                text = stringResource(R.string.files_sort_title),
+                style = MaterialTheme.typography.titleLarge,
+            )
+            Spacer(Modifier.height(12.dp))
+            Text(
+                text = stringResource(R.string.files_sort_by),
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Spacer(Modifier.height(6.dp))
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                FileSortField.entries.forEach { option ->
+                    FilterChip(
+                        selected = option == field,
+                        onClick = { onField(option) },
+                        label = { Text(stringResource(option.label)) },
+                    )
+                }
+            }
+            Spacer(Modifier.height(12.dp))
+            Text(
+                text = stringResource(R.string.files_sort_direction),
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Spacer(Modifier.height(6.dp))
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                FilterChip(
+                    selected = ascending,
+                    onClick = { onAscending(true) },
+                    label = { Text(stringResource(R.string.files_sort_ascending)) },
+                )
+                FilterChip(
+                    selected = !ascending,
+                    onClick = { onAscending(false) },
+                    label = { Text(stringResource(R.string.files_sort_descending)) },
+                )
+            }
+            Spacer(Modifier.height(12.dp))
+            Text(
+                text = stringResource(R.string.files_group_title),
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Spacer(Modifier.height(6.dp))
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                FileGrouping.entries.forEach { option ->
+                    FilterChip(
+                        selected = option == grouping,
+                        onClick = { onGrouping(option) },
+                        label = { Text(stringResource(option.label)) },
+                    )
+                }
+            }
+            Spacer(Modifier.height(4.dp))
+            TextButton(onClick = onDismiss) {
+                Text(stringResource(R.string.files_sort_done))
+            }
+        }
+    }
+}
+
+private val FileSortField.label: Int
+    get() = when (this) {
+        FileSortField.NAME -> R.string.files_sort_name
+        FileSortField.DATE -> R.string.files_sort_date
+        FileSortField.SIZE -> R.string.files_sort_size
+        FileSortField.TYPE -> R.string.files_sort_type
+    }
+
+private val FileGrouping.label: Int
+    get() = when (this) {
+        FileGrouping.SECTIONS -> R.string.files_group_sections
+        FileGrouping.TYPE -> R.string.files_group_type
+        FileGrouping.NONE -> R.string.files_group_none
+    }
 
 /** Divider between the deliverables and the intermediate files the agent left behind. */
 @Composable
@@ -221,6 +378,29 @@ private fun WorkingFilesHeader(count: Int) {
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
     }
+}
+
+/** One type group when the user groups by kind instead of deliverables/working. */
+@Composable
+private fun TypeHeader(kind: FileKind) {
+    Text(
+        text = stringResource(
+            when (kind) {
+                FileKind.DOCUMENT -> R.string.files_group_document
+                FileKind.PDF -> R.string.files_group_pdf
+                FileKind.CODE -> R.string.files_group_code
+                FileKind.IMAGE -> R.string.files_group_image
+                FileKind.ARCHIVE -> R.string.files_group_archive
+                FileKind.MARKDOWN -> R.string.files_group_markdown
+                FileKind.OTHER -> R.string.files_group_other
+            },
+        ),
+        style = MaterialTheme.typography.labelLarge,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(start = 16.dp, end = 16.dp, top = 20.dp, bottom = 6.dp),
+    )
 }
 
 @Composable

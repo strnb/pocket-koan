@@ -20,7 +20,6 @@ class ToolGroupingTest {
         val items = emptyList<ToolItem>()
 
         assertThat(ToolGrouping.group(items)).isEmpty()
-        assertThat(ToolGrouping.countLabel(items)).isEqualTo("0 tools")
         assertThat(ToolGrouping.summarize(items)).isEmpty()
     }
 
@@ -29,7 +28,6 @@ class ToolGroupingTest {
         val items = listOf(tool("1"))
 
         assertThat(ToolGrouping.group(items)).isEqualTo(listOf(items))
-        assertThat(ToolGrouping.countLabel(items)).isEqualTo("1 tool")
     }
 
     @Test
@@ -37,7 +35,6 @@ class ToolGroupingTest {
         val items = listOf(tool("1"), tool("2"), tool("3"))
 
         assertThat(ToolGrouping.group(items)).isEqualTo(listOf(items))
-        assertThat(ToolGrouping.countLabel(items)).isEqualTo("3 tools")
     }
 
     @Test

@@ -3,7 +3,40 @@
 All notable changes are documented here. Format follows Keep a Changelog; versions follow
 Semantic Versioning.
 
-## [Unreleased]
+## [0.6.0] — 2026-12-13
+
+### Added
+
+- **Attachments belong to the message.** Photos and documents are stored on the message row
+  as a JSON list of references, not as text inside the message body and not as base64 in the
+  database. A retry, an edit and a later turn see the same files the first send did.
+- **Vision works across the conversation.** Every user message with photos contributes them
+  to the request, newest first, within one image budget. Retry, edit-and-retry, a queued turn
+  and a process restart all keep the images; before, only the newest turn had them.
+- **One attachment limit.** The gallery, the importer, the queue and the request read the same
+  numbers: ten photos, twelve attachments, 20 MB per source file. Picking ten and silently
+  sending four is no longer possible.
+- **A model that cannot see images asks first.** Choose another model, recognise the text on
+  device (Latin only, said plainly), or, when the catalog simply does not know the model,
+  try sending anyway. The photos stay in the draft until the user decides.
+- **Persistent drafts.** Text and attachments of an unfinished message are stored per chat in
+  Room and restored after leaving the chat, rotation and process death. The draft is cleared
+  only after the message is stored durably.
+- **The send-while-running queue survives a restart.** A message the user pressed Send on is
+  written to disk and restored, instead of vanishing with the process.
+- **Message thumbnails and a photo viewer.** Sent messages show their photos as a grid; a tap
+  opens a full-screen pager with pinch-zoom, double-tap zoom and "N of M".
+- **Photo editor**: free crop, aspect presets, rotate, mirror, reset, apply. The output is a
+  new attachment; the original is never overwritten and its GPS and EXIF are not copied.
+- **Camera flow fixes**: a missing camera app and a failed capture produce a visible error, a
+  cancelled shot offers to keep the original, and orphaned temp files older than a day are
+  cleaned up.
+- **File sorting and grouping** by name, date, size or type, ascending or descending, with the
+  Deliverables/Working sections kept as the default.
+- **Settings are split into tabs**: Main, Chat, Media, Files, About, with a short slide between them that is skipped when the phone is set to remove animations. New media settings for
+  the API image size, JPEG quality, the editor after the camera and the original camera copy.
+- **Export schema v2** carries attachment references. A v1 file still imports, and a missing
+  attachment is reported instead of silently dropped.
 
 ### Security
 
@@ -43,6 +76,32 @@ Semantic Versioning.
   30 days is swept; before, an agent rewriting one report left a full copy per step forever.
 - **The last tokens of a streamed answer are not lost.** The redraw throttle now flushes when
   a step ends, so the bubble no longer sits on an old snapshot while text is arriving.
+- **Real photos now reach the model.** The image budget was computed from the original
+  file size, so an ordinary 6 MB camera photo estimated larger than the whole budget and
+  every photo was silently dropped. The budget now uses the prepared copy, and a prepared
+  copy is made once and reused instead of being re-encoded on every follow-up and retry.
+- **Every attachment of a queued turn survives a restart.** The queue on disk stored only
+  the first attachment, so three photos came back as one.
+- **Old messages still show their attachments.** Notes written into the message text before
+  structured attachments are now shown as chips instead of being stripped from the text and
+  lost.
+- **The app lock takes effect without a restart.** The gate read the setting once, so
+  turning it on did nothing until the process was killed.
+- **A draft is cleared only after its message is stored**, and no longer with a blocking
+  write on the main thread when leaving the chat.
+- **The thumbnail cache is sized in bytes**, not entries: a few full-screen previews could
+  put tens of megabytes in memory.
+- **The attachment limit is enforced**: a message stops at twelve files and says so, instead
+  of growing the request without bound.
+- **Earlier photos are not dropped in silence.** When the payload budget leaves older
+  messages' photos out, the request says so instead of pretending they were sent.
+
+- **The vision dialog no longer cuts off its last button.** Four actions plus a paragraph
+  overflowed the alert's fixed action area; the dialog now scrolls and every button fits.
+- **Camera and editor shots get a readable name** (`photo-…`) instead of `shot-…`/`edited-…`
+  in the chat and the file list.
+- **The files screen has one sort control, in the header.** A second bar above the list
+  repeated the same action and clipped its own label.
 - **A non-UTF-8 file is announced** by `read_file` instead of returning mojibake that an edit
   would then bake into the file.
 - **Chinese and Korean history is counted at the right weight.** Budgeting them at 3 chars

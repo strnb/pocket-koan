@@ -81,8 +81,17 @@ fun ProjectsScreen(
     var transferMessage by remember { mutableStateOf<String?>(null) }
     val transfer = app.pocketkoan.ui.files.rememberSessionTransfer(container) { outcome ->
         transferMessage = when (outcome) {
-            is app.pocketkoan.ui.files.TransferOutcome.ProjectImported ->
-                context.getString(R.string.import_project_done, outcome.name)
+            is app.pocketkoan.ui.files.TransferOutcome.ProjectImported -> buildString {
+                append(context.getString(R.string.import_project_done, outcome.name))
+                if (outcome.missingAttachments > 0) {
+                    append('\n').append(
+                        context.getString(
+                            R.string.import_missing_attachments,
+                            outcome.missingAttachments,
+                        ),
+                    )
+                }
+            }
             is app.pocketkoan.ui.files.TransferOutcome.ProjectExported ->
                 context.getString(R.string.export_project_done, outcome.fileName)
             is app.pocketkoan.ui.files.TransferOutcome.Failed ->

@@ -1,6 +1,8 @@
 package app.pocketkoan.data
 
 import app.pocketkoan.data.db.MessageEntity
+import app.pocketkoan.files.StoredAttachment
+import app.pocketkoan.files.StoredAttachments
 import com.google.common.truth.Truth.assertThat
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
@@ -24,12 +26,14 @@ class ProjectArchiveTest {
         id: String = "m1",
         content: String = "hello",
         role: String = "user",
+        attachmentsJson: String? = null,
     ) = MessageEntity(
         id = id,
         sessionId = "s1",
         role = role,
         content = content,
         createdAt = 1_766_000_000_000,
+        attachmentsJson = attachmentsJson,
     )
 
     private fun written(
@@ -100,6 +104,63 @@ class ProjectArchiveTest {
         val session = (result as ImportResult.Ok).session
         assertThat(session.title).isEqualTo("Trip planning")
         assertThat(session.messages.single().content).isEqualTo("Hello")
+    }
+
+    @Test
+    fun chatWithEmptyAttachmentListImports() {
+        val bytes = written(sessions = listOf("Trip" to listOf(message())))
+
+        val result = archive.read(ByteArrayInputStream(bytes))
+
+        assertThat(result).isInstanceOf(ProjectArchive.Result.Ok::class.java)
+        val decoded = (result as ProjectArchive.Result.Ok).archive
+        assertThat(decoded.sessions.single().messages.single().attachments).isEmpty()
+        assertThat(decoded.missingAttachments).isEqualTo(0)
+    }
+
+    @Test
+    fun attachmentReferenceRoundTripsWithTheFileOnce() {
+        val root = temporaryFolder.newFolder("project")
+        val photo = File(root, "uploads/photo.jpg").apply {
+            parentFile.mkdirs()
+            writeBytes(byteArrayOf(7, 8, 9))
+        }
+        val stored = StoredAttachments.encode(
+            listOf(StoredAttachment("uploads/photo.jpg", "photo.jpg", "image/jpeg", 3)),
+        )!!
+        val bytes = written(
+            sessions = listOf("Trip" to listOf(message(content = "look", attachmentsJson = stored))),
+            files = listOf("uploads/photo.jpg" to photo),
+        )
+
+        val result = archive.read(ByteArrayInputStream(bytes))
+
+        val decoded = (result as ProjectArchive.Result.Ok).archive
+        val attachment = decoded.sessions.single().messages.single().attachments.single()
+        assertThat(attachment.path).isEqualTo("uploads/photo.jpg")
+        assertThat(attachment.name).isEqualTo("photo.jpg")
+        assertThat(decoded.missingAttachments).isEqualTo(0)
+        assertThat(decoded.files.getValue("uploads/photo.jpg").asList())
+            .isEqualTo(listOf(7.toByte(), 8.toByte(), 9.toByte()))
+    }
+
+    @Test
+    fun missingAttachmentIsCountedAndMessageTextIsKept() {
+        val stored = StoredAttachments.encode(
+            listOf(StoredAttachment("uploads/photo.jpg", "photo.jpg", "image/jpeg", 5)),
+        )!!
+        val bytes = written(
+            sessions = listOf("Trip" to listOf(message(content = "see this", attachmentsJson = stored))),
+        )
+
+        val result = archive.read(ByteArrayInputStream(bytes))
+
+        val decoded = (result as ProjectArchive.Result.Ok).archive
+        val message = decoded.sessions.single().messages.single()
+        assertThat(decoded.missingAttachments).isEqualTo(1)
+        assertThat(message.content).isEqualTo("see this")
+        assertThat(message.attachments.single().path).isEqualTo("uploads/photo.jpg")
+        assertThat(decoded.files).doesNotContainKey("uploads/photo.jpg")
     }
 
     @Test

@@ -27,6 +27,8 @@ class ProjectArchive {
         val name: String,
         val sessions: List<ArchiveSession>,
         val files: Map<String, ByteArray>,
+        /** Attachment entries whose file was not among [files]; the entries themselves stay. */
+        val missingAttachments: Int = 0,
     )
 
     /** One chat inside an archive. */
@@ -210,7 +212,10 @@ class ProjectArchive {
         }
 
         val decoded = manifest ?: return Result.Failed(Reason.BAD_MANIFEST)
-        return Result.Ok(Archive(decoded.name, sessions, files))
+        val missing = SessionExport.missingAttachments(sessions.flatMap { it.messages }) {
+            files.containsKey(it)
+        }
+        return Result.Ok(Archive(decoded.name, sessions, files, missing))
     }
 
     /** Cheap ZIP sanity check, so garbage does not rely on the JDK's lenient parser. */
@@ -234,6 +239,8 @@ class ProjectArchive {
         toolCallsJson = toolCallsJson,
         toolCallId = toolCallId,
         toolName = toolName,
+        attachments = app.pocketkoan.files.StoredAttachments.decode(attachmentsJson)
+            .map(ExportedAttachment::from),
     )
 
     /** Keeps ZIP entry names inside the project: no absolute paths, parent hops or colons. */
@@ -241,7 +248,8 @@ class ProjectArchive {
         path.contains("..") ||
             path.startsWith("/") ||
             path.contains('\\') ||
-            path.contains(':')
+            path.contains(':') ||
+            path.contains('\u0000')
 
     /** Counts streamed bytes without buffering the file. */
     private class CountingOutputStream(private val sink: OutputStream) : OutputStream() {

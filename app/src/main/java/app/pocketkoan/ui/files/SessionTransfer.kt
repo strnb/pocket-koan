@@ -14,6 +14,7 @@ import app.pocketkoan.AppContainer
 import app.pocketkoan.BuildConfig
 import app.pocketkoan.data.ImportResult
 import app.pocketkoan.data.ProjectArchive
+import app.pocketkoan.data.SessionExport
 import app.pocketkoan.data.SessionExportIo
 import app.pocketkoan.data.TexExport
 import app.pocketkoan.data.TranscriptExport
@@ -30,9 +31,16 @@ private const val DOCX_MIME =
 /** What the screen should say after an export or an import. */
 sealed interface TransferOutcome {
     data class Exported(val fileName: String) : TransferOutcome
-    data class Imported(val messages: Int) : TransferOutcome
+    data class Imported(
+        val messages: Int,
+        /** Attachment entries whose files were not in the chosen source. */
+        val missingAttachments: Int = 0,
+    ) : TransferOutcome
     data class ProjectExported(val fileName: String) : TransferOutcome
-    data class ProjectImported(val name: String) : TransferOutcome
+    data class ProjectImported(
+        val name: String,
+        val missingAttachments: Int = 0,
+    ) : TransferOutcome
     data class Failed(val reason: String?) : TransferOutcome
 }
 
@@ -80,6 +88,12 @@ fun rememberSessionTransfer(
     val scope = rememberCoroutineScope()
     val io = remember(container) { SessionExportIo(container.context) }
     val archive = remember { ProjectArchive() }
+    val attachmentLabels = remember(container) {
+        TranscriptExport.Labels(
+            image = container.context.getString(app.pocketkoan.R.string.transcript_image),
+            file = container.context.getString(app.pocketkoan.R.string.transcript_file),
+        )
+    }
 
     // The picker returns asynchronously, so the target has to outlive the button press.
     // Saveable: the system picker can recreate the activity, and a target held in plain
@@ -138,6 +152,7 @@ fun rememberSessionTransfer(
                 title = session.title.ifBlank { "chat" },
                 projectName = projectName,
                 messages = messages,
+                labels = attachmentLabels,
             )
             val name = TranscriptExport.fileName(session.title.ifBlank { "chat" }, "md")
             val written = withContext(Dispatchers.IO) {
@@ -176,6 +191,7 @@ fun rememberSessionTransfer(
                     val bytes = TranscriptExport.pdf(
                         session.title.ifBlank { "chat" },
                         messages,
+                        attachmentLabels,
                     )
                     container.context.contentResolver.openOutputStream(uri, "wt")?.use {
                         it.write(bytes)
@@ -213,6 +229,7 @@ fun rememberSessionTransfer(
                     title = title,
                     projectName = projectName,
                     messages = messages,
+                    labels = attachmentLabels,
                 ),
             )
             val name = TranscriptExport.fileName(title, "tex")
@@ -252,7 +269,7 @@ fun rememberSessionTransfer(
                 runCatching {
                     val bytes = DocxWriter { null }.build(
                         title,
-                        TranscriptExport.blocks(title, messages),
+                        TranscriptExport.blocks(title, messages, attachmentLabels),
                     )
                     container.context.contentResolver.openOutputStream(uri)?.use {
                         it.write(bytes)
@@ -325,15 +342,22 @@ fun rememberSessionTransfer(
         scope.launch {
             val outcome = when (val result = io.read(uri)) {
                 is ImportResult.Ok -> {
+                    // A standalone JSON carries references only. Count what the project
+                    // really has, but keep every entry and never invent a file.
+                    val root = container.projects.get(projectId)?.let { container.projectDir(it) }
+                    val missing = SessionExport.missingAttachments(result.session.messages) { path ->
+                        root != null && File(root, path).isFile
+                    }
+                    val checked = result.copy(missingAttachments = missing)
                     var session: app.pocketkoan.data.db.SessionEntity? = null
                     val imported = runCatching {
                         val created = container.sessions.create(
                             projectId = projectId,
-                            title = result.session.title.take(60).ifBlank { "Imported" },
+                            title = checked.session.title.take(60).ifBlank { "Imported" },
                         )
                         session = created
                         container.inTransaction {
-                            result.session.messages.forEach { message ->
+                            checked.session.messages.forEach { message ->
                                 container.sessions.addImportedMessage(
                                     sessionId = created.id,
                                     role = message.role,
@@ -342,6 +366,9 @@ fun rememberSessionTransfer(
                                     toolCallsJson = message.toolCallsJson,
                                     toolCallId = message.toolCallId,
                                     toolName = message.toolName,
+                                    attachmentsJson = SessionExport.attachmentsJson(
+                                        message.attachments,
+                                    ),
                                 )
                             }
                         }
@@ -350,7 +377,10 @@ fun rememberSessionTransfer(
                         session?.let { runCatching { container.sessions.delete(it.id) } }
                         TransferOutcome.Failed(imported.exceptionOrNull()?.message ?: "import failed")
                     } else {
-                        TransferOutcome.Imported(result.session.messages.size)
+                        TransferOutcome.Imported(
+                            checked.session.messages.size,
+                            checked.missingAttachments,
+                        )
                     }
                 }
                 is ImportResult.Invalid -> TransferOutcome.Failed(
@@ -413,6 +443,9 @@ fun rememberSessionTransfer(
                                         toolCallsJson = message.toolCallsJson,
                                         toolCallId = message.toolCallId,
                                         toolName = message.toolName,
+                                        attachmentsJson = SessionExport.attachmentsJson(
+                                            message.attachments,
+                                        ),
                                     )
                                 }
                             }
@@ -425,7 +458,10 @@ fun rememberSessionTransfer(
                         }
                         TransferOutcome.Failed(imported.exceptionOrNull()?.message ?: "import failed")
                     } else {
-                        TransferOutcome.ProjectImported(project?.name.orEmpty())
+                        TransferOutcome.ProjectImported(
+                            project?.name.orEmpty(),
+                            result.archive.missingAttachments,
+                        )
                     }
                 }
                 is ProjectArchive.Result.Failed -> TransferOutcome.Failed(result.reason.name)

@@ -63,6 +63,9 @@ class MainActivity : ComponentActivity() {
             // to the file: otherwise the theme only changes after a restart.
             val prefs = remember { getSharedPreferences("settings", Context.MODE_PRIVATE) }
             var mode by remember { mutableStateOf(ThemeMode.from(prefs.getInt("theme_mode", 0))) }
+            // Tracked as state as well as a getter: the gate needs a live value, and the
+            // settings switch must redraw the moment it is saved.
+            var appLock by remember { mutableStateOf(container.settings.appLock) }
             // Decrypting the keystore key on every recomposition costs a cold first frame;
             // re-check when the screen comes back instead (after onboarding, for example).
             var hasKey by remember { mutableStateOf(container.hasCredentials()) }
@@ -78,8 +81,9 @@ class MainActivity : ComponentActivity() {
             }
             DisposableEffect(prefs) {
                 val listener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
-                    if (key == "theme_mode") {
-                        mode = ThemeMode.from(prefs.getInt(key, 0))
+                    when (key) {
+                        "theme_mode" -> mode = ThemeMode.from(prefs.getInt(key, 0))
+                        "app_lock" -> appLock = prefs.getBoolean(key, false)
                     }
                 }
                 prefs.registerOnSharedPreferenceChangeListener(listener)
@@ -100,7 +104,10 @@ class MainActivity : ComponentActivity() {
                     modifier = Modifier.fillMaxSize(),
                     color = MaterialTheme.colorScheme.background,
                 ) {
-                    app.pocketkoan.ui.AppLockGate(enabled = container.settings.appLock) {
+                    app.pocketkoan.ui.AppLockGate(
+                        lockEnabled = { container.settings.appLock },
+                        enabled = appLock,
+                    ) {
                         AppNav(
                             container = container,
                             hasKey = hasKey,

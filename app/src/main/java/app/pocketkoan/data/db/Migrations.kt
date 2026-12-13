@@ -57,6 +57,33 @@ val MIGRATION_5_6 = object : Migration(5, 6) {
 }
 
 /**
+ * Structured attachments on a message and persistent per-chat drafts.
+ *
+ * Attachments are a JSON list of references, not pixels: the files already sit in the
+ * project folder, and base64 in SQLite would multiply the database size. Old rows keep a
+ * null column and are displayed through the legacy note parser, so nothing is rewritten and
+ * no history is lost.
+ */
+val MIGRATION_6_7 = object : Migration(6, 7) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE messages ADD COLUMN attachmentsJson TEXT")
+        db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS drafts (
+                sessionId TEXT NOT NULL PRIMARY KEY,
+                text TEXT NOT NULL,
+                attachmentsJson TEXT,
+                updatedAt INTEGER NOT NULL,
+                FOREIGN KEY(sessionId) REFERENCES sessions(id)
+                    ON UPDATE NO ACTION ON DELETE CASCADE
+            )
+            """.trimIndent(),
+        )
+        db.execSQL("CREATE INDEX IF NOT EXISTS index_drafts_sessionId ON drafts(sessionId)")
+    }
+}
+
+/**
  * Replaces the single-column foreign-key indices with composites that also cover the sort
  * orders: sessions are listed by project and recency, messages by chat and creation time.
  * Without them every chat open runs a temporary B-tree sort over all its rows.

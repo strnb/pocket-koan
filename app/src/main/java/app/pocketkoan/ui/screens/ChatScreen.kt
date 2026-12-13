@@ -154,7 +154,9 @@ fun ChatScreen(
     val noViewerLabel = stringResource(R.string.files_no_viewer)
     val clipboard = LocalClipboardManager.current
     val copiedLabel = stringResource(R.string.chat_copied)
-    var input by rememberSaveable { mutableStateOf("") }
+    // The draft lives in the ViewModel and in Room, so it survives leaving the chat and a
+    // process death. rememberSaveable alone lost the attachments entirely.
+    val input = vm.draftText
     var title by remember { mutableStateOf("") }
     var chatTitle by remember { mutableStateOf("") }
     var projectId by remember { mutableStateOf<String?>(null) }
@@ -211,8 +213,36 @@ fun ChatScreen(
     // Read once per chat: the rules file is a snapshot, not something that changes mid-run.
     var projectRules by remember(projectId) { mutableStateOf<String?>(null) }
     var ocrText by remember { mutableStateOf<String?>(null) }
+    var visionChoice by remember { mutableStateOf<app.pocketkoan.ui.chat.VisionChoice?>(null) }
+    // A capture waiting for the crop screen; null when the editor is not open.
+    var editingShot by remember { mutableStateOf<File?>(null) }
 
     val cameraStore = remember { app.pocketkoan.files.CameraStore(context) }
+    /** Copies a capture (or an edited copy) into the project and stages it. */
+    fun importCapture(target: app.pocketkoan.files.CameraTarget, projectIdForImport: String) {
+        scope.launch {
+            val root = container.projectDirById(projectIdForImport)
+            val added = withContext(Dispatchers.IO) {
+                runCatching { container.attachments.import(target.uri, root) }.getOrNull()
+            }
+            // The original is kept only when the user asked for it; otherwise the temp copy
+            // goes as soon as it is imported.
+            if (!container.settings.keepCameraOriginal) cameraStore.discard(target)
+            if (added == null) {
+                Toast.makeText(
+                    context,
+                    context.getString(R.string.camera_failed),
+                    Toast.LENGTH_LONG,
+                ).show()
+            } else if (!vm.addAttachment(added)) {
+                Toast.makeText(
+                    context,
+                    context.getString(R.string.attachment_limit_reached, 1),
+                    Toast.LENGTH_LONG,
+                ).show()
+            }
+        }
+    }
     val cameraLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.TakePicture(),
     ) { saved ->
@@ -221,18 +251,21 @@ fun ChatScreen(
         cameraPath = null
         val currentProject = projectId
         if (!saved || target == null || currentProject == null) {
+            // A cancelled shot is not a failure; the temp file must still go, or it sits in
+            // the cache forever.
             target?.let(cameraStore::discard)
             return@rememberLauncherForActivityResult
         }
-        scope.launch {
-            val root = container.projectDirById(currentProject)
-            val added = withContext(Dispatchers.IO) {
-                runCatching { container.attachments.import(target.uri, root) }.getOrNull()
-            }
-            cameraStore.discard(target)
-            if (added != null) vm.addAttachment(added)
+        if (container.settings.openEditorAfterCamera) {
+            // Crop, rotate and mirror before it becomes an attachment. Cancelling here asks
+            // whether to keep the shot or drop it.
+            editingShot = target.file
+        } else {
+            importCapture(target, currentProject)
         }
     }
+
+
     val transfer = app.pocketkoan.ui.files.rememberSessionTransfer(container) { }
     val saveFile = rememberSaveToPhone(container) { saveOutcome = it }
 
@@ -246,9 +279,15 @@ fun ChatScreen(
     var effort by remember { mutableStateOf(container.settings.reasoningEffort(model)) }
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME) {
-                model = container.settings.model
-                effort = container.settings.reasoningEffort(model)
+            when (event) {
+                Lifecycle.Event.ON_RESUME -> {
+                    model = container.settings.model
+                    effort = container.settings.reasoningEffort(model)
+                }
+                // Leaving the screen is the last reliable moment to write the draft; the
+                // disk write used to happen in onCleared with runBlocking on the main thread.
+                Lifecycle.Event.ON_STOP -> vm.flushDraft()
+                else -> Unit
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -279,8 +318,12 @@ fun ChatScreen(
                     .onSuccess { added += it }
                     .onFailure { failure = context.getString(R.string.attachment_failed, name) }
             }
-            vm.addAttachments(added)
-            attachmentError = failure
+            val refused = vm.addAttachments(added)
+            attachmentError = if (refused > 0) {
+                context.getString(R.string.attachment_limit_reached, refused)
+            } else {
+                failure
+            }
         }
     }
 
@@ -588,8 +631,7 @@ fun ChatScreen(
                                     message = row.message,
                                     markwon = markwon,
                                     toolArgs = row.toolArgs,
-                                    projectId = projectId,
-                                    container = container,
+                                    projectRoot = projectRoot,
                                     onSaveFile = saveFile,
                                     onPreviewFile = { file, path -> preview = file to path },
                                     onCopy = {
@@ -788,6 +830,7 @@ fun ChatScreen(
                     projectId = projectId,
                     container = container,
                     onRemove = { target -> vm.removeAttachment(target) },
+                    onMove = vm::moveAttachment,
                 )
             }
         }
@@ -806,7 +849,7 @@ fun ChatScreen(
                     .fillMaxWidth()
                     .padding(horizontal = 12.dp),
             ) {
-                TextButton(onClick = { input = hint }) {
+                TextButton(onClick = { vm.updateDraft(hint) }) {
                     Text(hint, style = MaterialTheme.typography.labelLarge)
                 }
             }
@@ -815,7 +858,7 @@ fun ChatScreen(
 
         Composer(
             value = input,
-            onValueChange = { input = it },
+            onValueChange = vm::updateDraft,
             running = run.running,
             canSend = input.isNotBlank() || attachments.isNotEmpty(),
             canAttach = projectId != null,
@@ -830,7 +873,7 @@ fun ChatScreen(
             },
             onAttach = { filePicker.launch(arrayOf("*/*")) },
             onDictate = { dictated ->
-                input = if (input.isBlank()) dictated else "$input $dictated"
+                vm.updateDraft(if (input.isBlank()) dictated else "$input $dictated")
             },
             onSkills = {
                 uiScope.launch {
@@ -839,15 +882,16 @@ fun ChatScreen(
                 }
             },
             onSend = {
-                val text = input
-                val files = attachments
-                // Clear only when the run really started or was queued: a missing key or
-                // model must not eat the paragraph the user just typed.
-                // A one-off failure banner must not sit above the composer forever.
-                if (vm.send(text, files, mode, projectRules)) {
-                    input = ""
-                    vm.clearAttachments()
-                    attachmentError = null
+                // The vision dialog decides here: a model known to have no vision asks
+                // first, an unknown model offers to try, and a known-vision model just sends.
+                val hasImages = attachments.any { it.isImage }
+                val info = container.cachedModels()?.firstOrNull { it.id == model }
+                when {
+                    !hasImages || info?.supportsImages == true -> {
+                        if (vm.send(mode, projectRules)) attachmentError = null
+                    }
+                    info == null -> visionChoice = app.pocketkoan.ui.chat.VisionChoice.Unknown
+                    else -> visionChoice = app.pocketkoan.ui.chat.VisionChoice.Unsupported
                 }
             },
             onStop = vm::stop,
@@ -901,7 +945,14 @@ fun ChatScreen(
                                         }.getOrNull()
                                     }
                                 }
-                                vm.addAttachments(added)
+                                val refused = vm.addAttachments(added)
+                                if (refused > 0) {
+                                    Toast.makeText(
+                                        context,
+                                        context.getString(R.string.attachment_limit_reached, refused),
+                                        Toast.LENGTH_LONG,
+                                    ).show()
+                                }
                             }
                         }
                     },
@@ -976,6 +1027,99 @@ fun ChatScreen(
         )
     }
 
+    editingShot?.let { shot ->
+        app.pocketkoan.ui.photos.PhotoEditorScreen(
+            source = shot,
+            freshCapture = true,
+            onResult = { result ->
+                editingShot = null
+                val project = projectId ?: return@PhotoEditorScreen
+                when (result) {
+                    is app.pocketkoan.ui.photos.PhotoEditorResult.Edited -> {
+                        // The editor wrote a fresh, metadata-free copy; import that copy
+                        // and delete it afterwards, whatever the "keep original" switch says
+                        // (that switch is about the camera shot, not this temp file).
+                        val edited = cameraStore.restore(result.file.absolutePath)
+                        if (edited != null) {
+                            importCapture(edited, project)
+                            // The import copies the bytes; the temp edited file is no longer
+                            // needed once the copy is done, and importCapture runs async, so
+                            // schedule the delete after it.
+                            scope.launch {
+                                kotlinx.coroutines.delay(5_000)
+                                result.file.delete()
+                            }
+                        }
+                    }
+                    app.pocketkoan.ui.photos.PhotoEditorResult.Original -> {
+                        cameraStore.restore(shot.absolutePath)?.let { importCapture(it, project) }
+                    }
+                    app.pocketkoan.ui.photos.PhotoEditorResult.Deleted -> {
+                        cameraStore.restore(shot.absolutePath)?.let(cameraStore::discard)
+                    }
+                }
+            },
+        )
+    }
+
+    visionChoice?.let { choice ->
+        app.pocketkoan.ui.chat.VisionDialog(
+            choice = choice,
+            onSwitchModel = {
+                visionChoice = null
+                onOpenModels()
+            },
+            onRecognize = {
+                val images = attachments.filter { it.isImage }
+                visionChoice = null
+                if (images.isNotEmpty() && projectId != null) {
+                    scope.launch {
+                        // Recognise every chosen photo, put the text in the draft and keep
+                        // the files: an OCR failure must not lose the user's photos.
+                        val parts = withContext(Dispatchers.IO) {
+                            images.mapNotNull { attachment ->
+                                val file = java.io.File(
+                                    projectRoot,
+                                    attachment.relativePath,
+                                )
+                                runCatching {
+                                    app.pocketkoan.files.Ocr.recognize(
+                                        context,
+                                        android.net.Uri.fromFile(file),
+                                    )
+                                }.getOrNull()?.takeIf { it.isNotBlank() }
+                            }
+                        }
+                        if (parts.isEmpty()) {
+                            Toast.makeText(
+                                context,
+                                context.getString(R.string.ocr_empty),
+                                Toast.LENGTH_LONG,
+                            ).show()
+                        } else {
+                            val joined = parts.joinToString("\n\n")
+                            vm.updateDraft(if (input.isBlank()) joined else "$input\n\n$joined")
+                            Toast.makeText(
+                                context,
+                                context.getString(R.string.vision_ocr_added),
+                                Toast.LENGTH_SHORT,
+                            ).show()
+                        }
+                    }
+                }
+            },
+            onTryAnyway = if (choice == app.pocketkoan.ui.chat.VisionChoice.Unknown) {
+                {
+                    visionChoice = null
+                    if (vm.send(mode, projectRules, forceVision = true)) attachmentError = null
+                }
+            } else {
+                null
+            },
+            onCancel = { visionChoice = null },
+        )
+    }
+
     ocrText?.let { text ->
         var edited by remember(text) { mutableStateOf(text) }
         AlertDialog(
@@ -1006,7 +1150,7 @@ fun ChatScreen(
                         val addition = edited.trim()
                         ocrText = null
                         if (addition.isNotEmpty()) {
-                            input = if (input.isBlank()) addition else "$input $addition"
+                            vm.updateDraft(if (input.isBlank()) addition else "$input $addition")
                         }
                     },
                 ) {
@@ -1132,7 +1276,7 @@ fun ChatScreen(
         SkillsSheet(
             skills = skills,
             onPick = { skill ->
-                input = if (input.isBlank()) skill.body else input + "\n\n" + skill.body
+                vm.updateDraft(if (input.isBlank()) skill.body else input + "\n\n" + skill.body)
             },
             onDelete = { skill ->
                 uiScope.launch {

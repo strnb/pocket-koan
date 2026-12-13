@@ -95,7 +95,7 @@ class AttachmentStore(private val context: Context) {
 
     companion object {
         const val UPLOADS_DIR = "uploads"
-        const val MAX_BYTES = 20L * 1024 * 1024
+        const val MAX_BYTES = AttachmentPolicy.MAX_SOURCE_BYTES
 
         /**
          * Text the model can read without tools. Long files are trimmed: the agent can
@@ -109,51 +109,106 @@ class AttachmentStore(private val context: Context) {
                 else -> FileContent.text(file, limit)
             }
 
+        /** Where prepared API copies live. Inside the project, but excluded from export. */
+        private const val API_CACHE_DIR = ".koan/api"
+
         /**
-         * Data URLs for the vision models. Downscaled and recompressed: a phone photo is
-         * several megabytes and would blow both the request size and the token budget.
+         * A prepared copy of an image, downscaled and recompressed once, then reused.
+         *
+         * Re-encoding on every request cost a second or two for ten photos, on every
+         * follow-up and every retry. The copy lives in `.koan/api`, which the project export
+         * skips, so it never travels with a backup.
          */
-        fun imageDataUrls(
+        suspend fun apiCopy(
+            file: File,
+            cacheRoot: File?,
+            maxSide: Int = AttachmentPolicy.IMAGE_MAX_SIDE,
+            quality: Int = AttachmentPolicy.IMAGE_QUALITY,
+        ): File? = withContext(Dispatchers.IO) {
+            if (!file.isFile) return@withContext null
+            val cacheDir = cacheRoot?.let { File(it, API_CACHE_DIR) }
+            val cached = cacheDir?.let { dir ->
+                File(dir, AttachmentPolicy.cacheName(file, maxSide, quality))
+            }
+            if (cached != null && cached.isFile && cached.length() > 0) return@withContext cached
+
+            val encoded = runCatching { encode(file, maxSide, quality) }.getOrNull()
+                ?: return@withContext null
+            if (cached == null) {
+                // No cache location: hand back a throwaway file the caller deletes.
+                return@withContext File.createTempFile("api-", ".jpg").apply {
+                    writeBytes(encoded)
+                }
+            }
+            runCatching {
+                cacheDir.mkdirs()
+                val temp = File(cacheDir, "${cached.name}.tmp")
+                temp.writeBytes(encoded)
+                if (!temp.renameTo(cached)) {
+                    cached.delete()
+                    temp.renameTo(cached)
+                }
+            }.getOrNull()
+            cached.takeIf { it.isFile }
+        }
+
+        /**
+         * Base64 size the prepared copy will occupy, without preparing it.
+         *
+         * The first send has no copy yet, so the plan must not use the original file size:
+         * a 6 MB phone photo estimated honestly is bigger than the whole budget, and every
+         * photo was dropped. A prepared 1536 px JPEG stays well under the estimate below.
+         */
+        fun estimatedChars(file: File, cacheRoot: File?, maxSide: Int, quality: Int): Long {
+            val cacheDir = cacheRoot?.let { File(it, API_CACHE_DIR) }
+            val cached = cacheDir?.let { File(it, AttachmentPolicy.cacheName(file, maxSide, quality)) }
+            return AttachmentPolicy.preparedChars(file, cached)
+        }
+
+        /**
+         * Data URLs for the vision models, read from the prepared copies when they exist.
+         */
+        suspend fun imageDataUrls(
             files: List<Pair<Attachment, File>>,
-            maxImages: Int = 4,
-        ): List<String> = files
-            .filter { it.first.isImage && !it.first.isPdf && it.second.exists() }
-            .take(maxImages)
-            .mapNotNull { (_, file) -> dataUrl(file) }
+            cacheRoot: File? = null,
+            maxImages: Int = AttachmentPolicy.MAX_PHOTOS,
+            maxSide: Int = AttachmentPolicy.IMAGE_MAX_SIDE,
+            quality: Int = AttachmentPolicy.IMAGE_QUALITY,
+        ): List<String> = withContext(Dispatchers.IO) {
+            files
+                .filter { it.first.isImage && !it.first.isPdf && it.second.exists() }
+                .take(maxImages)
+                .mapNotNull { (_, file) ->
+                    val copy = apiCopy(file, cacheRoot, maxSide, quality) ?: return@mapNotNull null
+                    runCatching {
+                        "data:image/jpeg;base64," +
+                            Base64.encodeToString(copy.readBytes(), Base64.NO_WRAP)
+                    }.getOrNull()
+                }
+        }
 
-        /** First pages of a PDF rendered to images, for models that accept images. */
-        fun pdfPageDataUrls(file: File, maxPages: Int = 2): List<String> = runCatching {
-            val count = kotlinx.coroutines.runBlocking {
-                PdfPreview.pageCount(file).coerceAtMost(maxPages)
-            }
-            (0 until count).mapNotNull { index ->
-                kotlinx.coroutines.runBlocking { PdfPreview.renderPage(file, index) }?.let(::dataUrl)
-            }
-        }.getOrDefault(emptyList())
-
-        private fun dataUrl(bitmap: Bitmap): String? = runCatching {
-            val scaled = downscale(bitmap)
-            val bytes = ByteArrayOutputStream()
-            scaled.compress(Bitmap.CompressFormat.JPEG, 85, bytes)
-            if (scaled !== bitmap) scaled.recycle()
-            bitmap.recycle()
-            "data:image/jpeg;base64," + Base64.encodeToString(bytes.toByteArray(), Base64.NO_WRAP)
-        }.getOrNull()
-
-        private fun dataUrl(file: File): String? = runCatching {
+        /** Downscale and compress one file to JPEG bytes. */
+        private fun encode(file: File, maxSide: Int, quality: Int): ByteArray {
             // Decode at a sample size instead of full resolution: a 12 MP photo is ~48 MB
-            // as an ARGB bitmap, and four of them in one message can kill the app.
+            // as an ARGB bitmap, and ten of them in one message can kill the app.
             val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
             BitmapFactory.decodeFile(file.absolutePath, bounds)
             var sample = 1
             val longest = maxOf(bounds.outWidth, bounds.outHeight)
-            while (longest / (sample * 2) >= 1_536) sample *= 2
+            while (longest / (sample * 2) >= maxSide) sample *= 2
             val options = BitmapFactory.Options().apply { inSampleSize = sample }
-            val bitmap = BitmapFactory.decodeFile(file.absolutePath, options) ?: return null
-            dataUrl(bitmap)
-        }.getOrNull()
+            val bitmap = BitmapFactory.decodeFile(file.absolutePath, options)
+                ?: error("cannot decode ${file.name}")
 
-        private fun downscale(bitmap: Bitmap, maxSide: Int = 1_536): Bitmap {
+            val scaled = downscale(bitmap, maxSide)
+            val bytes = ByteArrayOutputStream()
+            scaled.compress(Bitmap.CompressFormat.JPEG, quality, bytes)
+            if (scaled !== bitmap) scaled.recycle()
+            bitmap.recycle()
+            return bytes.toByteArray()
+        }
+
+        private fun downscale(bitmap: Bitmap, maxSide: Int): Bitmap {
             val longest = maxOf(bitmap.width, bitmap.height)
             if (longest <= maxSide) return bitmap
             val scale = maxSide.toFloat() / longest

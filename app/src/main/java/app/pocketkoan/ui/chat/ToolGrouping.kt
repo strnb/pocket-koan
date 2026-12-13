@@ -35,10 +35,6 @@ object ToolGrouping {
         }
     }
 
-    /** Header label: "4 tools" / "1 tool". Plural-safe for English. */
-    fun countLabel(items: List<ToolItem>): String =
-        "${items.size} ${if (items.size == 1) "tool" else "tools"}"
-
     /**
      * One status for the whole run: RUNNING if any runs, else FAILED if any failed,
      * else STOPPED if all stopped, else DONE.

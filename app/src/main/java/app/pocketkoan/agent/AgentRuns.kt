@@ -44,6 +44,8 @@ class AgentRuns(
     private val onModelMissing: suspend () -> Unit,
     /** Catalog entry for a model id, needed to pick the wire protocol. */
     private val modelInfo: (model: String) -> ModelInfo? = { null },
+    /** Durable copy of the send-while-running queues. Null in unit tests. */
+    private val queueStore: QueueStore? = null,
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val lock = Any()
@@ -55,6 +57,28 @@ class AgentRuns(
 
     private var activeRuns = 0
 
+    init {
+        // Restore what was queued before the process died. A queued turn is a message the
+        // user already pressed Send on; losing it was the worst kind of silent loss.
+        queueStore?.load()?.forEach { (sessionId, turns) ->
+            val restored = queue(sessionId)
+            turns.forEach { turn ->
+                restored.add(turn.text, turn.attachments, turn.mode, turn.rules)
+            }
+        }
+    }
+
+    /** Writes the queues to disk after every change. Cheap: one small file. */
+    private fun persistQueues() {
+        val store = queueStore ?: return
+        val snapshot = synchronized(lock) {
+            queues.mapValues { (_, turnQueue) ->
+                turnQueue.state().value
+            }
+        }
+        scope.launch(Dispatchers.IO) { store.save(snapshot) }
+    }
+
     fun state(sessionId: String): StateFlow<RunState> = mutableState(sessionId)
 
     private fun queue(sessionId: String): TurnQueue = synchronized(lock) {
@@ -64,7 +88,10 @@ class AgentRuns(
     /** Messages typed while a run is active, in the order they will be sent. */
     fun queued(sessionId: String): StateFlow<List<QueuedTurn>> = queue(sessionId).state()
 
-    fun removeQueued(sessionId: String, id: Int) = queue(sessionId).remove(id)
+    fun removeQueued(sessionId: String, id: Int) {
+        queue(sessionId).remove(id)
+        persistQueues()
+    }
 
     private fun mutableState(sessionId: String): MutableStateFlow<RunState> = synchronized(lock) {
         states.getOrPut(sessionId) { MutableStateFlow(RunState()) }
@@ -76,6 +103,14 @@ class AgentRuns(
         attachments: List<Attachment> = emptyList(),
         mode: AgentMode = AgentMode.BUILD,
         rules: String? = null,
+        /** The user chose "try sending images anyway" on a model with unknown vision. */
+        forceVision: Boolean = false,
+        /**
+         * Runs once the question row is committed. The chat draft is cleared from there and
+         * not from the screen: clearing it before the insert left a window where a crash lost
+         * both the message and the draft.
+         */
+        onStored: (() -> Unit)? = null,
     ): Boolean {
         val trimmed = text.trim()
         if (trimmed.isEmpty() && attachments.isEmpty()) return false
@@ -91,6 +126,7 @@ class AgentRuns(
                 // It must not overwrite lastRunOptions, though: Retry still belongs to the
                 // run that is on screen, not to the message waiting behind it.
                 queue(sessionId).add(trimmed, attachments, mode, rules)
+                persistQueues()
             }
             busy
         }
@@ -103,6 +139,8 @@ class AgentRuns(
             attachments = attachments,
             mode = mode,
             rules = rules,
+            forceVision = forceVision,
+            onStored = onStored,
         )
     }
 
@@ -132,6 +170,7 @@ class AgentRuns(
         // Stop cancels the queue too: keeping it would surprise the user with a turn
         // they thought they had cancelled.
         queue(sessionId).clear()
+        persistQueues()
         synchronized(lock) {
             val job = jobs[sessionId]
             // Only a live job counts as a deliberate stop. A finished one must keep its
@@ -155,6 +194,8 @@ class AgentRuns(
         attachments: List<Attachment> = emptyList(),
         mode: AgentMode = AgentMode.BUILD,
         rules: String? = null,
+        forceVision: Boolean = false,
+        onStored: (() -> Unit)? = null,
     ): Boolean {
         val model = settings.model
         val state = mutableState(sessionId)
@@ -230,16 +271,18 @@ class AgentRuns(
                             ?.toString()
                     }
 
-                    // Attachment notes go into the stored message so the history keeps the
-                    // context; images are request-only.
-                    val supportsImages = modelSupportsImages(model)
-                    var images: List<String> = emptyList()
+                    // The message stores only what the user sees; attachments are a
+                    // reference list, and the wire text is rebuilt per model.
+                    val supportsImages = forceVision || modelSupportsImages(model)
+                    val stored = app.pocketkoan.files.StoredAttachments.fromAttachments(attachments)
                     if (userText != null) {
-                        val content = buildUserContent(userText, attachments, root, supportsImages)
-                        sessions.addUserMessage(sessionId, content)
-                        images = withContext(Dispatchers.IO) {
-                            prepareImages(attachments, root, supportsImages)
-                        }
+                        sessions.addUserMessage(
+                            sessionId = sessionId,
+                            text = userText,
+                            attachmentsJson = app.pocketkoan.files.StoredAttachments.encode(stored),
+                        )
+                        // The row is committed; only now is it safe to drop the draft.
+                        onStored?.invoke()
                     }
 
                     agent.run(
@@ -250,10 +293,12 @@ class AgentRuns(
                         modelInfo = modelInfo(model),
                         contextTokens = contextTokens(model),
                         reasoningEffort = settings.reasoningEffort(model),
-                        imageDataUrls = images,
                         networkToolsEnabled = settings.networkToolsEnabled,
+                        imageMaxSide = settings.imageMaxSide,
+                        imageQuality = settings.imageQuality,
                         mode = mode,
                         projectRules = rules,
+                        attachmentNotes = { list -> buildAttachmentNotes(list, root, supportsImages) },
                         // Read on every run, not once per chat: notes written by the last
                         // answer must be visible to the next one.
                         memory = memory?.let { it as? Memory.Text }?.body,
@@ -420,6 +465,7 @@ class AgentRuns(
                 // this exact moment is either already visible or queued, never lost.
                 next = queue(sessionId).poll()
             }
+            persistQueues()
             if (activeRuns == 0) stopService = true
         }
         if (next != null) {
@@ -437,17 +483,25 @@ class AgentRuns(
     }
 
     /**
-     * Builds the user message: the typed text plus a description of every attachment and,
-     * for documents, the first few thousand characters so the model can answer at once.
+     * The text a model sees for the attachments of one message: a description of every file
+     * and, for documents, the first few thousand characters so it can answer at once.
+     *
+     * The stored message keeps only the visible text; this is rebuilt at request time, so a
+     * model change from one turn to the next gets the right note.
      */
-    internal fun buildUserContent(
-        text: String,
-        attachments: List<Attachment>,
+    internal fun buildAttachmentNotes(
+        attachments: List<app.pocketkoan.files.StoredAttachment>,
         root: java.io.File,
         supportsImages: Boolean,
     ): String {
-        if (attachments.isEmpty()) return text
-        val notes = attachments.joinToString("\n\n") { attachment ->
+        if (attachments.isEmpty()) return ""
+        val notes = attachments.sortedBy { it.order }.joinToString("\n\n") { stored ->
+            val attachment = app.pocketkoan.files.Attachment(
+                relativePath = stored.path,
+                name = stored.name,
+                mime = stored.mime,
+                size = stored.size,
+            )
             val file = java.io.File(root, attachment.relativePath)
             val size = app.pocketkoan.files.ProjectFiles.formatSize(attachment.size)
             val header = when {
@@ -477,27 +531,11 @@ class AgentRuns(
                 "$header\n\n```\n$excerpt\n```"
             }
         }
-        return if (text.isBlank()) notes else "$text\n\n$notes"
-    }
-
-    private fun prepareImages(
-        attachments: List<Attachment>,
-        root: java.io.File,
-        supportsImages: Boolean,
-    ): List<String> {
-        if (!supportsImages || attachments.isEmpty()) return emptyList()
-        val resolved = attachments.map { it to java.io.File(root, it.relativePath) }
-        val photos = app.pocketkoan.files.AttachmentStore.imageDataUrls(resolved)
-        val pdfPages = resolved
-            .filter { it.first.isPdf }
-            .flatMap { (_, file) -> app.pocketkoan.files.AttachmentStore.pdfPageDataUrls(file) }
-        return (photos + pdfPages).take(MAX_IMAGES)
+        return notes
     }
 
 /** The mode and project rules a run was started with. */
 private data class RunOptions(val mode: AgentMode, val rules: String?)
 
-    private companion object {
-        const val MAX_IMAGES = 6
-    }
+
 }

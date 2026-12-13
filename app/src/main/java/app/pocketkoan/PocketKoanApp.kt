@@ -42,6 +42,7 @@ class AppContainer(context: Context) {
             app.pocketkoan.data.db.MIGRATION_3_4,
             app.pocketkoan.data.db.MIGRATION_4_5,
             app.pocketkoan.data.db.MIGRATION_5_6,
+            app.pocketkoan.data.db.MIGRATION_6_7,
         )
         // A fresh install never runs a migration, so the search index is built here too.
         .addCallback(
@@ -57,6 +58,7 @@ class AppContainer(context: Context) {
 
     val projects = ProjectRepository(database.projectDao())
     val sessions = SessionRepository(database.sessionDao(), database.messageDao())
+    val drafts = app.pocketkoan.data.DraftRepository(database.draftDao())
     val search = SearchRepository(database.searchDao())
     val projectRules = app.pocketkoan.data.ProjectRules()
     val skills = app.pocketkoan.data.SkillsStore(java.io.File(appContext.filesDir, "skills"))
@@ -90,6 +92,11 @@ class AppContainer(context: Context) {
         },
         onModelMissing = { loadModels(force = true) },
         modelInfo = { id -> cachedModels()?.firstOrNull { it.id == id } },
+        // The send-while-running queue is on disk so a process death cannot drop a
+        // message the user already sent.
+        queueStore = app.pocketkoan.agent.QueueStore(
+            java.io.File(appContext.filesDir, "queued-turns.json"),
+        ),
     )
 
     init {

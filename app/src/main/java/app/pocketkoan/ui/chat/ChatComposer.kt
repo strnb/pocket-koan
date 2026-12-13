@@ -34,6 +34,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.KeyboardArrowLeft
+import androidx.compose.material.icons.filled.KeyboardArrowRight
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -70,6 +72,8 @@ internal fun AttachmentsRow(
     projectId: String?,
     container: AppContainer,
     onRemove: (Attachment) -> Unit,
+    /** Moves a photo earlier or later; the order is what the model receives. */
+    onMove: ((Int, Int) -> Unit)? = null,
 ) {
     var root by remember(projectId) { mutableStateOf<java.io.File?>(null) }
     LaunchedEffect(projectId) {
@@ -82,7 +86,7 @@ internal fun AttachmentsRow(
             .padding(horizontal = 12.dp, vertical = 4.dp),
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        attachments.forEach { attachment ->
+        attachments.forEachIndexed { index, attachment ->
             val removeLabel = stringResource(R.string.attachment_remove, attachment.name)
             val base = root
             // An image chip shows the picture itself, so the user sees what will be sent.
@@ -121,6 +125,36 @@ internal fun AttachmentsRow(
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
+                    }
+                    if (onMove != null && attachments.size > 1) {
+                        // Buttons, not a drag: a drag across a horizontal scroll is fiddly,
+                        // and buttons work for TalkBack.
+                        val backLabel = stringResource(R.string.attachment_move_back)
+                        val forwardLabel = stringResource(R.string.attachment_move_forward)
+                        if (index > 0) {
+                            Icon(
+                                imageVector = Icons.Filled.KeyboardArrowLeft,
+                                contentDescription = backLabel,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier
+                                    .size(30.dp)
+                                    .clip(CircleShape)
+                                    .clickable { onMove(index, index - 1) }
+                                    .padding(6.dp),
+                            )
+                        }
+                        if (index < attachments.lastIndex) {
+                            Icon(
+                                imageVector = Icons.Filled.KeyboardArrowRight,
+                                contentDescription = forwardLabel,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier
+                                    .size(30.dp)
+                                    .clip(CircleShape)
+                                    .clickable { onMove(index, index + 1) }
+                                    .padding(6.dp),
+                            )
+                        }
                     }
                     Icon(
                         imageVector = Icons.Filled.Close,

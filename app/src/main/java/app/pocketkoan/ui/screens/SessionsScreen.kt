@@ -93,12 +93,30 @@ fun SessionsScreen(
         transferMessage = when (outcome) {
             is app.pocketkoan.ui.files.TransferOutcome.Exported ->
                 context.getString(R.string.chat_export_done, outcome.fileName)
-            is app.pocketkoan.ui.files.TransferOutcome.Imported ->
-                context.getString(R.string.chat_import_done, outcome.messages)
+            is app.pocketkoan.ui.files.TransferOutcome.Imported -> buildString {
+                append(context.getString(R.string.chat_import_done, outcome.messages))
+                if (outcome.missingAttachments > 0) {
+                    append('\n').append(
+                        context.getString(
+                            R.string.import_missing_attachments,
+                            outcome.missingAttachments,
+                        ),
+                    )
+                }
+            }
             is app.pocketkoan.ui.files.TransferOutcome.ProjectExported ->
                 context.getString(R.string.export_project_done, outcome.fileName)
-            is app.pocketkoan.ui.files.TransferOutcome.ProjectImported ->
-                context.getString(R.string.import_project_done, outcome.name)
+            is app.pocketkoan.ui.files.TransferOutcome.ProjectImported -> buildString {
+                append(context.getString(R.string.import_project_done, outcome.name))
+                if (outcome.missingAttachments > 0) {
+                    append('\n').append(
+                        context.getString(
+                            R.string.import_missing_attachments,
+                            outcome.missingAttachments,
+                        ),
+                    )
+                }
+            }
             is app.pocketkoan.ui.files.TransferOutcome.Failed ->
                 context.getString(R.string.chat_import_failed, outcome.reason.orEmpty())
         }

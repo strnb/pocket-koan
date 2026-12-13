@@ -52,7 +52,11 @@ sealed interface RunError {
 }
 
 internal fun MessageEntity.toWireMessage(): WireMessage? = when (role) {
-    "user" -> WireMessage(role = "user", content = content)
+    "user" -> WireMessage(
+        role = "user",
+        content = content,
+        attachments = app.pocketkoan.files.StoredAttachments.decode(attachmentsJson),
+    )
     "assistant" -> WireMessage(
         role = "assistant",
         content = content.ifBlank { null },
