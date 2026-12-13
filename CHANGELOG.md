@@ -3,6 +3,60 @@
 All notable changes are documented here. Format follows Keep a Changelog; versions follow
 Semantic Versioning.
 
+## [Unreleased]
+
+### Security
+
+- **The app can be locked** with the phone's own screen lock (fingerprint, face or PIN) and
+  asks again after 30 seconds in the background. Off by default, because enabling it on a
+  phone with no lock screen would shut the user out; the settings text says plainly that this
+  hides the chat and does not encrypt the database.
+- **The chat is kept out of the recents thumbnail and screenshots** by default, with a switch
+  for people who need to screenshot a formula.
+
+### Added
+
+- **See and undo what a file tool changed.** Every write, edit, move or delete snapshots the
+  file first; the tool card offers "Changes" (a collapsed line diff) and "Undo" (restores the
+  snapshot, and snapshots the current version first so the undo can itself be reverted). The
+  target path is taken from the call's `path` argument through `PathGuard`, never from text
+  the model wrote.
+- **Copy a table as Markdown** from a button in the table's corner.
+- **Formulas sheet** per answer: every `$$…$$` rendered, with one tap to copy the LaTeX.
+- **Long answers collapse** after 24 lines with "Show the whole answer"; short answers are
+  untouched.
+- **Changed-file count** at the end of a tool group.
+- **Search inside the open chat** from the header: hits show the role and time, and a tap
+  jumps to the message.
+- **TeX and DOCX export** next to JSON, Markdown and PDF. The TeX file is a complete `article`
+  document; every special character is escaped, formulas pass through as formulas, and
+  `\input`/`\write18` written as text are neutralised.
+- **Token counts per chat** in the info sheet, taken from what the provider reports. Each
+  assistant message records its own totals, so the number survives a restart.
+
+### Fixed
+
+- **Undo works for a move and a copy.** It read only a `path` argument, which those two tools
+  do not have, so the buttons silently never appeared while the "Changed: N" count still
+  promised them. The tool-to-argument mapping is now a tested function.
+- **Snapshots no longer pile up.** Three copies per file are kept and anything older than
+  30 days is swept; before, an agent rewriting one report left a full copy per step forever.
+- **The last tokens of a streamed answer are not lost.** The redraw throttle now flushes when
+  a step ends, so the bubble no longer sits on an old snapshot while text is arriving.
+- **A non-UTF-8 file is announced** by `read_file` instead of returning mojibake that an edit
+  would then bake into the file.
+- **Chinese and Korean history is counted at the right weight.** Budgeting them at 3 chars
+  per token let a CJK chat overflow the context window and take a 400 from the provider.
+- **An absurd context window no longer disables trimming** by overflowing the character
+  budget.
+- **The jump-to-end button only appears while an answer streams**, so it no longer covers a
+  file card's action row.
+- **Settings spacing is one rule**: every section card has the same inner padding, inline
+  action buttons align with the text instead of sitting 12 dp to the right, and the first
+  section no longer collides with the header subtitle.
+- The memory badge was removed from the chat header: it duplicated the info-sheet switch and
+  crowded a row that must fit the model name.
+
 ## [0.5.0] — 2026-12-11
 
 ### Security

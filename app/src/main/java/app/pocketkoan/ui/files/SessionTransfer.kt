@@ -15,12 +15,17 @@ import app.pocketkoan.BuildConfig
 import app.pocketkoan.data.ImportResult
 import app.pocketkoan.data.ProjectArchive
 import app.pocketkoan.data.SessionExportIo
+import app.pocketkoan.data.TexExport
 import app.pocketkoan.data.TranscriptExport
+import app.pocketkoan.files.DocxWriter
 import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+
+private const val DOCX_MIME =
+    "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
 
 /** What the screen should say after an export or an import. */
 sealed interface TransferOutcome {
@@ -37,6 +42,8 @@ class SessionTransfer(
     private val importAction: (projectId: String) -> Unit,
     private val exportMarkdownAction: (sessionId: String, title: String) -> Unit,
     private val exportPdfAction: (sessionId: String, title: String) -> Unit,
+    private val exportTexAction: (sessionId: String, title: String) -> Unit,
+    private val exportDocxAction: (sessionId: String, title: String) -> Unit,
     private val exportProjectAction: (projectId: String, name: String) -> Unit,
     private val importProjectAction: () -> Unit,
 ) {
@@ -48,6 +55,10 @@ class SessionTransfer(
         exportMarkdownAction(sessionId, title)
 
     fun exportPdf(sessionId: String, title: String) = exportPdfAction(sessionId, title)
+
+    fun exportTex(sessionId: String, title: String) = exportTexAction(sessionId, title)
+
+    fun exportDocx(sessionId: String, title: String) = exportDocxAction(sessionId, title)
 
     fun exportProject(projectId: String, name: String) =
         exportProjectAction(projectId, name)
@@ -77,6 +88,8 @@ fun rememberSessionTransfer(
     var pendingImportProject by rememberSaveable { mutableStateOf<String?>(null) }
     var pendingMarkdown by rememberSaveable { mutableStateOf<String?>(null) }
     var pendingPdf by rememberSaveable { mutableStateOf<String?>(null) }
+    var pendingTex by rememberSaveable { mutableStateOf<String?>(null) }
+    var pendingDocx by rememberSaveable { mutableStateOf<String?>(null) }
     var pendingProject by rememberSaveable { mutableStateOf<String?>(null) }
 
     val exportLauncher = rememberLauncherForActivityResult(
@@ -165,6 +178,83 @@ fun rememberSessionTransfer(
                         messages,
                     )
                     container.context.contentResolver.openOutputStream(uri, "wt")?.use {
+                        it.write(bytes)
+                    } ?: error("cannot open")
+                }.isSuccess
+            }
+            onOutcome(
+                if (written) {
+                    TransferOutcome.Exported(name)
+                } else {
+                    TransferOutcome.Failed(null)
+                },
+            )
+        }
+    }
+
+    val texLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("text/x-tex"),
+    ) { uri: Uri? ->
+        val target = pendingTex
+        pendingTex = null
+        if (uri == null || target == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            val session = container.sessions.get(target)
+            if (session == null) {
+                onOutcome(TransferOutcome.Failed(null))
+                return@launch
+            }
+            val title = session.title.ifBlank { "chat" }
+            val projectName = container.projects.get(session.projectId)?.name.orEmpty()
+            val messages = withContext(Dispatchers.IO) { container.sessions.history(target) }
+            val text = TexExport.render(
+                title = title,
+                markdown = TranscriptExport.markdown(
+                    title = title,
+                    projectName = projectName,
+                    messages = messages,
+                ),
+            )
+            val name = TranscriptExport.fileName(title, "tex")
+            val written = withContext(Dispatchers.IO) {
+                runCatching {
+                    container.context.contentResolver.openOutputStream(uri, "wt")?.use {
+                        it.write(text.toByteArray(Charsets.UTF_8))
+                    } ?: error("cannot open")
+                }.isSuccess
+            }
+            onOutcome(
+                if (written) {
+                    TransferOutcome.Exported(name)
+                } else {
+                    TransferOutcome.Failed(null)
+                },
+            )
+        }
+    }
+
+    val docxLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument(DOCX_MIME),
+    ) { uri: Uri? ->
+        val target = pendingDocx
+        pendingDocx = null
+        if (uri == null || target == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            val session = container.sessions.get(target)
+            if (session == null) {
+                onOutcome(TransferOutcome.Failed(null))
+                return@launch
+            }
+            val title = session.title.ifBlank { "chat" }
+            val messages = withContext(Dispatchers.IO) { container.sessions.history(target) }
+            val name = TranscriptExport.fileName(title, "docx")
+            val written = withContext(Dispatchers.IO) {
+                runCatching {
+                    val bytes = DocxWriter { null }.build(
+                        title,
+                        TranscriptExport.blocks(title, messages),
+                    )
+                    container.context.contentResolver.openOutputStream(uri)?.use {
                         it.write(bytes)
                     } ?: error("cannot open")
                 }.isSuccess
@@ -349,6 +439,8 @@ fun rememberSessionTransfer(
         exportLauncher,
         markdownLauncher,
         pdfLauncher,
+        texLauncher,
+        docxLauncher,
         projectLauncher,
         importLauncher,
         importProjectLauncher,
@@ -369,6 +461,14 @@ fun rememberSessionTransfer(
             exportPdfAction = { sessionId, title ->
                 pendingPdf = sessionId
                 pdfLauncher.launch(TranscriptExport.fileName(title, "pdf"))
+            },
+            exportTexAction = { sessionId, title ->
+                pendingTex = sessionId
+                texLauncher.launch(TranscriptExport.fileName(title, "tex"))
+            },
+            exportDocxAction = { sessionId, title ->
+                pendingDocx = sessionId
+                docxLauncher.launch(TranscriptExport.fileName(title, "docx"))
             },
             exportProjectAction = { projectId, name ->
                 pendingProject = projectId

@@ -104,4 +104,37 @@ class HistoryBudgetTest {
         val single = listOf(user("only"))
         assertThat(HistoryBudget.trim(single, 1)).isEqualTo(single)
     }
+
+    @Test
+    fun chineseCountsAsMoreTokensThanTheSameLengthInEnglish() {
+        // 3 chars per token is right for English and wrong for Chinese: a Chinese turn is
+        // worth roughly three times the budget of an English turn of the same length.
+        val english = HistoryBudget.charsPerToken("a".repeat(100))
+        val chinese = HistoryBudget.charsPerToken("中文".repeat(50))
+
+        assertThat(english).isGreaterThan(2.5)
+        assertThat(chinese).isLessThan(1.5)
+    }
+
+    @Test
+    fun aChineseChatIsTrimmedEarlierThanAnEnglishOne() {
+        val english = (1..20).flatMap {
+            listOf(user("x".repeat(500)), assistant("y".repeat(500)))
+        }
+        val chinese = (1..20).flatMap {
+            listOf(user("中".repeat(500)), assistant("文".repeat(500)))
+        }
+
+        // Same character count, same budget: only the Chinese history has to lose turns.
+        val englishKept = HistoryBudget.trimDetailed(english, maxChars = 6_000).droppedTurns
+        val chineseKept = HistoryBudget.trimDetailed(chinese, maxChars = 6_000).droppedTurns
+
+        assertThat(chineseKept).isGreaterThan(englishKept)
+    }
+
+    @Test
+    fun anAbsurdContextWindowDoesNotOverflowTheBudget() {
+        assertThat(HistoryBudget.maxChars(Long.MAX_VALUE / 2)).isEqualTo(1_000_000)
+        assertThat(HistoryBudget.maxChars(1)).isEqualTo(1_000)
+    }
 }

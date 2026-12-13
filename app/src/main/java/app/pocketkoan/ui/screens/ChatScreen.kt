@@ -1,24 +1,17 @@
 package app.pocketkoan.ui.screens
 
 import android.widget.Toast
-import androidx.core.content.ContextCompat
-import android.os.Build
-import android.content.pm.PackageManager
-import android.Manifest
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -29,43 +22,22 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.scaleOut
-import androidx.compose.animation.scaleIn
-import app.pocketkoan.ui.chat.VoiceError
-import app.pocketkoan.ui.chat.rememberVoiceInput
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBarsPadding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.KeyboardArrowDown
-import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -89,12 +61,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
@@ -115,29 +85,31 @@ import app.pocketkoan.api.ApiJson
 import app.pocketkoan.api.WireToolCall
 import app.pocketkoan.data.Memory
 import app.pocketkoan.data.ProjectMemory
-import app.pocketkoan.data.db.MessageEntity
 import app.pocketkoan.files.Attachment
 import app.pocketkoan.files.AttachmentStore
 import app.pocketkoan.files.FileActions
-import app.pocketkoan.files.FileKinds
-import app.pocketkoan.files.ProjectFiles
-import app.pocketkoan.tools.PathGuard
-import app.pocketkoan.ui.MarkdownText
+import app.pocketkoan.ui.chat.AttachmentsRow
 import app.pocketkoan.ui.chat.ChatInfoSheet
-import app.pocketkoan.ui.chat.MemorySheet
-import app.pocketkoan.ui.chat.SkillsSheet
-import app.pocketkoan.ui.chat.ImageThumb
+import app.pocketkoan.ui.chat.ChatSearchSheet
 import app.pocketkoan.ui.chat.ChatViewModel
+import app.pocketkoan.ui.chat.Composer
 import app.pocketkoan.ui.chat.ContextBudget
-import app.pocketkoan.ui.chat.CreatedFileCard
-import app.pocketkoan.ui.chat.FILE_TOOLS
-import app.pocketkoan.ui.chat.ToolArgs
-import app.pocketkoan.ui.chat.ToolGrouping
-import app.pocketkoan.ui.chat.ToolItem
+import app.pocketkoan.ui.chat.FeedRow
+import app.pocketkoan.ui.chat.InterruptedRow
+import app.pocketkoan.ui.chat.MemorySheet
+import app.pocketkoan.ui.chat.MessageBubble
+import app.pocketkoan.ui.chat.ModelNoticeRow
+import app.pocketkoan.ui.chat.QueuedRow
+import app.pocketkoan.ui.chat.SkillsSheet
+import app.pocketkoan.ui.chat.StoppedRow
+import app.pocketkoan.ui.chat.StreamingAnswer
+import app.pocketkoan.ui.chat.ToolCallRow
+import app.pocketkoan.ui.chat.ToolRunCard
 import app.pocketkoan.ui.chat.ToolStatus
 import app.pocketkoan.ui.chat.WorkingRow
+import app.pocketkoan.ui.chat.rowKey
+import app.pocketkoan.ui.chat.toToolCallRow
 import app.pocketkoan.ui.chatFailureText
-import app.pocketkoan.ui.components.AttachmentMenu
 import app.pocketkoan.ui.components.ChatDrawerSheet
 import app.pocketkoan.ui.components.DrawerSession
 import app.pocketkoan.ui.components.HeaderIcon
@@ -146,11 +118,8 @@ import app.pocketkoan.ui.files.FilePreviewDialog
 import app.pocketkoan.ui.files.SaveOutcome
 import app.pocketkoan.ui.files.rememberSaveToPhone
 import app.pocketkoan.ui.photos.PhotoPickerScreen
-import app.pocketkoan.ui.photos.PhotoPickerScreen
-import app.pocketkoan.ui.photos.PhotoPickerScreen
 import app.pocketkoan.ui.rememberMarkwon
 import app.pocketkoan.ui.viewModelFactoryFor
-import io.noties.markwon.Markwon
 import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -206,19 +175,20 @@ fun ChatScreen(
     var showExport by remember { mutableStateOf(false) }
     var showSkills by remember { mutableStateOf(false) }
     var showMemory by remember { mutableStateOf(false) }
+    var showSearch by remember { mutableStateOf(false) }
     // Recomputed when the sheet closes or the chat changes, so the badge is honest.
     var memoryReload by remember { mutableStateOf(0) }
-    var memoryRoot by remember(projectId) { mutableStateOf<File?>(null) }
+    var projectRoot by remember(projectId) { mutableStateOf<File?>(null) }
     LaunchedEffect(projectId, memoryReload) {
-        memoryRoot = projectId?.let { container.projectDirById(it) }
+        projectRoot = projectId?.let { container.projectDirById(it) }
     }
     val memoryEnabled = container.settings.isMemoryOn(sessionId)
     // Loaded off the composition thread: reading a file during composition is a StrictMode
     // disk read on the main thread.
     var memoryState by remember { mutableStateOf<Memory>(Memory.Missing) }
-    LaunchedEffect(memoryRoot, memoryEnabled, memoryReload) {
+    LaunchedEffect(projectRoot, memoryEnabled, memoryReload) {
         memoryState = withContext(Dispatchers.IO) {
-            val root = memoryRoot
+            val root = projectRoot
             if (root == null) Memory.Missing else ProjectMemory.read(root, memoryEnabled)
         }
     }
@@ -363,15 +333,19 @@ fun ChatScreen(
         val rows = mutableListOf<FeedRow>()
         val pending = mutableListOf<ToolCallRow>()
 
+        // The group is identified by the message that owns its first call. Tool-call ids are
+        // not unique across turns: an OpenAI-compatible provider numbers them per request.
+        var groupOwner = ""
         fun flush() {
             if (pending.isNotEmpty()) {
-                rows += FeedRow.Tools(pending.toList())
+                rows += FeedRow.Tools(pending.toList(), groupOwner)
                 pending.clear()
             }
         }
 
         visible.forEach { message ->
             if (message.role == "tool") {
+                if (pending.isEmpty()) groupOwner = message.id
                 pending += message.toToolCallRow(message.toolCallId?.let { toolArgs[it] })
             } else {
                 flush()
@@ -472,7 +446,9 @@ fun ChatScreen(
         if (pendingScroll != null) return@LaunchedEffect
         if (total == 0) return@LaunchedEffect
         // A new chat or a fresh open starts at the answer, not somewhere in the middle.
-        if (followTail) listState.scrollToItem(total - 1)
+        // Scroll to what the list actually holds: `total` is computed before the new rows
+        // are laid out, and scrolling past the end throws.
+        if (followTail) listState.scrollToEnd()
     }
 
     // Sending is an explicit "take me to the answer": even a reader who scrolled up to an
@@ -484,7 +460,7 @@ fun ChatScreen(
         if (seenUserId == lastUserId) return@LaunchedEffect
         val wasKnown = seenUserId != null
         seenUserId = lastUserId
-        if (wasKnown && total > 0) listState.scrollToItem(total - 1)
+        if (wasKnown) listState.scrollToEnd()
     }
 
     val currentProjectId = projectId
@@ -572,6 +548,11 @@ fun ChatScreen(
             onTitleClick = { showInfo = true },
             actions = {
                 HeaderIcon(
+                    resource = R.drawable.ic_search,
+                    description = stringResource(R.string.chat_search_title),
+                    onClick = { showSearch = true },
+                )
+                HeaderIcon(
                     resource = R.drawable.ic_folder,
                     description = stringResource(R.string.chat_show_files),
                     onClick = { projectId?.let(onOpenFiles) },
@@ -636,6 +617,7 @@ fun ChatScreen(
                                 is FeedRow.Tools -> ToolRunCard(
                                     calls = row.calls,
                                     projectId = projectId,
+                                    projectRoot = projectRoot,
                                     container = container,
                                     onSaveFile = saveFile,
                                     onPreviewFile = { file, path -> preview = file to path },
@@ -685,13 +667,16 @@ fun ChatScreen(
                         last == null || last.index >= listState.layoutInfo.totalItemsCount - 1
                     }
                 }
+                // Only while an answer is streaming: then "jump to the live text" is worth a
+                // floating button. When idle it just covered a file card's action row.
+                val liveTail = run.running || run.streaming.isNotEmpty()
                 val fabVisible by animateFloatAsState(
-                    targetValue = if (!atEnd && total > 0) 1f else 0f,
+                    targetValue = if (liveTail && !atEnd && total > 0) 1f else 0f,
                     label = "jumpFab",
                 )
                 if (fabVisible > 0.01f) {
                     SmallFloatingActionButton(
-                        onClick = { scope.launch { listState.scrollToItem(total - 1) } },
+                        onClick = { scope.launch { listState.scrollToEnd() } },
                         modifier = Modifier
                             .align(Alignment.BottomEnd)
                             .padding(end = 12.dp, bottom = 12.dp)
@@ -777,8 +762,6 @@ fun ChatScreen(
             model = model,
             mode = mode,
             rulesActive = !projectRules.isNullOrBlank(),
-            memoryLoaded = memoryState is Memory.Text,
-            onOpenMemory = { showMemory = true },
             onModeChange = {
                 mode = it
                 container.settings.agentMode = it
@@ -828,6 +811,7 @@ fun ChatScreen(
                 }
             }
         }
+
 
         Composer(
             value = input,
@@ -947,6 +931,12 @@ fun ChatScreen(
             memoryOn = container.settings.isMemoryOn(sessionId),
             memoryGlobalOn = container.settings.memoryAcrossChats,
             memorySize = (memoryState as? Memory.Text)?.body?.length,
+            totalPromptTokens = messages.filter { it.role == "assistant" }
+                .sumOf { it.promptTokens }
+                .takeIf { it > 0 },
+            totalCompletionTokens = messages.filter { it.role == "assistant" }
+                .sumOf { it.completionTokens }
+                .takeIf { it > 0 },
             memoryMissing = memoryState is Memory.Missing,
             onToggleMemory = { on -> container.settings.setMemoryInChat(sessionId, on) },
             onOpenMemory = { showMemory = true },
@@ -1114,8 +1104,20 @@ fun ChatScreen(
         )
     }
 
+    if (showSearch) {
+        ChatSearchSheet(
+            sessionId = sessionId,
+            search = container.search,
+            onOpenMessage = { messageId ->
+                showSearch = false
+                pendingScroll = messageId
+            },
+            onDismiss = { showSearch = false },
+        )
+    }
+
     if (showMemory) {
-        val root = memoryRoot
+        val root = projectRoot
         if (root != null) {
             MemorySheet(root = root, onDismiss = {
                 showMemory = false
@@ -1174,6 +1176,18 @@ fun ChatScreen(
                             transfer.exportPdf(sessionId, title.ifBlank { "chat" })
                         },
                     ) { Text(stringResource(R.string.export_pdf)) }
+                    TextButton(
+                        onClick = {
+                            showExport = false
+                            transfer.exportTex(sessionId, title.ifBlank { "chat" })
+                        },
+                    ) { Text(stringResource(R.string.export_tex)) }
+                    TextButton(
+                        onClick = {
+                            showExport = false
+                            transfer.exportDocx(sessionId, title.ifBlank { "chat" })
+                        },
+                    ) { Text(stringResource(R.string.export_docx)) }
                 }
             },
             confirmButton = {
@@ -1200,82 +1214,15 @@ fun ChatScreen(
     }
 }
 
-/** Attachment chips with a remove button, above the input field. */
-@Composable
-private fun AttachmentsRow(
-    attachments: List<Attachment>,
-    projectId: String?,
-    container: AppContainer,
-    onRemove: (Attachment) -> Unit,
-) {
-    var root by remember(projectId) { mutableStateOf<java.io.File?>(null) }
-    LaunchedEffect(projectId) {
-        root = projectId?.let { container.projectDirById(it) }
-    }
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .horizontalScroll(rememberScrollState())
-            .padding(horizontal = 12.dp, vertical = 4.dp),
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-    ) {
-        attachments.forEach { attachment ->
-            val removeLabel = stringResource(R.string.attachment_remove, attachment.name)
-            val base = root
-            // An image chip shows the picture itself, so the user sees what will be sent.
-            val preview = if (attachment.isImage && base != null) {
-                runCatching { PathGuard.resolve(base, attachment.relativePath) }.getOrNull()
-            } else {
-                null
-            }
-            Surface(
-                shape = RoundedCornerShape(10.dp),
-                color = MaterialTheme.colorScheme.surfaceVariant,
-            ) {
-                Row(
-                    modifier = Modifier.padding(start = 6.dp, end = 6.dp, top = 4.dp, bottom = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    if (preview != null) {
-                        ImageThumb(
-                            file = preview,
-                            size = 34.dp,
-                            modifier = Modifier.padding(end = 6.dp),
-                        )
-                    }
-                    Column(
-                        modifier = Modifier.widthIn(min = 48.dp, max = 160.dp),
-                    ) {
-                        Text(
-                            text = attachment.name,
-                            style = MaterialTheme.typography.labelMedium,
-                            maxLines = 1,
-                            softWrap = false,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        Text(
-                            text = ProjectFiles.formatSize(attachment.size),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    Icon(
-                        imageVector = Icons.Filled.Close,
-                        contentDescription = removeLabel,
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        // A 48 dp target around an 18 dp glyph: the icon is small, the tap
-                        // area is not.
-                        modifier = Modifier
-                            .padding(start = 2.dp)
-                            .size(34.dp)
-                            .clip(CircleShape)
-                            .clickable { onRemove(attachment) }
-                            .padding(8.dp),
-                    )
-                }
-            }
-        }
-    }
+/**
+ * Scrolls to the last row that exists right now.
+ *
+ * `total` in the screen counts rows that are about to be composed; using it directly threw
+ * `Index should be non-negative and less than itemCount` whenever a new row appeared.
+ */
+private suspend fun androidx.compose.foundation.lazy.LazyListState.scrollToEnd() {
+    val last = layoutInfo.totalItemsCount - 1
+    if (last >= 0) scrollToItem(last)
 }
 
 /** The model chip and the plan/build switch, the only selectors left in the chat. */
@@ -1284,8 +1231,6 @@ private fun SelectorsRow(
     model: String,
     mode: AgentMode,
     rulesActive: Boolean,
-    memoryLoaded: Boolean,
-    onOpenMemory: () -> Unit,
     onModeChange: (AgentMode) -> Unit,
     onOpenModels: () -> Unit,
 ) {
@@ -1302,22 +1247,6 @@ private fun SelectorsRow(
             onClick = onOpenModels,
         )
         ModeChip(mode = mode, onModeChange = onModeChange)
-        if (memoryLoaded) {
-            // A quiet marker that this answer already had the project's notes in view.
-            // Tapping it opens the file, which is how the user edits it on a phone.
-            Surface(
-                shape = RoundedCornerShape(8.dp),
-                color = MaterialTheme.colorScheme.surfaceVariant,
-                modifier = Modifier.clickable(onClick = onOpenMemory),
-            ) {
-                Text(
-                    text = stringResource(R.string.memory_badge),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                )
-            }
-        }
         if (rulesActive) {
             Text(
                 text = stringResource(R.string.chat_rules_active),
@@ -1436,722 +1365,6 @@ private fun ErrorCard(error: RunFailure, running: Boolean, onRetry: () -> Unit) 
                     Text(stringResource(R.string.chat_retry))
                 }
             }
-        }
-    }
-}
-
-@Composable
-private fun MessageBubble(
-    message: MessageEntity,
-    markwon: Markwon,
-    toolArgs: String?,
-    projectId: String?,
-    container: AppContainer,
-    onSaveFile: (File) -> Unit,
-    onPreviewFile: (File, String) -> Unit,
-    onCopy: () -> Unit,
-    onEdit: (() -> Unit)? = null,
-    onRetry: (() -> Unit)? = null,
-) {
-    val isUser = message.role == "user"
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = if (isUser) Arrangement.End else Arrangement.Start,
-    ) {
-        Column(horizontalAlignment = if (isUser) Alignment.End else Alignment.Start) {
-            if (isUser) {
-                // A bubble on one side only: the answer reads as text, not as another card.
-                Surface(
-                    modifier = Modifier
-                        .widthIn(max = 360.dp)
-                        .animateContentSize()
-                        .combinedClickable(
-                            onClick = {},
-                            onLongClick = { onEdit?.invoke() },
-                        ),
-                    shape = RoundedCornerShape(18.dp, 18.dp, 6.dp, 18.dp),
-                    color = MaterialTheme.colorScheme.primaryContainer,
-                ) {
-                    // A user's own words stay plain text: Markdown would collapse their
-                    // line breaks and turn "$5 and $10" into a formula.
-                    Text(
-                        text = message.content,
-                        style = MaterialTheme.typography.bodyLarge,
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                    )
-                }
-            } else {
-                MarkdownText(
-                    markdown = message.content,
-                    markwon = markwon,
-                    modifier = Modifier
-                        .widthIn(max = 360.dp)
-                        .animateContentSize(),
-                )
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(
-                        onClick = onCopy,
-                        modifier = Modifier.size(28.dp),
-                    ) {
-                        Icon(
-                            painter = painterResource(R.drawable.ic_copy),
-                            contentDescription = stringResource(R.string.chat_copy),
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
-                            modifier = Modifier.size(16.dp),
-                        )
-                    }
-                    if (onRetry != null) {
-                        IconButton(
-                            onClick = onRetry,
-                            modifier = Modifier.size(40.dp),
-                        ) {
-                            Icon(
-                                painter = painterResource(R.drawable.ic_refresh),
-                                contentDescription = stringResource(R.string.chat_retry),
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
-                                modifier = Modifier.size(16.dp),
-                            )
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-/**
- * One message from the Room history, reduced to what a card needs.
- */
-private fun MessageEntity.toToolCallRow(args: String?): ToolCallRow {
-    val text = content
-    val stopped = text.startsWith("ERROR: the previous run stopped")
-    val failed = text.startsWith("ERROR") && !stopped
-    return ToolCallRow(
-        id = toolCallId ?: id,
-        name = toolName.orEmpty(),
-        args = args,
-        output = text,
-        status = when {
-            stopped -> ToolStatus.STOPPED
-            failed -> ToolStatus.FAILED
-            else -> ToolStatus.DONE
-        },
-    )
-}
-
-@Composable
-private fun ToolRunCard(
-    calls: List<ToolCallRow>,
-    projectId: String?,
-    container: AppContainer,
-    onSaveFile: (File) -> Unit,
-    onPreviewFile: (File, String) -> Unit,
-) {
-    if (calls.isEmpty()) return
-    // Keyed on the first call, not the whole list: a tool joining the group mid-run must
-    // not snap an open card shut.
-    var expanded by remember(calls.first().id) { mutableStateOf(false) }
-    val chevron by animateFloatAsState(if (expanded) 180f else 0f, label = "chevron")
-    val overall = overallStatus(calls)
-
-    Card(
-        modifier = Modifier
-            .fillMaxWidth()
-            .animateContentSize(),
-        shape = RoundedCornerShape(10.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-    ) {
-        Column {
-            Row(
-                // The whole header area is the target, not just the 21 dp text line:
-                // the card's padding is clickable too.
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable { expanded = !expanded }
-                    .padding(horizontal = 12.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                if (calls.size == 1) {
-                    Text(
-                        text = calls.first().name,
-                        style = MaterialTheme.typography.titleSmall,
-                        fontFamily = FontFamily.Monospace,
-                    )
-                    Spacer(Modifier.width(8.dp))
-                } else {
-                    Text(
-                        text = stringResource(R.string.tools_steps, calls.size),
-                        style = MaterialTheme.typography.titleSmall,
-                    )
-                    Spacer(Modifier.width(8.dp))
-                }
-                Text(
-                    text = if (calls.size == 1) {
-                        firstLine(ToolArgs.display(calls.first().name, calls.first().args.orEmpty()))
-                    } else {
-                        summarize(calls)
-                    },
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f),
-                )
-                if (overall == ToolStatus.RUNNING) {
-                    // A static "Running" label looked like a frozen card; a spinner shows
-                    // that something is actually happening.
-                    androidx.compose.material3.CircularProgressIndicator(
-                        modifier = Modifier.size(12.dp),
-                        strokeWidth = 1.5.dp,
-                        color = statusColor(overall),
-                    )
-                    Spacer(Modifier.width(5.dp))
-                }
-                Text(
-                    text = statusLabel(overall),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = statusColor(overall),
-                )
-                Icon(
-                    imageVector = Icons.Filled.KeyboardArrowDown,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier
-                        .size(18.dp)
-                        .rotate(chevron),
-                )
-            }
-
-            AnimatedVisibility(
-                visible = expanded,
-                enter = fadeIn() + expandVertically(),
-                exit = fadeOut() + shrinkVertically(),
-            ) {
-                Column(Modifier.padding(horizontal = 12.dp).padding(bottom = 10.dp)) {
-                    calls.forEachIndexed { index, call ->
-                        if (index > 0) {
-                            HorizontalDivider(
-                                modifier = Modifier.padding(vertical = 8.dp),
-                                thickness = 0.5.dp,
-                                color = MaterialTheme.colorScheme.outline.copy(alpha = 0.6f),
-                            )
-                        }
-                        // For a single call the header already names the tool and its
-                        // argument; repeating them inside looked like a duplicated line.
-                        if (calls.size > 1) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text(
-                                    text = call.name,
-                                    style = MaterialTheme.typography.labelLarge,
-                                    fontFamily = FontFamily.Monospace,
-                                )
-                                Spacer(Modifier.width(8.dp))
-                                Text(
-                                    text = statusLabel(call.status),
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = statusColor(call.status),
-                                )
-                            }
-                        }
-                        val details = buildToolDetails(call)
-                        if (details.isNotBlank()) {
-                            Spacer(Modifier.height(6.dp))
-                            Surface(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    // A long build log used to push the chat off screen:
-                                    // cap the detail box and let it scroll inside.
-                                    .heightIn(max = 240.dp),
-                                shape = RoundedCornerShape(8.dp),
-                                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
-                            ) {
-                                Text(
-                                    text = details,
-                                    modifier = Modifier
-                                        .verticalScroll(rememberScrollState())
-                                        .padding(horizontal = 10.dp, vertical = 8.dp),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    fontFamily = FontFamily.Monospace,
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-
-            // Files a tool wrote stay visible; the user needs them without expanding code.
-            calls.filter { it.name in FILE_TOOLS && it.status == ToolStatus.DONE }
-                .forEach { call ->
-                    ToolFileCard(
-                        toolName = call.name,
-                        args = call.args,
-                        projectId = projectId,
-                        container = container,
-                        onSaveFile = onSaveFile,
-                        onPreviewFile = onPreviewFile,
-                    )
-                }
-        }
-    }
-}
-
-private data class ToolCallRow(
-    val id: String,
-    val name: String,
-    val args: String?,
-    val output: String?,
-    val status: ToolStatus,
-)
-
-private sealed interface FeedRow {
-    data class Message(val message: MessageEntity, val toolArgs: String?) : FeedRow
-    data class Tools(val calls: List<ToolCallRow>) : FeedRow
-
-    /** Marks the point where the user switched the answering model. */
-    data class ModelNotice(val model: String) : FeedRow
-}
-
-private fun rowKey(row: FeedRow, index: Int): String = when (row) {
-    is FeedRow.Message -> "m-${row.message.id}"
-    is FeedRow.Tools -> "g-${row.calls.first().id}"
-    // Switching models back and forth repeats a model name, so an index keeps keys unique.
-    is FeedRow.ModelNotice -> "n-$index-${row.model}"
-}
-
-private fun firstLine(text: String): String =
-    text.lineSequence().firstOrNull { it.isNotBlank() }.orEmpty()
-
-/** "run_python ×3, write_file" for the collapsed header. */
-private fun summarize(calls: List<ToolCallRow>): String =
-    ToolGrouping.summarize(calls.map { ToolItem(it.id, it.name, it.status) })
-
-private fun overallStatus(calls: List<ToolCallRow>): ToolStatus =
-    ToolGrouping.overallStatus(calls.map { ToolItem(it.id, it.name, it.status) })
-
-@Composable
-private fun statusLabel(status: ToolStatus): String = stringResource(
-    when (status) {
-        ToolStatus.RUNNING -> R.string.tool_running
-        ToolStatus.DONE -> R.string.tool_done
-        ToolStatus.FAILED -> R.string.tool_failed
-        ToolStatus.STOPPED -> R.string.tool_stopped
-    },
-)
-
-@Composable
-private fun statusColor(status: ToolStatus): Color = when (status) {
-    ToolStatus.RUNNING -> MaterialTheme.colorScheme.onSurfaceVariant
-    ToolStatus.DONE -> MaterialTheme.colorScheme.primary
-    ToolStatus.FAILED -> MaterialTheme.colorScheme.error
-    ToolStatus.STOPPED -> MaterialTheme.colorScheme.onSurfaceVariant
-}
-
-private fun buildToolDetails(call: ToolCallRow): String = buildString {
-    if (!call.args.isNullOrBlank() && call.args != "{}") {
-        append(ToolArgs.display(call.name, call.args))
-    }
-    val output = call.output.orEmpty()
-    if (output.isNotBlank()) {
-        if (isNotEmpty()) append("\n\n")
-        append(output.take(1_500))
-    }
-}
-
-/**
- * Renders the Open / Share / Save card for a file the tool wrote. The card is always
- * visible once the tool finishes, so the result can be checked without leaving the chat.
- */
-@Composable
-private fun ToolFileCard(
-    toolName: String,
-    args: String?,
-    projectId: String?,
-    container: AppContainer,
-    onSaveFile: (File) -> Unit,
-    onPreviewFile: (File, String) -> Unit,
-) {
-    val context = LocalContext.current
-    if (projectId == null || args.isNullOrBlank()) return
-    if (toolName !in FILE_TOOLS) return
-    val relative = ToolArgs.path(args) ?: return
-    // A paragraph written to a scratch .json does not deserve a card; a deliverable does.
-    if (!FileKinds.isDeliverable(relative)) return
-    // The folder comes from the database, so it is loaded once and remembered.
-    var root by remember(projectId) { mutableStateOf<java.io.File?>(null) }
-    LaunchedEffect(projectId) { root = container.projectDirById(projectId) }
-
-    val file = remember(root, relative) {
-        val base = root ?: return@remember null
-        runCatching { PathGuard.resolve(base, relative) }.getOrNull()
-    } ?: return
-    if (!file.isFile) return
-
-    Spacer(Modifier.height(8.dp))
-    val noViewer = stringResource(R.string.files_no_viewer)
-    CreatedFileCard(
-        file = file,
-        displayPath = relative,
-                onOpen = {
-            if (!FileActions.open(context, file)) {
-                Toast.makeText(context, noViewer, Toast.LENGTH_LONG).show()
-            }
-        },
-        onShare = { FileActions.share(context, file) },
-        onSave = { onSaveFile(file) },
-    )
-}
-
-
-
-/** The stored question has no answer: the turn died with the process. Offer a retry. */
-@Composable
-private fun InterruptedRow(onRetry: () -> Unit) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(
-            text = stringResource(R.string.chat_run_interrupted),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.weight(1f),
-        )
-        TextButton(onClick = onRetry) {
-            Text(stringResource(R.string.chat_retry))
-        }
-    }
-}
-
-/** The user pressed Stop before any text arrived: neutral wording, not a crash report. */
-@Composable
-private fun StoppedRow(onRetry: () -> Unit) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(
-            text = stringResource(R.string.chat_run_stopped),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.weight(1f),
-        )
-        TextButton(onClick = onRetry) {
-            Text(stringResource(R.string.chat_retry))
-        }
-    }
-}
-
-/** A quiet line where the answering model changed. */@Composable
-private fun ModelNoticeRow(model: String) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(vertical = 2.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.Center,
-    ) {
-        HorizontalDivider(
-            modifier = Modifier.weight(1f),
-            thickness = 0.5.dp,
-            color = MaterialTheme.colorScheme.outline.copy(alpha = 0.5f),
-        )
-        Text(
-            text = stringResource(R.string.chat_model_changed, model),
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(horizontal = 10.dp),
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-        HorizontalDivider(
-            modifier = Modifier.weight(1f),
-            thickness = 0.5.dp,
-            color = MaterialTheme.colorScheme.outline.copy(alpha = 0.5f),
-        )
-    }
-}
-
-/** The answer while it streams: plain text, no card, no size animation. */
-@Composable
-private fun StreamingAnswer(text: String, markwon: io.noties.markwon.Markwon) {
-    // Re-parsing Markdown on every token is what made formulas flicker. The text is
-    // throttled to a few frames per second; the final text replaces it on completion.
-    var shown by remember { mutableStateOf(text) }
-    LaunchedEffect(text) {
-        if (text.length - shown.length > 24 || !text.startsWith(shown)) {
-            shown = text
-        }
-    }
-    MarkdownText(
-        markdown = shown,
-        markwon = markwon,
-        // The same cap as a stored answer, or the text visibly jumps narrower when the
-        // stream ends and the real bubble appears.
-        modifier = Modifier.widthIn(max = 360.dp),
-        // Formulas render once the answer is complete; parsing them on every token is what
-        // made the block jump.
-        streaming = true,
-    )
-}
-
-/** Messages waiting for the current run to finish, each removable before it is sent. */
-@Composable
-private fun QueuedRow(
-    queued: List<app.pocketkoan.agent.QueuedTurn>,
-    onRemove: (Int) -> Unit,
-) {
-    if (queued.isEmpty()) return
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp),
-    ) {
-        Text(
-            text = stringResource(R.string.chat_queue_title),
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        queued.forEach { turn ->
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = 4.dp)
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(MaterialTheme.colorScheme.surfaceVariant)
-                    .padding(start = 10.dp, top = 6.dp, bottom = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    text = turn.text.ifBlank { stringResource(R.string.chat_queue_attachment) },
-                    style = MaterialTheme.typography.bodySmall,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                IconButton(
-                    onClick = { onRemove(turn.id) },
-                    modifier = Modifier.size(28.dp),
-                ) {
-                    Text(
-                        text = "✕",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            }
-        }
-    }
-}
-
-/** The input row: a growing field with an attach icon and a round send button inside it. */
-@Composable
-private fun Composer(
-    value: String,
-    onValueChange: (String) -> Unit,
-    running: Boolean,
-    canSend: Boolean,
-    canAttach: Boolean,
-    onPickPhoto: () -> Unit,
-    onCamera: () -> Unit,
-    onAttach: () -> Unit,
-    onDictate: (String) -> Unit,
-    onSkills: () -> Unit,
-    onSend: () -> Unit,
-    onStop: () -> Unit,
-) {
-    var attachMenu by remember { mutableStateOf(false) }
-    val context = LocalContext.current
-    val microphone = rememberLauncherForActivityResult(
-        ActivityResultContracts.RequestPermission(),
-    ) { granted ->
-        if (!granted) {
-            Toast.makeText(
-                context,
-                context.getString(R.string.voice_permission),
-                Toast.LENGTH_LONG,
-            ).show()
-        }
-    }
-    fun hasMicrophone(): Boolean = ContextCompat.checkSelfPermission(
-        context,
-        Manifest.permission.RECORD_AUDIO,
-    ) == PackageManager.PERMISSION_GRANTED
-
-    val voice = rememberVoiceInput(
-        onResult = onDictate,
-        onError = { error ->
-            Toast.makeText(
-                context,
-                context.getString(
-                    when (error) {
-                        VoiceError.MissingPermission -> R.string.voice_permission
-                        VoiceError.NotRecognised -> R.string.voice_unavailable
-                    },
-                ),
-                Toast.LENGTH_LONG,
-            ).show()
-        },
-    )
-    OutlinedTextField(
-        value = value,
-        onValueChange = onValueChange,
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 12.dp, vertical = 6.dp)
-            .navigationBarsPadding()
-            .animateContentSize(),
-        placeholder = { Text(stringResource(R.string.chat_input_hint)) },
-        maxLines = 6,
-        shape = RoundedCornerShape(22.dp),
-        leadingIcon = {
-            if (canAttach) {
-                Box {
-                    IconButton(onClick = { attachMenu = true }, enabled = !running) {
-                        Icon(
-                            painter = painterResource(R.drawable.ic_attach),
-                            contentDescription = stringResource(R.string.chat_attach),
-                            tint = if (running) {
-                                MaterialTheme.colorScheme.outline
-                            } else {
-                                MaterialTheme.colorScheme.onSurfaceVariant
-                            },
-                        )
-                    }
-                    AttachmentMenu(
-                        expanded = attachMenu,
-                        onDismiss = { attachMenu = false },
-                        onPhoto = onPickPhoto,
-                        onCamera = onCamera,
-                        onFile = onAttach,
-                        onSkills = onSkills,
-                    )
-                }
-            }
-        },
-        trailingIcon = {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                if (voice.available.value) {
-                    // A listening microphone pulses, so the user knows the phone is recording.
-                    val pulse by animateFloatAsState(
-                        targetValue = if (voice.listening.value) 1.18f else 1f,
-                        animationSpec = if (voice.listening.value) {
-                            infiniteRepeatable(
-                                tween(620),
-                                repeatMode = RepeatMode.Reverse,
-                            )
-                        } else {
-                            tween(160)
-                        },
-                        label = "micPulse",
-                    )
-                    IconButton(
-                        onClick = {
-                            when {
-                                voice.listening.value -> voice.stop()
-                                hasMicrophone() -> voice.start()
-                                else -> microphone.launch(Manifest.permission.RECORD_AUDIO)
-                            }
-                        },
-                    ) {
-                        Icon(
-                            painter = painterResource(R.drawable.ic_mic),
-                            contentDescription = stringResource(R.string.voice_input),
-                            tint = if (voice.listening.value) {
-                                MaterialTheme.colorScheme.primary
-                            } else {
-                                MaterialTheme.colorScheme.onSurfaceVariant
-                            },
-                            modifier = Modifier.scale(pulse),
-                        )
-                    }
-                }
-                // While a run is active the send button stays available for the queue:
-                // the stop button is separate, so typing during an answer still works.
-                AnimatedVisibility(visible = canSend, enter = scaleIn() + fadeIn(), exit = scaleOut() + fadeOut()) {
-                    SendButton(enabled = true, onClick = onSend)
-                }
-                if (running) {
-                    StopButton(onClick = onStop)
-                } else if (!canSend) {
-                    SendButton(enabled = false, onClick = onSend)
-                }
-            }
-        },
-    )
-}
-
-@Composable
-private fun SendButton(enabled: Boolean, onClick: () -> Unit) {
-    val sendLabel = stringResource(R.string.chat_send)
-    val interaction = remember { MutableInteractionSource() }
-    val pressed by interaction.collectIsPressedAsState()
-    val scale by animateFloatAsState(if (pressed && enabled) 0.9f else 1f, label = "sendScale")
-    val color by androidx.compose.animation.animateColorAsState(
-        targetValue = if (enabled) {
-            MaterialTheme.colorScheme.primary
-        } else {
-            MaterialTheme.colorScheme.surfaceVariant
-        },
-        label = "sendColor",
-    )
-
-    Surface(
-        // 40 dp with a 12 dp radius: a rounded square, not a circle, and small enough to
-        // leave a visible gap inside the 56 dp field instead of touching its outline.
-        shape = RoundedCornerShape(12.dp),
-        color = color,
-        modifier = Modifier
-            .padding(end = 4.dp)
-            .size(40.dp)
-            .scale(scale)
-            .clip(RoundedCornerShape(12.dp))
-            .clickable(
-                interactionSource = interaction,
-                indication = null,
-                enabled = enabled,
-                onClickLabel = sendLabel,
-                onClick = onClick,
-            ),
-    ) {
-        Box(contentAlignment = Alignment.Center) {
-            Icon(
-                painter = painterResource(R.drawable.ic_koan_mark),
-                contentDescription = sendLabel,
-                tint = if (enabled) {
-                    MaterialTheme.colorScheme.onPrimary
-                } else {
-                    MaterialTheme.colorScheme.onSurfaceVariant
-                },
-                modifier = Modifier.size(22.dp),
-            )
-        }
-    }
-}
-
-@Composable
-private fun StopButton(onClick: () -> Unit) {
-    val stopLabel = stringResource(R.string.chat_stop)
-    Surface(
-        shape = RoundedCornerShape(12.dp),
-        color = MaterialTheme.colorScheme.surfaceVariant,
-        modifier = Modifier
-            .padding(end = 4.dp)
-            .size(40.dp)
-            .clip(RoundedCornerShape(12.dp))
-            .clickable(onClickLabel = stopLabel, onClick = onClick),
-    ) {
-        Box(contentAlignment = Alignment.Center) {
-            Box(
-                modifier = Modifier
-                    .size(12.dp)
-                    .clip(RoundedCornerShape(2.dp))
-                    .background(MaterialTheme.colorScheme.onSurface),
-            )
         }
     }
 }

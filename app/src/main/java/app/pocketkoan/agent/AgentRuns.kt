@@ -284,6 +284,11 @@ class AgentRuns(
                             is AgentEvent.ToolStarted -> {
                                 persistedByAgent = true
                                 partial.clear()
+                                // The step's text is complete; flush before the bubble swaps
+                                // to the tool row.
+                                if (liveText.isNotEmpty()) {
+                                    state.value = state.value.copy(streaming = liveText.toString())
+                                }
                                 state.value = state.value.copy(
                                     streaming = "",
                                     stepLabel = toolDisplayName(event.name),
@@ -332,7 +337,16 @@ class AgentRuns(
                                     }
                                 }
                             }
-                            is AgentEvent.Usage, AgentEvent.Done -> persistedByAgent = true
+                            is AgentEvent.Usage, AgentEvent.Done -> {
+                                persistedByAgent = true
+                                // Push the tail that the throttle held back: without this the
+                                // bubble sat on an old snapshot until the stored message
+                                // replaced it, which looks like a stalled stream.
+                                if (liveText.length > emitted) {
+                                    emitted = liveText.length
+                                    state.value = state.value.copy(streaming = liveText.toString())
+                                }
+                            }
                             is AgentEvent.EmptyResponse -> {
                                 persistedByAgent = true
                                 state.value = state.value.copy(

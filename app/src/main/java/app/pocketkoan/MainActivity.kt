@@ -50,6 +50,14 @@ class MainActivity : ComponentActivity() {
         pendingShare = intent?.let(ShareIntentReader::read)
         deserveNewChat = intent?.action == app.pocketkoan.widget.NewChatWidget.ACTION_NEW_CHAT
         val container = (application as PocketKoanApp).container
+        // Keep the chat out of the recent-apps thumbnail and out of screenshots. It is a
+        // setting because some users want to screenshot a formula.
+        if (container.settings.hideInRecents) {
+            window.setFlags(
+                android.view.WindowManager.LayoutParams.FLAG_SECURE,
+                android.view.WindowManager.LayoutParams.FLAG_SECURE,
+            )
+        }
         setContent {
             // A plain getter over SharedPreferences is not Compose state, so subscribe
             // to the file: otherwise the theme only changes after a restart.
@@ -92,14 +100,16 @@ class MainActivity : ComponentActivity() {
                     modifier = Modifier.fillMaxSize(),
                     color = MaterialTheme.colorScheme.background,
                 ) {
-                    AppNav(
-                        container = container,
-                        hasKey = hasKey,
-                        pendingShare = pendingShare,
-                        createChatOnOpen = deserveNewChat,
-                        onSharedConsumed = { pendingShare = null },
-                        onNewChatConsumed = { deserveNewChat = false },
-                    )
+                    app.pocketkoan.ui.AppLockGate(enabled = container.settings.appLock) {
+                        AppNav(
+                            container = container,
+                            hasKey = hasKey,
+                            pendingShare = pendingShare,
+                            createChatOnOpen = deserveNewChat,
+                            onSharedConsumed = { pendingShare = null },
+                            onNewChatConsumed = { deserveNewChat = false },
+                        )
+                    }
                 }
             }
         }

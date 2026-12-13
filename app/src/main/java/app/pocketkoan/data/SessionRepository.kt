@@ -78,6 +78,8 @@ class SessionRepository(
         content: String,
         toolCallsJson: String? = null,
         model: String? = null,
+        promptTokens: Int = 0,
+        completionTokens: Int = 0,
     ): MessageEntity {
         val message = MessageEntity(
             id = UUID.randomUUID().toString(),
@@ -87,6 +89,8 @@ class SessionRepository(
             toolCallsJson = toolCallsJson,
             createdAt = System.currentTimeMillis(),
             model = model,
+            promptTokens = promptTokens,
+            completionTokens = completionTokens,
         )
         messages.insert(message)
         sessions.touch(sessionId, message.createdAt)

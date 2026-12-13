@@ -2,20 +2,32 @@ package app.pocketkoan.ui
 
 import android.content.Context
 import android.widget.TextView
+import android.widget.Toast
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import app.pocketkoan.R
 import io.noties.markwon.Markwon
 import io.noties.markwon.ext.latex.JLatexMathPlugin
 import io.noties.markwon.ext.tables.TablePlugin
@@ -314,35 +326,57 @@ private fun TableText(
     modifier: Modifier = Modifier,
 ) {
     val scroll = rememberScrollState()
+    val clipboard = LocalClipboardManager.current
+    val context = LocalContext.current
     // Markwon splits the measured width evenly between columns, so on a phone a six-column
     // table wraps every word. A minimum width per column makes the table wider than the
     // screen, which is what the horizontal scroll is for. fontScale is deliberately not
     // applied: the fixed width keeps the column layout stable at every text size.
     val tableWidth = (columns.coerceIn(MIN_TABLE_COLUMNS, MAX_TABLE_COLUMNS) * COLUMN_WIDTH_DP).dp
-    androidx.compose.foundation.layout.Box(
-        modifier = modifier
-            .fillMaxWidth()
-            .horizontalScroll(scroll),
-    ) {
-        AndroidView(
+    // The copy button sits below the table, not on top of it: as an overlay it covered the
+    // header of the last column, and the table is the thing the user came to read.
+    Column(modifier = modifier.fillMaxWidth()) {
+        Box(
             modifier = Modifier
-                // A fixed width wider than the screen: Markwon divides exactly this width
-                // between the columns, so cells stop wrapping. The box scrolls sideways.
-                .width(tableWidth)
-                .heightIn(min = 1.dp),
-            factory = { context ->
-                TextView(context).apply {
-                    setTextIsSelectable(true)
-                    setLineSpacing(0f, 1.2f)
-                    textSize = BODY_TEXT_SIZE
-                }
+                .fillMaxWidth()
+                .horizontalScroll(scroll),
+        ) {
+            AndroidView(
+                modifier = Modifier
+                    // A fixed width wider than the screen: Markwon divides exactly this width
+                    // between the columns, so cells stop wrapping. The box scrolls sideways.
+                    .width(tableWidth)
+                    .heightIn(min = 1.dp),
+                factory = { context ->
+                    TextView(context).apply {
+                        setTextIsSelectable(true)
+                        setLineSpacing(0f, 1.2f)
+                        textSize = BODY_TEXT_SIZE
+                    }
+                },
+                update = { view ->
+                    view.setTextColor(textColor)
+                    view.setHorizontallyScrolling(true)
+                    markwon.setMarkdown(view, normalizeInlineLatex(markdown))
+                    view.movementMethod = SafeLinkMovementMethod()
+                },
+            )
+        }
+        IconButton(
+            onClick = {
+                clipboard.setText(AnnotatedString(markdown))
+                Toast.makeText(context, context.getString(R.string.table_copy), Toast.LENGTH_SHORT).show()
             },
-            update = { view ->
-                view.setTextColor(textColor)
-                view.setHorizontallyScrolling(true)
-                markwon.setMarkdown(view, normalizeInlineLatex(markdown))
-                view.movementMethod = SafeLinkMovementMethod()
-            },
-        )
+            modifier = Modifier
+                .align(Alignment.End)
+                .size(32.dp),
+        ) {
+            Icon(
+                painter = painterResource(R.drawable.ic_copy),
+                contentDescription = stringResource(R.string.table_copy),
+                tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+                modifier = Modifier.size(15.dp),
+            )
+        }
     }
 }

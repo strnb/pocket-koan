@@ -63,6 +63,9 @@ fun ChatInfoSheet(
     projectName: String,
     createdAt: Long,
     messageCount: Int,
+    /** What the provider reported for the whole chat; null when it reports nothing. */
+    totalPromptTokens: Int?,
+    totalCompletionTokens: Int?,
     estimatedTokens: Long,
     contextTokens: Long?,
     modelName: String?,
@@ -252,6 +255,21 @@ fun ChatInfoSheet(
                         label = stringResource(R.string.chat_info_messages),
                         value = messageCount.toString(),
                     )
+                    if (totalPromptTokens != null && totalCompletionTokens != null &&
+                        totalPromptTokens + totalCompletionTokens > 0
+                    ) {
+                        InfoDivider()
+                        // Reported by the provider, not estimated: this is what the turn
+                        // actually cost.
+                        InfoRow(
+                            label = stringResource(R.string.chat_info_tokens),
+                            value = stringResource(
+                                R.string.chat_info_tokens_value,
+                                totalPromptTokens,
+                                totalCompletionTokens,
+                            ),
+                        )
+                    }
                     InfoDivider()
                     InfoRow(
                         label = stringResource(R.string.chat_info_created),

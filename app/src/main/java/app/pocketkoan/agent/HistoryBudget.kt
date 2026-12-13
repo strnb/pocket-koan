@@ -21,8 +21,42 @@ internal object HistoryBudget {
 
     fun maxChars(contextTokens: Long?): Int {
         val tokens = contextTokens ?: DEFAULT_CONTEXT_TOKENS
-        return (tokens * HISTORY_SHARE * CHARS_PER_TOKEN).toInt()
+        // A catalogue can report an absurd window (or a bug can); the char budget must stay
+        // an Int and must not disable trimming by overflowing.
+        val chars = tokens.toDouble() * HISTORY_SHARE * CHARS_PER_TOKEN
+        return chars.coerceIn(1_000.0, MAX_HISTORY_CHARS.toDouble()).toInt()
     }
+
+    /**
+     * Chars per token for one message. Latin text is about 3, CJK is about 1, and a Chinese
+     * chat estimated at 3 chars/token silently overflows the window and the provider
+     * answers 400 or truncates the answer.
+     */
+    internal fun charsPerToken(text: String): Double {
+        if (text.isEmpty()) return CHARS_PER_TOKEN.toDouble()
+        var cjk = 0
+        var total = 0
+        for (char in text) {
+            if (char.isWhitespace()) continue
+            total++
+            if (isCjk(char)) cjk++
+        }
+        if (total == 0) return CHARS_PER_TOKEN.toDouble()
+        val share = cjk.toDouble() / total
+        return CHARS_PER_TOKEN * (1 - share) + 1.1 * share
+    }
+
+    private fun isCjk(char: Char): Boolean {
+        val code = char.code
+        return (code in 0x3040..0x30FF) ||   // kana
+            (code in 0x3400..0x4DBF) ||      // CJK ext A
+            (code in 0x4E00..0x9FFF) ||      // CJK unified
+            (code in 0xAC00..0xD7AF) ||      // hangul
+            (code in 0xF900..0xFAFF)         // compatibility
+    }
+
+    /** Above this a single turn is a document, not a conversation; trimming stops helping. */
+    private const val MAX_HISTORY_CHARS = 1_000_000
 
     /**
      * Drops the oldest turns until the rest fits. The newest turn is always kept,
@@ -82,10 +116,19 @@ internal object HistoryBudget {
         return turns
     }
 
+    /**
+     * A turn's cost in "latin chars": CJK characters are worth more, so the budget compares
+     * bytes that cost the same number of tokens.
+     */
     private fun turnChars(turn: List<WireMessage>): Int = turn.sumOf { message ->
-        (message.content?.length ?: 0) +
-            (message.toolCalls?.sumOf { it.function.arguments.length } ?: 0) +
-            ROLE_OVERHEAD
+        val content = message.content.orEmpty()
+        val args = message.toolCalls?.joinToString("") { it.function.arguments }.orEmpty()
+        weightedChars(content) + weightedChars(args) + ROLE_OVERHEAD
+    }
+
+    private fun weightedChars(text: String): Int {
+        if (text.isEmpty()) return 0
+        return (text.length * (CHARS_PER_TOKEN / charsPerToken(text))).toInt()
     }
 
     // shortcut: approximates the tokenizer; replace with real counting if the API starts

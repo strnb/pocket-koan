@@ -87,6 +87,27 @@ class SettingsStore(context: Context) {
             prefs.edit { putBoolean(KEY_BACKGROUND_RUNS, value) }
         }
 
+    /**
+     * Blocks the app when it comes back from the background, using the device's fingerprint,
+     * face or PIN. Off by default: on a phone with no lock screen set, turning this on would
+     * lock the user out of their own chats.
+     */
+    var appLock: Boolean
+        get() = prefs.getBoolean(KEY_APP_LOCK, false)
+        set(value) {
+            prefs.edit { putBoolean(KEY_APP_LOCK, value) }
+        }
+
+    /**
+     * Keeps the chat out of the recent-apps thumbnail and out of screenshots. On by default:
+     * the app is full of private conversations, and a thumbnail is the easiest leak.
+     */
+    var hideInRecents: Boolean
+        get() = prefs.getBoolean(KEY_HIDE_RECENTS, true)
+        set(value) {
+            prefs.edit { putBoolean(KEY_HIDE_RECENTS, value) }
+        }
+
     /** 0 = follow the system, 1 = dark, 2 = light. */
     var themeMode: Int
         get() = prefs.getInt(KEY_THEME, THEME_SYSTEM)
@@ -252,6 +273,8 @@ class SettingsStore(context: Context) {
         const val KEY_EXPORT_TREE = "export_tree_uri"
         const val KEY_NOTIFICATION_ASKED = "notification_asked"
         const val KEY_BACKGROUND_RUNS = "background_runs"
+        const val KEY_APP_LOCK = "app_lock"
+        const val KEY_HIDE_RECENTS = "hide_in_recents"
         const val KEY_MEMORY = "memory_across_chats"
         const val KEY_MEMORY_OFF = "memory_off_chats"
         const val KEY_THEME = "theme_mode"

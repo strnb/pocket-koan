@@ -47,8 +47,8 @@ object TranscriptExport {
         }
         return buildString {
             append("# ").append(title).append("\n\n")
-            append("_").append(projectName).append(" · ").append(now).append(" · ")
-                .append(sections.size).append(" messages_")
+            append("*").append(projectName).append(" · ").append(now).append(" · ")
+                .append(sections.size).append(" messages*")
             sections.forEach { section -> append("\n\n").append(section) }
         }.trimEnd() + "\n"
     }

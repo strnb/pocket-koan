@@ -39,7 +39,7 @@ class TranscriptExportTest {
         )
 
         assertThat(markdown).startsWith("# Trip planning\n\n")
-        assertThat(markdown).contains("_Pocket Koan · 2026-12-06 · 2 messages_")
+        assertThat(markdown).contains("*Pocket Koan · 2026-12-06 · 2 messages*")
         assertThat(markdown).contains("## You\n\nWhere should we go?")
         assertThat(markdown).contains("## Pocket Koan\n\nKyoto in spring.")
         assertThat(markdown.indexOf("## You")).isLessThan(markdown.indexOf("## Pocket Koan"))
@@ -79,7 +79,7 @@ class TranscriptExportTest {
             now = now,
         )
 
-        assertThat(markdown).contains("· 1 messages_")
+        assertThat(markdown).contains("· 1 messages*")
         assertThat(markdown).contains("## You\n\nkept")
         assertThat(markdown.split("## You")).hasSize(2)
     }

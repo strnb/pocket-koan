@@ -41,6 +41,7 @@ class AppContainer(context: Context) {
             app.pocketkoan.data.db.MIGRATION_2_3,
             app.pocketkoan.data.db.MIGRATION_3_4,
             app.pocketkoan.data.db.MIGRATION_4_5,
+            app.pocketkoan.data.db.MIGRATION_5_6,
         )
         // A fresh install never runs a migration, so the search index is built here too.
         .addCallback(

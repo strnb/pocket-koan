@@ -13,17 +13,27 @@ import kotlinx.coroutines.flow.flowOf
 class SearchRepository(private val dao: SearchDao) {
 
     /** Live results for a query as the index changes. Empty flow for unusable input. */
-    fun observe(query: String, limit: Int = DEFAULT_LIMIT): Flow<List<SearchHit>> {
+    fun observe(
+        query: String,
+        limit: Int = DEFAULT_LIMIT,
+        sessionId: String? = null,
+    ): Flow<List<SearchHit>> {
         val expression = ftsExpression(query)
-            ?: return substringFlow(query, limit)
-        return dao.observe(SimpleSQLiteQuery(SQL, arrayOf<Any>(expression, limit)))
+            ?: return substringFlow(query, limit, sessionId)
+        val scope = sessionId.orEmpty()
+        return dao.observe(SimpleSQLiteQuery(SQL, arrayOf<Any>(expression, scope, scope, limit)))
     }
 
     /** One-shot results, for screens that do not need to follow updates. */
-    suspend fun list(query: String, limit: Int = DEFAULT_LIMIT): List<SearchHit> {
+    suspend fun list(
+        query: String,
+        limit: Int = DEFAULT_LIMIT,
+        sessionId: String? = null,
+    ): List<SearchHit> {
         val expression = ftsExpression(query)
-            ?: return substringList(query, limit)
-        return dao.list(SimpleSQLiteQuery(SQL, arrayOf<Any>(expression, limit)))
+            ?: return substringList(query, limit, sessionId)
+        val scope = sessionId.orEmpty()
+        return dao.list(SimpleSQLiteQuery(SQL, arrayOf<Any>(expression, scope, scope, limit)))
     }
 
     /**
@@ -31,16 +41,30 @@ class SearchRepository(private val dao: SearchDao) {
      * substring search still finds it, which beats telling the user "nothing found"
      * about text that is right there.
      */
-    private fun substringFlow(query: String, limit: Int): Flow<List<SearchHit>> {
+    private fun substringFlow(
+        query: String,
+        limit: Int,
+        sessionId: String?,
+    ): Flow<List<SearchHit>> {
         if (query.isBlank() || isTooShortForScan(query)) return flowOf(emptyList())
         val pattern = "%${escapeLike(query.trim())}%"
-        return dao.observe(SimpleSQLiteQuery(SUBSTRING_SQL, arrayOf<Any>(pattern, limit)))
+        val scope = sessionId.orEmpty()
+        return dao.observe(
+            SimpleSQLiteQuery(SUBSTRING_SQL, arrayOf<Any>(pattern, scope, scope, limit)),
+        )
     }
 
-    private suspend fun substringList(query: String, limit: Int): List<SearchHit> {
+    private suspend fun substringList(
+        query: String,
+        limit: Int,
+        sessionId: String?,
+    ): List<SearchHit> {
         if (query.isBlank() || isTooShortForScan(query)) return emptyList()
         val pattern = "%${escapeLike(query.trim())}%"
-        return dao.list(SimpleSQLiteQuery(SUBSTRING_SQL, arrayOf<Any>(pattern, limit)))
+        val scope = sessionId.orEmpty()
+        return dao.list(
+            SimpleSQLiteQuery(SUBSTRING_SQL, arrayOf<Any>(pattern, scope, scope, limit)),
+        )
     }
 
     /**
@@ -72,6 +96,7 @@ class SearchRepository(private val dao: SearchDao) {
             JOIN sessions s ON s.id = m.sessionId
             JOIN projects p ON p.id = s.projectId
             WHERE messages_fts MATCH ?
+              AND (? = '' OR m.sessionId = ?)
             ORDER BY m.createdAt DESC
             LIMIT ?
         """.trimIndent()
@@ -90,6 +115,7 @@ class SearchRepository(private val dao: SearchDao) {
             JOIN sessions s ON s.id = m.sessionId
             JOIN projects p ON p.id = s.projectId
             WHERE m.content LIKE ? ESCAPE '\'
+              AND (? = '' OR m.sessionId = ?)
             ORDER BY m.createdAt DESC
             LIMIT ?
         """.trimIndent()

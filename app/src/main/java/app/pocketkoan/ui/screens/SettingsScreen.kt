@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -28,16 +29,13 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.KeyboardArrowRight
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -63,15 +61,11 @@ import app.pocketkoan.AppContainer
 import app.pocketkoan.BuildConfig
 import app.pocketkoan.R
 import app.pocketkoan.agent.ToolAccess
-import app.pocketkoan.api.ProviderConfig
-import app.pocketkoan.api.ProviderPreset
-import app.pocketkoan.api.UsageMeter
 import app.pocketkoan.api.UsageReport
 import app.pocketkoan.files.ProjectFiles
+import app.pocketkoan.ui.chat.ProviderSection
 import app.pocketkoan.ui.components.HeaderIcon
 import app.pocketkoan.ui.components.ScreenHeader
-import app.pocketkoan.ui.components.providerHint
-import app.pocketkoan.ui.components.providerLabel
 import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -92,9 +86,6 @@ fun SettingsScreen(
     val context = LocalContext.current
     var model by remember { mutableStateOf(container.settings.model) }
     var preset by remember { mutableStateOf(container.settings.preset) }
-    var showProviderSheet by remember { mutableStateOf(false) }
-    var customBase by remember { mutableStateOf(container.settings.customBaseUrl) }
-    var baseError by remember { mutableStateOf(false) }
     var exportTree by remember { mutableStateOf(container.settings.exportTreeUri) }
     var usage by remember { mutableStateOf<UsageReport?>(null) }
     var loadingUsage by remember { mutableStateOf(false) }
@@ -105,6 +96,8 @@ fun SettingsScreen(
         mutableStateOf(container.settings.keepRunningInBackground)
     }
     var memoryOn by remember { mutableStateOf(container.settings.memoryAcrossChats) }
+    var appLock by remember { mutableStateOf(container.settings.appLock) }
+    var hideInRecents by remember { mutableStateOf(container.settings.hideInRecents) }
     val notificationsAllowed = remember {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
             true
@@ -185,7 +178,7 @@ fun SettingsScreen(
                 .fillMaxWidth()
                 .weight(1f)
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 16.dp, vertical = 4.dp),
+                .padding(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 4.dp),
             verticalArrangement = Arrangement.spacedBy(18.dp),
         ) {
             SettingsSection(title = stringResource(R.string.tool_access_title)) {
@@ -193,134 +186,46 @@ fun SettingsScreen(
                 // A radio list, not chips. Three chips wrapped onto a second line in
                 // Russian, the grey ones read as disabled, and one shared hint below could
                 // not say which level it described. Each level now shows its own cost.
-                Column(Modifier.padding(vertical = 4.dp)) {
-                    ToolAccess.entries.forEach { level ->
-                        ToolAccessOption(
-                            title = stringResource(
-                                when (level) {
-                                    ToolAccess.READ_ONLY -> R.string.tool_access_read
-                                    ToolAccess.PROJECT -> R.string.tool_access_project
-                                    ToolAccess.FULL -> R.string.tool_access_full
-                                },
-                            ),
-                            hint = stringResource(
-                                when (level) {
-                                    ToolAccess.READ_ONLY -> R.string.tool_access_read_hint
-                                    ToolAccess.PROJECT -> R.string.tool_access_project_hint
-                                    ToolAccess.FULL -> R.string.tool_access_full_hint
-                                },
-                            ),
-                            selected = level == access,
-                            // Only the level that can lose data is marked as risky.
-                            risky = level == ToolAccess.FULL,
-                            onSelect = {
-                                access = level
-                                container.settings.toolAccess = level
+                ToolAccess.entries.forEach { level ->
+                    ToolAccessOption(
+                        title = stringResource(
+                            when (level) {
+                                ToolAccess.READ_ONLY -> R.string.tool_access_read
+                                ToolAccess.PROJECT -> R.string.tool_access_project
+                                ToolAccess.FULL -> R.string.tool_access_full
                             },
+                        ),
+                        hint = stringResource(
+                            when (level) {
+                                ToolAccess.READ_ONLY -> R.string.tool_access_read_hint
+                                ToolAccess.PROJECT -> R.string.tool_access_project_hint
+                                ToolAccess.FULL -> R.string.tool_access_full_hint
+                            },
+                        ),
+                        selected = level == access,
+                        // Only the level that can lose data is marked as risky.
+                        risky = level == ToolAccess.FULL,
+                        onSelect = {
+                            access = level
+                            container.settings.toolAccess = level
+                        },
+                    )
+                    if (level != ToolAccess.entries.last()) {
+                        HorizontalDivider(
+                            modifier = Modifier.padding(start = 44.dp),
+                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f),
                         )
-                        if (level != ToolAccess.entries.last()) {
-                            HorizontalDivider(
-                                modifier = Modifier.padding(start = 44.dp),
-                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f),
-                            )
-                        }
                     }
                 }
             }
 
             SettingsSection(title = stringResource(R.string.settings_provider)) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(10.dp))
-                        .clickable { showProviderSheet = true }
-                        .padding(vertical = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = providerLabel(preset),
-                            style = MaterialTheme.typography.bodyLarge,
-                        )
-                        Text(
-                            text = providerHint(preset),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    Text(
-                        text = stringResource(R.string.provider_change),
-                        style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.primary,
-                    )
-                }
-                Text(
-                    text = stringResource(
-                        when (preset.group) {
-                            app.pocketkoan.api.ProviderGroup.OPENCODE ->
-                                R.string.provider_note_subscription
-                            app.pocketkoan.api.ProviderGroup.DIRECT -> R.string.provider_note_api
-                            app.pocketkoan.api.ProviderGroup.CUSTOM -> R.string.provider_note_custom
-                        },
-                    ),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(bottom = 8.dp),
-                )
-                if (preset.isCustom) {
-                    OutlinedTextField(
-                        value = customBase,
-                        onValueChange = {
-                            customBase = it
-                            baseError = false
-                        },
-                        modifier = Modifier.fillMaxWidth(),
-                        singleLine = true,
-                        label = { Text(stringResource(R.string.provider_base_url)) },
-                        placeholder = { Text(ProviderConfig.CUSTOM_EXAMPLE) },
-                        isError = baseError,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
-                    )
-                    if (baseError) {
-                        Text(
-                            text = stringResource(R.string.provider_bad_url),
-                            color = MaterialTheme.colorScheme.error,
-                            style = MaterialTheme.typography.bodySmall,
-                        )
-                    }
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        TextButton(
-                            onClick = {
-                                val normalized = ProviderConfig.normalizeBaseUrl(customBase)
-                                if (normalized == null) {
-                                    baseError = true
-                                } else {
-                                    baseError = false
-                                    container.settings.customBaseUrl = normalized
-                                    customBase = normalized
-                                    container.forgetModels()
-                                }
-                            },
-                            enabled = customBase.isNotBlank(),
-                        ) {
-                            Text(stringResource(R.string.provider_save))
-                        }
-                    }
-                }
-            }
-            if (showProviderSheet) {
-                app.pocketkoan.ui.components.ProviderPickerSheet(
-                    current = preset,
-                    onDismiss = { showProviderSheet = false },
-                    onSelect = { next ->
-                        if (next != preset) {
-                            container.settings.selectProvider(next)
-                            preset = next
-                            model = container.settings.model
-                            customBase = container.settings.customBaseUrl
-                            baseError = false
-                            container.forgetModels()
-                        }
+                ProviderSection(
+                    container = container,
+                    preset = preset,
+                    onProviderSelected = { next ->
+                        preset = next
+                        model = container.settings.model
                     },
                 )
             }
@@ -341,15 +246,20 @@ fun SettingsScreen(
                 )
                 if (hasKey) {
                     Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        TextButton(onClick = onKeyRemoved) {
+                        TextButton(
+                            onClick = onKeyRemoved,
+                            contentPadding = PaddingValues(horizontal = 0.dp),
+                        ) {
                             Text(stringResource(R.string.settings_key_replace))
                         }
+                        Spacer(Modifier.width(16.dp))
                         TextButton(
                             onClick = {
                                 container.removeKey()
                                 container.forgetModels()
                                 onKeyRemoved()
                             },
+                            contentPadding = PaddingValues(horizontal = 0.dp),
                         ) {
                             Text(
                                 text = stringResource(R.string.settings_remove_key),
@@ -359,7 +269,10 @@ fun SettingsScreen(
                     }
                 }
                 if (!hasKey) {
-                    TextButton(onClick = onKeyRemoved) {
+                    TextButton(
+                        onClick = onKeyRemoved,
+                        contentPadding = PaddingValues(horizontal = 0.dp),
+                    ) {
                         Text(stringResource(R.string.settings_key_add))
                     }
                 }
@@ -437,46 +350,50 @@ fun SettingsScreen(
             }
 
             SettingsSection(title = stringResource(R.string.settings_appearance)) {
-                Text(
-                    text = stringResource(R.string.settings_theme),
-                    style = MaterialTheme.typography.bodyLarge,
-                    modifier = Modifier.padding(top = 10.dp, bottom = 2.dp),
-                )
-                Spacer(Modifier.height(8.dp))
-                ChoiceChips(
-                    options = listOf(
-                        ThemeMode.SYSTEM to stringResource(R.string.theme_system),
-                        ThemeMode.DARK to stringResource(R.string.theme_dark),
-                        ThemeMode.LIGHT to stringResource(R.string.theme_light),
-                    ),
-                    selected = themeMode,
-                    onSelect = { mode ->
-                        themeMode = mode
-                        container.settings.themeMode = mode.storageValue
-                    },
-                )
+                // One block = label, chips, 10 dp below. Every block is spaced the same
+                // way, so the card reads as a list instead of a pile of manual paddings.
+                Column(Modifier.padding(vertical = 6.dp)) {
+                    Text(
+                        text = stringResource(R.string.settings_theme),
+                        style = MaterialTheme.typography.bodyLarge,
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    InlineChips(
+                        options = listOf(
+                            ThemeMode.SYSTEM to stringResource(R.string.theme_system),
+                            ThemeMode.DARK to stringResource(R.string.theme_dark),
+                            ThemeMode.LIGHT to stringResource(R.string.theme_light),
+                        ),
+                        selected = themeMode,
+                        onSelect = { mode ->
+                            themeMode = mode
+                            container.settings.themeMode = mode.storageValue
+                        },
+                    )
+                }
 
                 Divider()
-                Text(
-                    text = stringResource(R.string.settings_language),
-                    style = MaterialTheme.typography.bodyLarge,
-                    modifier = Modifier.padding(top = 4.dp, bottom = 2.dp),
-                )
-                Spacer(Modifier.height(8.dp))
-                ChoiceChips(
-                    options = listOf(
-                        "" to stringResource(R.string.language_system),
-                        "en" to "English",
-                        "ru" to "Русский",
-                    ),
-                    selected = languageTag,
-                    onSelect = { tag ->
-                        languageTag = tag
-                        container.settings.languageTag = tag
-                        // A locale change can only take effect after recreation.
-                        (context as? android.app.Activity)?.recreate()
-                    },
-                )
+                Column(Modifier.padding(vertical = 6.dp)) {
+                    Text(
+                        text = stringResource(R.string.settings_language),
+                        style = MaterialTheme.typography.bodyLarge,
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    InlineChips(
+                        options = listOf(
+                            "" to stringResource(R.string.language_system),
+                            "en" to "English",
+                            "ru" to "Русский",
+                        ),
+                        selected = languageTag,
+                        onSelect = { tag ->
+                            languageTag = tag
+                            container.settings.languageTag = tag
+                            // A locale change can only take effect after recreation.
+                            (context as? android.app.Activity)?.recreate()
+                        },
+                    )
+                }
 
                 Divider()
                 SettingsRow(
@@ -540,6 +457,43 @@ fun SettingsScreen(
                 )
             }
 
+            SettingsSection(title = stringResource(R.string.settings_privacy)) {
+                SettingsRow(
+                    title = stringResource(R.string.settings_app_lock),
+                    subtitle = stringResource(R.string.settings_app_lock_hint),
+                    onClick = {
+                        container.settings.appLock = !container.settings.appLock
+                        appLock = container.settings.appLock
+                    },
+                    trailing = {
+                        androidx.compose.material3.Switch(
+                            checked = appLock,
+                            onCheckedChange = { on ->
+                                container.settings.appLock = on
+                                appLock = on
+                            },
+                        )
+                    },
+                )
+                SettingsRow(
+                    title = stringResource(R.string.settings_hide_recents),
+                    subtitle = stringResource(R.string.settings_hide_recents_hint),
+                    onClick = {
+                        container.settings.hideInRecents = !container.settings.hideInRecents
+                        hideInRecents = container.settings.hideInRecents
+                    },
+                    trailing = {
+                        androidx.compose.material3.Switch(
+                            checked = hideInRecents,
+                            onCheckedChange = { on ->
+                                container.settings.hideInRecents = on
+                                hideInRecents = on
+                            },
+                        )
+                    },
+                )
+            }
+
             SettingsSection(title = stringResource(R.string.settings_web_tools)) {
                 SettingsRow(
                     title = stringResource(
@@ -580,8 +534,11 @@ fun SettingsScreen(
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    TextButton(onClick = { folderPicker.launch(null) }) {
+                Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                    TextButton(
+                        onClick = { folderPicker.launch(null) },
+                        contentPadding = PaddingValues(horizontal = 0.dp),
+                    ) {
                         Text(stringResource(R.string.settings_export_change))
                     }
                     if (exportTree.isNotBlank()) {
@@ -590,6 +547,7 @@ fun SettingsScreen(
                                 container.settings.exportTreeUri = ""
                                 exportTree = ""
                             },
+                            contentPadding = PaddingValues(horizontal = 0.dp),
                         ) {
                             Text(stringResource(R.string.settings_export_reset))
                         }
@@ -600,47 +558,18 @@ fun SettingsScreen(
             // Usage exists only on the OpenCode subscription gateway; direct APIs bill
             // on the provider's own dashboard, so the section would be a lie there.
             if (preset.isSubscription) {
-            SettingsSection(title = stringResource(R.string.settings_usage)) {
-                Spacer(Modifier.height(8.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        text = stringResource(R.string.settings_usage_hint),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.weight(1f),
+                SettingsSection(title = stringResource(R.string.settings_usage)) {
+                    UsagePanel(
+                        usage = usage,
+                        loading = loadingUsage,
+                        onRefresh = { loadUsage() },
                     )
-                    TextButton(onClick = { loadUsage() }, enabled = !loadingUsage) {
-                        if (loadingUsage) {
-                            CircularProgressIndicator(
-                                strokeWidth = 2.dp,
-                                modifier = Modifier.size(16.dp),
-                            )
-                        } else {
-                            Text(stringResource(R.string.settings_usage_refresh))
-                        }
-                    }
                 }
-                val report = usage
-                if (report == null) {
-                    Text(
-                        text = stringResource(R.string.settings_usage_unavailable),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                } else {
-                    UsageBar(stringResource(R.string.settings_usage_rolling), report.rolling)
-                    UsageBar(stringResource(R.string.settings_usage_weekly), report.weekly)
-                    UsageBar(stringResource(R.string.settings_usage_monthly), report.monthly)
-                }
-            }
             }
 
             SettingsSection(title = stringResource(R.string.settings_storage)) {
-                Spacer(Modifier.height(8.dp))
                 InfoRow(
+                    modifier = Modifier.padding(top = 8.dp),
                     title = stringResource(
                         R.string.settings_storage_size,
                         // ICU formatting: Latin "B" in English, "Б" in Russian, without a
@@ -662,15 +591,16 @@ fun SettingsScreen(
                     text = stringResource(R.string.settings_storage_hint),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 4.dp, bottom = 8.dp),
                 )
             }
 
             SettingsSection(title = stringResource(R.string.settings_about_title)) {
-                Spacer(Modifier.height(8.dp))
                 Text(
                     text = stringResource(R.string.settings_about),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 8.dp),
                 )
                 Spacer(Modifier.height(6.dp))
                 LinkRow(stringResource(R.string.settings_github), "https://github.com/strnb/pocket-koan")
@@ -756,7 +686,7 @@ private fun SettingsSection(title: String, content: @Composable () -> Unit) {
             color = MaterialTheme.colorScheme.surface,
             tonalElevation = 1.dp,
         ) {
-            Column(Modifier.padding(horizontal = 14.dp, vertical = 4.dp)) { content() }
+            Column(Modifier.padding(horizontal = 14.dp, vertical = 6.dp)) { content() }
         }
     }
 }
@@ -808,8 +738,13 @@ private fun SettingsRow(
 }
 
 @Composable
-private fun InfoRow(title: String, detail: String, dotColor: Color? = null) {
-    Row(verticalAlignment = Alignment.Top) {
+private fun InfoRow(
+    title: String,
+    detail: String,
+    dotColor: Color? = null,
+    modifier: Modifier = Modifier,
+) {
+    Row(modifier = modifier, verticalAlignment = Alignment.Top) {
         if (dotColor != null) {
             Box(
                 modifier = Modifier
@@ -849,6 +784,50 @@ private fun Badge(text: String) {
             .background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(5.dp))
             .padding(horizontal = 6.dp, vertical = 2.dp),
     )
+}
+
+/**
+ * A row of single-choice chips. Wraps to a second line instead of clipping.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun <T> InlineChips(
+    options: List<Pair<T, String>>,
+    selected: T,
+    onSelect: (T) -> Unit,
+) {
+    FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        options.forEach { (value, label) ->
+            val active = value == selected
+            val background by animateColorAsState(
+                targetValue = if (active) {
+                    MaterialTheme.colorScheme.primary
+                } else {
+                    MaterialTheme.colorScheme.surfaceVariant
+                },
+                label = "choiceChip",
+            )
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelMedium,
+                color = if (active) {
+                    MaterialTheme.colorScheme.onPrimary
+                } else {
+                    MaterialTheme.colorScheme.onSurfaceVariant
+                },
+                maxLines = 1,
+                softWrap = false,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(background)
+                    .clickable { onSelect(value) }
+                    .padding(horizontal = 10.dp, vertical = 6.dp),
+            )
+        }
+    }
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -903,55 +882,6 @@ private fun EffortChip(label: String, active: Boolean, onClick: () -> Unit) {
             .clickable(onClick = onClick)
             .padding(horizontal = 10.dp, vertical = 6.dp),
     )
-}
-
-/** Percent as a bar: the number alone does not show how close a limit is. */
-@Composable
-private fun UsageBar(label: String, meter: UsageMeter?) {
-    val percent = meter?.percent ?: 0
-    val limited = meter?.status == "rate-limited" || percent >= 100
-    val barColor = when {
-        limited -> MaterialTheme.colorScheme.error
-        percent >= 80 -> Color(0xFFE0A05A)
-        else -> MaterialTheme.colorScheme.primary
-    }
-    Column(Modifier.padding(vertical = 4.dp)) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
-            Text(text = label, style = MaterialTheme.typography.bodyMedium)
-            Text(
-                text = meter?.let { "$percent%" } ?: "—",
-                style = MaterialTheme.typography.bodyMedium,
-                color = if (limited) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
-            )
-        }
-        Spacer(Modifier.height(4.dp))
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(6.dp)
-                .clip(RoundedCornerShape(3.dp))
-                .background(MaterialTheme.colorScheme.surfaceVariant),
-        ) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth(percent.coerceIn(0, 100) / 100f)
-                    .height(6.dp)
-                    .clip(RoundedCornerShape(3.dp))
-                    .background(barColor),
-            )
-        }
-        meter?.resetsAt?.let { reset ->
-            Spacer(Modifier.height(2.dp))
-            Text(
-                text = stringResource(R.string.settings_usage_resets, reset.replace('T', ' ').take(16)),
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-    }
 }
 
 @Composable

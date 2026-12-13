@@ -301,4 +301,28 @@ class ToolRegistryTest {
         assertThat(write.output).contains("ERROR")
         assertThat(outside.readText()).isEqualTo("secret")
     }
+
+    @Test
+    fun readingANonUtf8FileSaysSoInsteadOfReturningMojibake() = runBlocking {
+        // Cp1251 bytes are not valid UTF-8. An edit built on a mojibake reading would
+        // rewrite the whole file with replacement characters.
+        val file = File(root, "legacy.txt")
+        file.writeBytes(byteArrayOf(0xCF.toByte(), 0xF0.toByte(), 0xE8.toByte(), 0xE2.toByte()))
+
+        val read = registry.execute("read_file", """{"path":"legacy.txt"}""", root)
+
+        assertThat(read.ok).isTrue()
+        assertThat(read.output).startsWith("WARNING: not valid UTF-8")
+    }
+
+    @Test
+    fun readingACleanUtf8FileHasNoWarning() = runBlocking {
+        File(root, "clean.txt").writeText("Привет, мир")
+
+        val read = registry.execute("read_file", """{"path":"clean.txt"}""", root)
+
+        assertThat(read.ok).isTrue()
+        assertThat(read.output).contains("Привет, мир")
+        assertThat(read.output).doesNotContain("WARNING")
+    }
 }

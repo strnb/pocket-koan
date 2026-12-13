@@ -72,6 +72,7 @@ class RunService : Service() {
     private var lastPostAt = 0L
     /** Sessions whose finish broadcast was already handled, so a repeat cannot double-stop. */
     private val finishedSessions = LinkedHashSet<String>()
+
     /** Bumped on every start, so a finish handler cannot stop a run that replaced it. */
     private var generation = 0
 
@@ -332,6 +333,10 @@ class RunService : Service() {
         progressJob?.cancel()
         scope.cancel()
         runCatching { unregisterReceiver(commands) }
+        // Both sets only grow while the service lives; clearing them on the way out keeps a
+        // long-lived service from remembering every chat it ever ran.
+        tracked.clear()
+        finishedSessions.clear()
         super.onDestroy()
     }
 

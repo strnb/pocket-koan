@@ -80,6 +80,10 @@ class AgentLoop(
             conversation.add(0, WireMessage(role = "system", content = notice))
         }
 
+        // Totals for the whole turn, across tool steps: that is what the user paid for.
+        var promptTokens = 0
+        var completionTokens = 0
+
         repeat(MAX_STEPS) { index ->
             currentCoroutineContext().ensureActive()
             emit(AgentEvent.StepStarted(index + 1))
@@ -127,9 +131,11 @@ class AgentLoop(
                         emit(AgentEvent.Text(event.text))
                     }
                     is StreamEvent.ToolCallDelta -> toolCalls.add(event)
-                    is StreamEvent.Completed -> emit(
-                        AgentEvent.Usage(event.promptTokens, event.completionTokens),
-                    )
+                    is StreamEvent.Completed -> {
+                        promptTokens += event.promptTokens
+                        completionTokens += event.completionTokens
+                        emit(AgentEvent.Usage(event.promptTokens, event.completionTokens))
+                    }
                     is StreamEvent.Failed -> failure = RunError.Api(event.error)
                     StreamEvent.Done -> Unit
                 }
@@ -150,6 +156,8 @@ class AgentLoop(
                         ApiJson.encodeToString(ListSerializer(WireToolCall.serializer()), it)
                     },
                     model = model,
+                    promptTokens = promptTokens,
+                    completionTokens = completionTokens,
                 )
             }
 

@@ -65,6 +65,10 @@ data class MessageEntity(
     val createdAt: Long,
     /** Model that produced this message; null for user and tool rows. */
     val model: String? = null,
+    /** Input tokens the provider reported for this turn; 0 when it reports none. */
+    val promptTokens: Int = 0,
+    /** Output tokens the provider reported for this turn; 0 when it reports none. */
+    val completionTokens: Int = 0,
 )
 
 /** Projection for the drawer preview: one line of the newest message per session. */

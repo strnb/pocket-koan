@@ -250,6 +250,8 @@
     <string name="export_json">Чат в JSON</string>
     <string name="export_markdown">Чат в Markdown</string>
     <string name="export_pdf">Чат в PDF</string>
+    <string name="export_tex">Экспорт в .tex</string>
+    <string name="export_docx">Экспорт в .docx</string>
     <string name="import_project">Импорт проекта</string>
     <string name="export_project_done">Проект сохранён: %1$s</string>
     <string name="import_project_done">Проект импортирован: %1$s</string>
@@ -317,7 +319,6 @@
     <string name="memory_chat_off">Выключена в этом чате</string>
     <string name="memory_chat_global_off">Выключена в настройках</string>
     <string name="memory_size">%1$d симв.</string>
-    <string name="memory_badge">Память</string>
     <string name="memory_saved">Память сохранена</string>
     <string name="memory_failed">Не удалось сохранить файл памяти.</string>
     <string name="memory_hint">Короткие заметки для следующего чата: что сделано, что дальше, открытые вопросы. Пяти строк достаточно. AGENTS.md главнее этого файла.</string>
@@ -328,4 +329,42 @@
     <string name="save_failed">Не удалось сохранить файл</string>
     <string name="share_failed">Не удалось подготовить чат. Вернись назад и попробуй снова.</string>
     <string name="chat_continue_hint">Продолжи с прошлого раза</string>
+
+    <string name="change_show">Изменения</string>
+    <string name="change_title">Что изменилось</string>
+    <string name="change_undo">Вернуть</string>
+    <string name="change_undo_title">Вернуть прежнюю версию?</string>
+    <string name="change_undo_text">Файл %1$s вернётся к состоянию до вызова инструмента. Текущая версия сначала сохраняется, так что это тоже можно отменить.</string>
+    <string name="change_undo_done">Файл восстановлен</string>
+    <string name="change_undo_failed">Не удалось восстановить файл</string>
+    <string name="common_close">Закрыть</string>
+    <string name="files_changed">Изменено: %1$d</string>
+    <string name="table_copy">Копировать как Markdown</string>
+    <string name="formulas_title">Формулы в этом ответе</string>
+    <string name="formula_copy">Копировать LaTeX</string>
+    <string name="formula_copied">LaTeX скопирован</string>
+    <string name="formula_none">В этом ответе нет формул</string>
+    <string name="message_formulas">Формулы</string>
+
+    <string name="chat_expand">Показать весь ответ</string>
+    <string name="chat_collapse">Свернуть</string>
+
+    <string name="chat_search_title">Поиск в этом чате</string>
+    <string name="chat_search_placeholder">Что найти</string>
+    <string name="chat_search_empty">В этом чате ничего не найдено</string>
+    <string name="chat_search_you">Вы</string>
+    <string name="chat_search_agent">Агент</string>
+
+    <string name="chat_info_tokens">Токены</string>
+    <string name="chat_info_tokens_value">%1$d вх / %2$d исх</string>
+
+    <string name="lock_title">Pocket Koan заблокирован</string>
+    <string name="lock_hint">Откройте отпечатком, лицом или PIN-кодом экрана. Это скрывает чат от того, кто взял телефон, но не шифрует базу.</string>
+    <string name="lock_unlock">Разблокировать</string>
+    <string name="lock_unavailable">На телефоне нет блокировки экрана. Задайте PIN или отпечаток в системных настройках, затем выключите и включите блокировку приложения снова.</string>
+    <string name="settings_privacy">Приватность</string>
+    <string name="settings_app_lock">Блокировка приложения</string>
+    <string name="settings_app_lock_hint">Просит отпечаток, лицо или PIN, когда приложение возвращается через 30 секунд. Скрывает чат от чужих, но база не шифруется.</string>
+    <string name="settings_hide_recents">Скрыть из превью и скриншотов</string>
+    <string name="settings_hide_recents_hint">Убирает чат из миниатюр недавних приложений и блокирует скриншоты. Отключите, если нужно снять формулу.</string>
 </resources>

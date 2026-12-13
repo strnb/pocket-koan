@@ -37,6 +37,8 @@ object PdfText {
         maxPages: Int = DocumentText.DEFAULT_MAX_PAGES,
         maxChars: Int = DocumentText.DEFAULT_MAX_CHARS,
         firstPage: Int = 1,
+        /** Wall-clock budget for text extraction; PDFBox cannot be interrupted per page. */
+        maxMillis: Long = 20_000L,
     ): PdfResult {
         ensureInitialized(context)
         val document = try {
@@ -59,7 +61,16 @@ object PdfText {
 
                 val stripper = PDFTextStripper().apply { sortByPosition = true }
                 val full = StringBuilder()
+                // The extraction runs on the caller's IO dispatcher; PDFBox itself cannot be
+                // interrupted inside one page, so the deadline is checked between pages.
+                // A single pathological page can still run long: the file-size and page caps
+                // above are the guard against that, and this catches the many-page case.
+                val deadline = System.currentTimeMillis() + maxMillis
                 for (page in start..end) {
+                    if (System.currentTimeMillis() > deadline) {
+                        if (full.isBlank()) return@use PdfResult.Broken
+                        break
+                    }
                     stripper.startPage = page
                     stripper.endPage = page
                     val text = stripper.getText(it).trim()

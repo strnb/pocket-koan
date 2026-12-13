@@ -43,6 +43,20 @@ val MIGRATION_3_4 = object : Migration(3, 4) {
 }
 
 /**
+ * Records the token counts a provider reports, so a chat can show what it cost.
+ *
+ * Providers that stream usage in a final chunk with an empty `choices` array were the reason
+ * these counts were always zero; the parser now emits `Completed` for that chunk too, and
+ * this is where the numbers land.
+ */
+val MIGRATION_5_6 = object : Migration(5, 6) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE messages ADD COLUMN promptTokens INTEGER NOT NULL DEFAULT 0")
+        db.execSQL("ALTER TABLE messages ADD COLUMN completionTokens INTEGER NOT NULL DEFAULT 0")
+    }
+}
+
+/**
  * Replaces the single-column foreign-key indices with composites that also cover the sort
  * orders: sessions are listed by project and recency, messages by chat and creation time.
  * Without them every chat open runs a temporary B-tree sort over all its rows.

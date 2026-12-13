@@ -2,13 +2,17 @@
 <network-security-config>
     <!--
       Cleartext is allowed because a custom provider may be a local LLM server
-      (LM Studio, Ollama, llama.cpp) that speaks plain HTTP on the LAN. Only the
-      user-entered provider URL can use it: the web tools run their own UrlGuard,
-      which still requires HTTPS for every fetch, and OpenCodeClient installs an
-      OkHttp interceptor that refuses http to any host outside loopback and the
-      private IPv4 ranges. That interceptor, not this file, is the real gate: a
-      future component using the platform stack (a WebView, an image loader) would
-      still be allowed cleartext here.
+      (LM Studio, Ollama, llama.cpp) on the LAN, and the platform config cannot express
+      "private IP ranges" - a domain list would block the user's own 192.168.x.x.
+
+      The real gate is the OkHttp interceptor in OpenCodeClient: it refuses plain http to
+      any public host, allows only loopback and private IPv4/IPv6, follows no redirects and
+      does not retry a lost POST. The URL guard of the web tools is separate and stricter:
+      HTTPS only.
+
+      This file is the looser of the two on purpose. A future component that uses the
+      platform stack instead of OkHttp (a WebView, an image loader) would get cleartext for
+      a public host from this file, so it must bring its own check.
     -->
     <base-config cleartextTrafficPermitted="true">
         <trust-anchors>

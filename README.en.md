@@ -227,6 +227,12 @@ Details: [`docs/plan.md`](docs/plan.md), [`docs/api-notes.md`](docs/api-notes.md
   tools or Python.
 - On Android 12+, `dataExtractionRules` keeps the key, projects and chats out of cloud backup
   and device transfer.
+- **The chat database is not encrypted at rest.** It sits in the app's private folder, which
+  another app cannot read, but root access or a forensic dump of the phone can. The app lock
+  hides the chat from someone holding an unlocked phone; it does not encrypt the disk. Say
+  this plainly rather than implying more.
+- **The chat is kept out of the recents thumbnail and screenshots** by default. Settings has a
+  switch, because a formula is sometimes worth a screenshot.
 - This is not a sandbox: Python runs with the app's privileges. The trade-off is described in
   [`docs/security-plan.md`](docs/security-plan.md).
 

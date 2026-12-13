@@ -246,6 +246,8 @@
     <string name="export_json">Chat as JSON</string>
     <string name="export_markdown">Chat as Markdown</string>
     <string name="export_pdf">Chat as PDF</string>
+    <string name="export_tex">Export as .tex</string>
+    <string name="export_docx">Export as .docx</string>
     <string name="import_project">Import project</string>
     <string name="export_project_done">Project saved: %1$s</string>
     <string name="import_project_done">Imported project: %1$s</string>
@@ -313,7 +315,6 @@
     <string name="memory_chat_off">Off in this chat</string>
     <string name="memory_chat_global_off">Off in Settings</string>
     <string name="memory_size">%1$d chars</string>
-    <string name="memory_badge">Memory</string>
     <string name="memory_saved">Memory saved</string>
     <string name="memory_failed">Could not save the memory file.</string>
     <string name="memory_hint">Short notes for the next chat: what is done, what is next, open questions. Five lines is enough. AGENTS.md outranks this file.</string>
@@ -324,4 +325,42 @@
     <string name="save_failed">Could not save the file</string>
     <string name="share_failed">Could not prepare the chat. Go back and try again.</string>
     <string name="chat_continue_hint">Continue from last time</string>
+
+    <string name="change_show">Changes</string>
+    <string name="change_title">What changed</string>
+    <string name="change_undo">Undo</string>
+    <string name="change_undo_title">Restore the previous version?</string>
+    <string name="change_undo_text">The file %1$s goes back to its state before the tool ran. The current version is saved first, so this can be undone too.</string>
+    <string name="change_undo_done">File restored</string>
+    <string name="change_undo_failed">Could not restore the file</string>
+    <string name="common_close">Close</string>
+    <string name="files_changed">Changed: %1$d</string>
+    <string name="table_copy">Copy as Markdown</string>
+    <string name="formulas_title">Formulas in this answer</string>
+    <string name="formula_copy">Copy LaTeX</string>
+    <string name="formula_copied">LaTeX copied</string>
+    <string name="formula_none">No formulas in this answer</string>
+    <string name="message_formulas">Formulas</string>
+
+    <string name="chat_expand">Show the whole answer</string>
+    <string name="chat_collapse">Collapse</string>
+
+    <string name="chat_search_title">Search in this chat</string>
+    <string name="chat_search_placeholder">Text to find</string>
+    <string name="chat_search_empty">Nothing found in this chat</string>
+    <string name="chat_search_you">You</string>
+    <string name="chat_search_agent">Agent</string>
+
+    <string name="chat_info_tokens">Tokens</string>
+    <string name="chat_info_tokens_value">%1$d in / %2$d out</string>
+
+    <string name="lock_title">Pocket Koan is locked</string>
+    <string name="lock_hint">Unlock with your fingerprint, face or screen lock. This hides the chat from someone holding your phone; it does not encrypt the database.</string>
+    <string name="lock_unlock">Unlock</string>
+    <string name="lock_unavailable">This phone has no screen lock. Set a PIN or fingerprint in system settings, then turn the app lock off and on again.</string>
+    <string name="settings_privacy">Privacy</string>
+    <string name="settings_app_lock">Lock the app</string>
+    <string name="settings_app_lock_hint">Asks for your fingerprint, face or PIN when the app comes back after 30 seconds. Hides the chat from someone holding the phone; the database itself is not encrypted.</string>
+    <string name="settings_hide_recents">Hide from recents and screenshots</string>
+    <string name="settings_hide_recents_hint">Removes the chat from the recent-apps preview and blocks screenshots. Turn it off if you need to screenshot a formula.</string>
 </resources>
