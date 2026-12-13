@@ -1,162 +1,163 @@
 # Pocket Koan
 
 [![ci](https://github.com/strnb/pocket-koan/actions/workflows/ci.yml/badge.svg)](https://github.com/strnb/pocket-koan/actions/workflows/ci.yml)
-[![license: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![release](https://img.shields.io/github/v/release/strnb/pocket-koan)](https://github.com/strnb/pocket-koan/releases/latest)
+[![license: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+[![Android 8.0+](https://img.shields.io/badge/Android-8.0%2B-3ddc84)](https://github.com/strnb/pocket-koan/releases/latest)
 
 [Русский](README.md) · **English**
 
-<img src="docs/brand/cover-en.png" alt="Pocket Koan: an Android agent with Python, Word and web search, no server">
+<img src="docs/brand/cover-en.png" alt="Pocket Koan: an Android agent that reads photos and documents, writes files and computes in Python with no server">
 
-**An Android agent that runs on the phone itself, powered by your OpenCode subscription.
-No computer, no server, no remote workspace.**
+**An agent that lives on your phone.**
+Whiteboard photos, PDFs, Word, Python, project files — all on device, with no computer, server
+or remote workspace.
 
-Pocket Koan runs the whole agent loop on the device: it talks to OpenCode, keeps projects and
-chats locally, and reads or writes files only inside the project folder. Nothing happens on a
-PC, because there is no PC in the loop.
-
-> **Unofficial.** Pocket Koan is not affiliated with, endorsed by, or supported by OpenCode or
-> Anomaly. "OpenCode" is a trademark of its owner. You need your own OpenCode account with an
-> active subscription (Go, Go Plus or Go Teams).
+> **Unofficial.** This project is not affiliated with OpenCode or Anomaly. You need your own
+> OpenCode account with a Go, Go Plus or Go Teams subscription. Free models are not available to
+> third-party clients.
 
 <p>
-  <img src="docs/screenshots/info.png" width="240" alt="Chat sheet: model, reasoning effort, context usage">
-  <img src="docs/screenshots/drawer.png" width="240" alt="Chat drawer with last-message previews">
-  <img src="docs/screenshots/settings.png" width="240" alt="Settings: provider, key, model, theme and language">
+  <img src="docs/screenshots/attachments.png" width="200" alt="Photos in a message">
+  <img src="docs/screenshots/chat.png" width="200" alt="Table with formulas and a created file card">
+  <img src="docs/screenshots/settings-media.png" width="200" alt="Image settings: size and quality">
+  <img src="docs/screenshots/files.png" width="200" alt="Project files with sort and group controls">
 </p>
 
 ---
 
 ## Download
 
-**[Latest release →](https://github.com/strnb/pocket-koan/releases/latest)**
+**[Latest release →](https://github.com/strnb/pocket-koan/releases/latest)** ·
+`PocketKoan-0.6.0-arm64.apk` — 56.1 MB, signed, SHA-256 next to the file.
 
 [![Get it on Obtainium](docs/brand/badge_obtainium.png)](obtainium://add/https://github.com/strnb/pocket-koan)
 
-### Through Obtainium (recommended)
+Obtainium installs the APK from GitHub Releases and keeps it updated. Manually: download on the
+phone, open it, allow install from this source.
 
-[Obtainium](https://github.com/ImranR98/Obtainium) installs the APK straight from GitHub
-Releases and keeps it updated — no Chrome, no manual download for every release.
+Requirements: **Android 8.0+ (API 26)**, **arm64-v8a**, no root. For an x86_64 emulator build
+with `-Pabi=x86_64`.
 
-1. Install Obtainium (from its GitHub Releases or F-Droid).
-2. Tap the badge above, or add the source `https://github.com/strnb/pocket-koan` manually.
-3. Updates arrive on their own.
+<details>
+<summary>Why Android warns you about the APK</summary>
 
-### APK by hand
+Chrome warns about every `.apk` download and Play Protect about any app Google has not seen in
+Play. That is not a sign of a bad file. Verifiability beats silence: the APK is built from a tag
+in this repository, every release is signed with the same `CN=Pocket Koan` key, and a SHA-256 is
+published next to it. Check with `sha256sum PocketKoan-0.6.0-arm64.apk`.
 
-`PocketKoan-0.6.0-arm64.apk` — 55.9 MB, signed, with a SHA-256 file next to it.
-
-1. Open the release page on your phone and download the APK.
-2. Open the file and allow installs from this source.
-3. Chrome and Play Protect will warn you — see below.
-
-Requirements: **Android 8.0+**, **ARM64** (every modern phone). For an x86_64 emulator, build
-from source with `-Pabi=x86_64`.
-
-### Why Android warns, and how to check
-
-Chrome warns before downloading any `.apk`, and Play Protect warns before installing any app
-Google has not seen in Play. That is not a sign of a bad file, and no signature can turn the
-warning off. Verifiability matters more than silence:
-
-- The APK is built by CI from a tag in this repository; the source is open.
-- Every release is signed with the same key, `CN=Pocket Koan`; a changed signature shows in
-  Android.
-- A SHA-256 file is published next to the APK. Verify on the phone with
-  `sha256sum PocketKoan-0.6.0-arm64.apk` (or `certutil -hashfile ... SHA256` on Windows).
+</details>
 
 ---
 
-## What it does today
+## What it is
 
-Version `0.6.0`: attachments that belong to the message, vision on retry, drafts and the send queue that survive a restart, a photo editor, a viewer and sorted files — on top of memory, documents and background work from 0.5.
+A chat agent hits two walls on a phone: it has no access to your files, and it cannot compute.
+Pocket Koan removes both — the project lives in the app's folder, and the math runs in real
+Python on the device.
 
-| Capability | Now | Next |
-| --- | --- | --- |
-| Chat with OpenCode models, streaming answer | ✅ | retries on failures |
-| **An answer survives leaving the chat** | ✅ | — |
-| **Attachments: images and documents in chat** | ✅ | camera capture |
-| **Links: `fetch_url` on an explicit URL** | ✅ | — |
-| **Keyless search: Bing RSS + Wikipedia** | ✅ | optional Tavily/Brave key |
-| **Date and honesty rules in the prompt** | ✅ | — |
-| **Share from a browser into Pocket Koan** | ✅ | — |
-| API key in Android Keystore | ✅ | biometric lock |
-| Projects, chats, history in Room | ✅ | history search |
-| File tools (`list`, `read`, `write`) | ✅ | `edit`, write confirmations |
-| File tools: `list`, `read`, `write`, `edit`, `search`, `stat`, `move`, `copy`, `delete`, `view_image` | ✅ | — |
-| **Python 3 + SymPy on device, persistent session** | ✅ | NumPy (waiting on the wheel) |
-| **Agent access levels: read / project files / full** | ✅ | — |
-| **Word `.docx`: headings, tables, code, images** | ✅ | templates, equations |
-| **PDF: the same blocks, paginated** | ✅ | table of contents |
-| **Built-in preview: Word, PDF, images, text, Markdown** | ✅ | in-document search |
-| **Search across all chats (FTS)** | ✅ | file search |
-| **Chat sheet: model, effort, context** | ✅ | — |
-| **Retry and edit messages** | ✅ | — |
-| **Message queue while answering** | ✅ | — |
-| **Project export to ZIP and import** | ✅ | batch import |
-| **Chat export to Markdown and PDF** | ✅ | — |
-| **OCR from a photo (Latin)** | ✅ | Cyrillic |
-| **Voice input** | ✅ | offline model |
-| **"New chat" widget** | ✅ | — |
-| **Claude, Gemini, GPT on the subscription** | ✅ | — |
-| **Plan and Build modes** | ✅ | — |
-| **Skills from Markdown files** | ✅ | in-app editor |
-| **Project rules from AGENTS.md** | ✅ | — |
-| **Image thumbnails in attachments and chat** | ✅ | — |
-| **Tables scroll sideways** | ✅ | — |
-| **Chat drawer with last-message previews** | ✅ | pinning, edge swipe |
-| **Chat export and import (JSON)** | ✅ | whole-project export |
-| **Theme: system / dark / light** | ✅ | — |
-| **Language: system / English / Russian** | ✅ | — |
-| **In-app photo gallery** | ✅ | camera |
-| **Reasoning effort (low/high/max)** | ✅ | — |
-| **"Working… 1:24" timer** | ✅ | — |
-| Subscription limits (5 hours / week / month) | ✅ | warn at 80% |
-| Model picker: search, recents, context, Free badge | ✅ | favourites |
-| Model catalogue cache with TTL and quiet refresh | ✅ | — |
-| Chats in a project: list, rename, delete | ✅ | search, pinning |
-| Files screen: save to the phone, share | ✅ | folders |
-| File card right in the chat (Open / Share / Save) | ✅ | document preview |
-| Save location: `Download/PocketKoan` or your own folder | ✅ | per-project target |
-| Markdown, tables and LaTeX formulas in chat | ✅ | — |
-| Background work (foreground service) | ✅ | — |
-| Signed APK on GitHub Releases | ✅ v0.6.0 | Play Store |
+- **One process.** No local HTTP server and no PC anywhere in the loop.
+- **Nothing gets lost.** The message, the tool result and the draft live in the database;
+  leaving the chat, rotating and a process kill do not erase them.
+- **Files stay inside the project.** Every path from the model is canonicalised and must stay in
+  the project folder.
+- **Tool output is data, not orders.** Text inside a page or a file cannot rewrite the agent's
+  rules.
 
-Full plan: [`docs/plan.md`](docs/plan.md).
+### What is new in 0.6.0
 
-### Gallery and settings
-
-<p>
-  <img src="docs/screenshots/info.png" width="240" alt="Chat sheet: model, reasoning effort, context usage, message count">
-  <img src="docs/screenshots/settings.png" width="240" alt="Settings: provider, key, model, theme, language">
-</p>
+- **Attachments belong to the message.** Photos and documents are part of the message row, so
+  vision works on retry, on edit and after a restart — not just on the newest turn. The model
+  sees the whole image history within a budget.
+- **Drafts and the queue live in the database.** Unsent text, files, and messages sent while an
+  answer was streaming survive a process death.
+- **A model that cannot see images asks first.** Another model, on-device text recognition, or
+  send anyway — the photos stay in the draft until you decide.
+- **Photo editor.** Crop, rotate, mirror. The result is a new file with no GPS or EXIF.
 
 ---
 
-## Requirements
+## Features
 
-- Android 8.0+ (API 26), arm64-v8a or x86_64, no root.
-- A personal API key from [OpenCode Console](https://opencode.ai/console), created in a
-  workspace with an active subscription.
-- Only models on your subscription are available. OpenCode's free models are not open to
-  third-party clients (HTTP 403). Pay-as-you-go is not supported yet.
-- Go and Go Plus behave the same: both go through the `/inference/go` gateway.
-- The APK bundles Python and SymPy: **55.9 MB** for arm64 in a release build
-  (`-Pabi=arm64-v8a`). That is the price of exact math on device and the bundled ML Kit
-  OCR model.
+| What | How |
+| --- | --- |
+| **Models** OpenCode, Claude, Gemini, GPT via subscription; streaming, reasoning effort, plan limits | **Python 3.13 + SymPy** on device, persistent namespace, honest timeout, `cwd` = project |
+| **Project files**: list, read, write, targeted edit, search, move, copy, delete | **Access levels**: read only · project files · full. One rule decides what the model is offered and what may run |
+| **Documents**: `.docx`, `.pdf`, Markdown, XLSX, ODT, PPTX — read and create; built-in preview | **Photos**: gallery, camera, crop editor, in-chat thumbnails, full-screen viewer with zoom |
+| **Attachments**: 10 photos, 12 files, 20 MB each; one limit for gallery, queue and request | **Diff and undo**: "Changes" and "Undo" on every file write, with a backup |
+| **Memory between chats**: the project's `MEMORY.md` at the start of every run, a switch per project and per chat | **Project rules**: `AGENTS.md`, which outranks memory |
+| **Search**: across all chats (FTS) and inside the open chat, with a jump to the message | **Tables and formulas**: wide tables scroll sideways, LaTeX renders, a formula copies in one tap |
+| **Export**: JSON, Markdown, PDF, `.tex`, `.docx`; a whole project to ZIP and back | **Long answers** collapse; streaming does not jump |
+| **Network on request only**: `fetch_url`, `web_search`; local addresses and redirects blocked | **Voice input**, OCR (Latin only), "New chat" widget |
+| **Background**: an answer arrives after you leave the app; live progress and Stop in the notification | **Theme** system/dark/light, language system/EN/RU |
+
+Full done/next matrix: [`docs/plan.md`](docs/plan.md).
 
 ---
 
-## Install
+## How it works
 
-1. Download `PocketKoan-0.6.0-arm64.apk` from **Releases**, or use Obtainium.
-2. Allow installs from this source (browser or file manager).
-3. Open the app, paste the key, wait for the model list, pick a model.
+```
+Compose UI
+   │ state + events
+ChatViewModel ── AgentLoop ── OpenCodeClient (OkHttp, SSE) ── model provider
+                     │
+                 ToolRegistry ── PathGuard → project folder
+                     │            ├─ files: list / read / write / edit / search / move / copy / delete
+                     │            ├─ run_python (Chaquopy + SymPy, session, timeout)
+                     │            ├─ documents: read_document, create_docx, create_pdf
+                     │            └─ network: fetch_url, web_search
+                     │
+                 Room (projects, chats, messages, attachments, drafts) + filesDir/projects/<id>/
+```
 
-The key is encrypted with an Android Keystore key that cannot be exported and never leaves the
-device. App backup is disabled.
+- History is trimmed by whole turns when it stops fitting the model window.
+- An interrupted tool call is repaired before the next request, so Stop never breaks history.
+- Images are compressed once into `.koan/api/` and reused afterwards.
+- Paths are relative to the project root; edit backups live in `.koan/backup` and are excluded
+  from export.
 
-### Build from source
+More: [`docs/design.md`](docs/design.md), [`docs/api-notes.md`](docs/api-notes.md),
+[`docs/security-plan.md`](docs/security-plan.md).
+
+---
+
+## Screenshots
+
+| Viewer | Settings: chat | Settings: main | Chat info |
+| --- | --- | --- | --- |
+| <img src="docs/screenshots/viewer.png" width="170"> | <img src="docs/screenshots/settings-chat.png" width="170"> | <img src="docs/screenshots/settings.png" width="170"> | <img src="docs/screenshots/info.png" width="170"> |
+
+| Projects | Drawer | Models | Search in chat |
+| --- | --- | --- | --- |
+| <img src="docs/screenshots/projects.png" width="170"> | <img src="docs/screenshots/drawer.png" width="170"> | <img src="docs/screenshots/models.png" width="170"> | <img src="docs/screenshots/search.png" width="170"> |
+
+---
+
+## Privacy and security
+
+- Projects, chats and files live in the app's private storage. No cloud sync, no analytics, no
+  third-party SDKs.
+- Network traffic is the model API plus explicitly invoked `fetch_url` / `web_search`. Local and
+  service addresses are blocked before a socket opens, including on redirects; a lost POST is not
+  retried automatically.
+- The API key is AES-GCM encrypted under a non-exportable Android Keystore key, used only in the
+  `Authorization` header, and never handed to tools or Python.
+- `allowBackup="false"` and `dataExtractionRules` keep the key, projects and chats out of cloud
+  backup and device transfer.
+- **The database is not encrypted at rest.** The private folder is unreadable to other apps, but
+  root or a forensic dump can read it. The app lock hides the chat from someone holding the
+  phone; it does not encrypt the disk, and the settings text says so.
+- The chat is kept out of the recents thumbnail and screenshots by default, with a switch.
+- Python runs with the app's privileges: this is not a sandbox. The trade-off is written down in
+  [`docs/security-plan.md`](docs/security-plan.md).
+
+Report vulnerabilities privately via [`SECURITY.md`](SECURITY.md).
+
+---
+
+## Build
 
 ```bash
 git clone https://github.com/strnb/pocket-koan.git
@@ -167,107 +168,33 @@ JAVA_HOME=/path/to/jdk-17 ./gradlew :app:assembleDebug
 
 APK: `app/build/outputs/apk/debug/app-debug.apk`.
 
-The release build is minified, needs a keystore through environment variables, and Python 3.13
-on the build machine (Chaquopy builds SymPy with pip):
+The release build is minified, needs Python 3.13 on the machine (Chaquopy builds SymPy through
+pip) and a keystore from environment variables:
 
 ```bash
 export POCKETKOAN_KEYSTORE=keystore.jks
 export POCKETKOAN_KEYSTORE_PASSWORD=...
 export POCKETKOAN_KEY_ALIAS=...
 export POCKETKOAN_KEY_PASSWORD=...
-./gradlew :app:assembleRelease -Pabi=arm64-v8a   # omit -Pabi to build both ABIs
+./gradlew :app:assembleRelease -Pabi=arm64-v8a
 ```
 
----
-
-## How it works
-
-```
-Compose UI
-   │  state + events
-ChatViewModel ── AgentLoop ── OpenCodeClient (OkHttp, SSE) ── opencode.ai/inference/go
-                     │
-                 ToolRegistry
-                     ├── PathGuard → project folder
-                     ├── list / read / write
-                     ├── run_python (Chaquopy + SymPy)
-                     └── create_docx / create_pdf
-                     │
-                 Room + filesDir/projects/<id>/
-```
-
-- One process, no local HTTP server.
-- The agent stores every message and tool result; killing the process does not erase the chat.
-- An interrupted tool call is repaired before the next request, so "Stop" never breaks history.
-- History is trimmed by whole turns when it no longer fits the model window.
-- Any path from the model is canonicalised and must stay inside the project folder.
-- Tool output is untrusted data, never instructions.
-
-Details: [`docs/plan.md`](docs/plan.md), [`docs/api-notes.md`](docs/api-notes.md),
-[`docs/design.md`](docs/design.md), [`docs/brand/`](docs/brand/).
-
-### Where files live
-
-- The project working folder is inside the app; that is where the agent writes.
-- Finished documents are copied out with "Save" on the Files screen: by default to
-  `Download/PocketKoan`, or to a folder chosen in Settings.
-- Android 10+ uses MediaStore and needs no permission. On Android 8–9 the app asks for storage
-  access on the first save.
-- "Share" hands the file out through FileProvider, without copying it to external storage.
-
----
-
-## Privacy and security
-
-- Projects, chats and files live in the app's private storage. No cloud sync, no analytics, no
-  third-party SDKs.
-- Network traffic is the model API plus explicitly invoked `web_search` / `fetch_url` tools.
-  Local and service addresses are blocked before a socket opens, including on redirects.
-- The API key is used only in the network layer's `Authorization` header and is never given to
-  tools or Python.
-- On Android 12+, `dataExtractionRules` keeps the key, projects and chats out of cloud backup
-  and device transfer.
-- **The chat database is not encrypted at rest.** It sits in the app's private folder, which
-  another app cannot read, but root access or a forensic dump of the phone can. The app lock
-  hides the chat from someone holding an unlocked phone; it does not encrypt the disk. Say
-  this plainly rather than implying more.
-- **The chat is kept out of the recents thumbnail and screenshots** by default. Settings has a
-  switch, because a formula is sometimes worth a screenshot.
-- This is not a sandbox: Python runs with the app's privileges. The trade-off is described in
-  [`docs/security-plan.md`](docs/security-plan.md).
-
-Report vulnerabilities privately via [`SECURITY.md`](SECURITY.md).
+Gates before a PR: `./gradlew lintDebug testDebugUnitTest assembleDebug`.
 
 ---
 
 ## Roadmap
 
-1. **Math and computation** — ✅ Chaquopy + SymPy, `run_python` with a timeout and network block.
-2. **Documents** — ✅ `.docx` and PDF, built-in preview, save to a chosen folder.
-   Next: document templates and equations as Word objects.
-3. **Daily driver** — write confirmations, context compression, vision, document templates.
-4. **1.0** — device matrix testing, accessibility, R8/baseline profile, signed store releases,
-   complete documentation.
-
----
-
-## Contributing
-
-See [`CONTRIBUTING.md`](CONTRIBUTING.md). Issues and pull requests are welcome; discuss large
-changes in an issue first.
-
-Before a PR:
-
-```bash
-./gradlew lintDebug testDebugUnitTest assembleDebug
-```
+- **Done:** Python and SymPy; Word/PDF documents with preview; attachments and vision across the
+  history; drafts and the queue surviving a restart; diff and undo; memory between chats; access
+  levels; app lock.
+- **Next:** document templates, formulas as Word objects, a device matrix and accessibility,
+  baseline profile and stores.
 
 ---
 
 ## License
 
-MIT — see [`LICENSE`](LICENSE). Third-party components and their licences are listed in
-[`docs/third-party.md`](docs/third-party.md).
+MIT — see [`LICENSE`](LICENSE). Third-party components: [`docs/third-party.md`](docs/third-party.md).
 
-The "Pocket Koan" name and icon are project assets. The name was checked on GitHub and Google
-Play on 2026-12-01: no conflicts. Re-check before a store release.
+"Pocket Koan" and the icon are project assets.
