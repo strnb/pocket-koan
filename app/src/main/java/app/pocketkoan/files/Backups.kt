@@ -107,21 +107,26 @@ object Backups {
         true
     }.getOrDefault(false)
 
+    /** Last millisecond stamp handed out; snapshots must sort strictly newer than it. */
+    private var lastFolderTime = 0L
+
     /**
      * New, empty timestamped folder for a snapshot. Two snapshots taken in the same
      * millisecond (a fast restore, or two files written together) used to pick the same
      * name; the second `copyTo(overwrite = false)` then failed and the snapshot was lost.
-     * Bumping the stamp by a millisecond keeps every snapshot and its sort order intact.
-     * Caller must hold [stamp]'s monitor, since SimpleDateFormat is not thread-safe.
+     * The stamp is bumped by a millisecond for each new folder and never reuses a time
+     * slot whose old folder was already pruned: a folder with an earlier name than the
+     * three kept copies was immediately deleted by the prune right after its snapshot.
      */
     private fun newSnapshotFolder(root: File): File {
         val backups = backupDir(root)
         backups.mkdirs()
         synchronized(stamp) {
-            var time = System.currentTimeMillis()
+            var time = maxOf(System.currentTimeMillis(), lastFolderTime + 1)
             while (true) {
                 val folder = File(backups, stamp.format(Date(time)))
                 if (!folder.exists()) {
+                    lastFolderTime = time
                     folder.mkdirs()
                     return folder
                 }
