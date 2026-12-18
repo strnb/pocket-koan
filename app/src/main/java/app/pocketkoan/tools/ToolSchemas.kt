@@ -122,14 +122,11 @@ internal fun buildToolSchemas(
         tool(
             name = "move_file",
             description = "Move or rename a file inside the project. Fails if the target " +
-                "exists unless overwrite=true. Directories and .koan targets are refused.",
+                "already exists (delete it first or choose another name, so undo can always " +
+                "restore the source). Directories and .koan targets are refused.",
             properties = buildJsonObject {
                 put("from", prop("string", "Current file path relative to the project root."))
                 put("to", prop("string", "New file path relative to the project root."))
-                put(
-                    "overwrite",
-                    prop("boolean", "Replace the target when it exists. Defaults to false."),
-                )
             },
             required = listOf("from", "to"),
         ),
@@ -182,6 +179,7 @@ internal fun buildToolSchemas(
                     "its output. Use it for every non-trivial calculation: solving " +
                     "equations, calculus, linear algebra, number theory, statistics, " +
                     "cryptography arithmetic, and verifying a result you already have. " +
+                    "It runs inside the app process and is not a security sandbox. " +
                     "The namespace persists per session, so a variable defined in one " +
                     "call is still there in the next; pass session=\"new\" to start " +
                     "clean. Working directory is the project folder. Output over 32 000 " +

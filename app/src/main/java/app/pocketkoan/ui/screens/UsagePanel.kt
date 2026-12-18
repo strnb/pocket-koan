@@ -84,10 +84,12 @@ internal fun UsagePanel(
 private fun UsageBar(label: String, meter: UsageMeter?) {
     val percent = meter?.percent ?: 0
     val limited = meter?.status == "rate-limited" || percent >= 100
-    val barColor = when {
-        limited -> MaterialTheme.colorScheme.error
-        percent >= 80 -> Color(0xFFE0A05A)
-        else -> MaterialTheme.colorScheme.primary
+    val barColor = if (limited) {
+        MaterialTheme.colorScheme.error
+    } else {
+        // No hard-coded amber: on the light track it was 2:1. The theme's primary keeps
+        // enough contrast in both palettes.
+        MaterialTheme.colorScheme.primary
     }
     Column(Modifier.padding(vertical = 4.dp)) {
         Row(

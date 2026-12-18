@@ -112,7 +112,7 @@ class ProjectArchive {
 
         var totalBytes = 0L
         for ((path, file) in files) {
-            if (isUnsafePath(path) || !file.isFile) continue
+            if (isUnsafePath(path) || isInternal(path) || !file.isFile) continue
             if (file.length() > MAX_FILE_BYTES) continue
             if (totalBytes + file.length() > MAX_BYTES) continue
             val source = runCatching { file.inputStream() }.getOrNull() ?: continue
@@ -204,6 +204,9 @@ class ProjectArchive {
                     name.startsWith(FILES_PREFIX) -> {
                         val relative = name.removePrefix(FILES_PREFIX)
                         if (isUnsafePath(relative)) return Result.Failed(Reason.UNSAFE_PATH)
+                        // Backups, undo markers and scratch belong to the app on this device.
+                        // Importing them from an archive could plant forged snapshots.
+                        if (isInternal(relative)) continue
                         if (files.size >= MAX_FILES) return Result.Failed(Reason.TOO_LARGE)
                         files[relative] = bytes
                     }
@@ -250,6 +253,12 @@ class ProjectArchive {
             path.contains('\\') ||
             path.contains(':') ||
             path.contains('\u0000')
+
+    /** The app's own hidden folder (`.koan`) is never part of an exported or imported project. */
+    private fun isInternal(path: String): Boolean {
+        val normalized = path.trimStart('/')
+        return normalized == ".koan" || normalized.startsWith(".koan/")
+    }
 
     /** Counts streamed bytes without buffering the file. */
     private class CountingOutputStream(private val sink: OutputStream) : OutputStream() {

@@ -166,6 +166,12 @@ class OpenCodeClient(
                     val parsed = runCatching { parseChunk(event) }.getOrNull() ?: continue
                     emit(parsed)
                 }
+                // Servers that close after the last `data:` line without the usual blank
+                // separator left the final event (finish reason, usage or last words) in
+                // the parser. Flush it so a cut answer is not stored as a complete one.
+                parser.flush()?.takeIf { it != "[DONE]" }?.let { tail ->
+                    runCatching { parseChunk(tail) }.getOrNull()?.let { emit(it) }
+                }
             }
         } finally {
             activeCalls.remove(sessionId, call)
@@ -243,6 +249,11 @@ class OpenCodeClient(
                     }
                     parsed.forEach { emit(it) }
                 }
+                // Same for the adapter path: deliver what the parser still holds when the
+                // stream ended without a trailing blank line.
+                parser.flush()?.takeIf { it != "[DONE]" }?.let { tail ->
+                    runCatching { adapter.parse(tail) }.getOrNull()?.forEach { emit(it) }
+                }
             }
         } finally {
             activeCalls.remove(sessionId, call)
@@ -309,7 +320,9 @@ class OpenCodeClient(
         if (eof.message?.contains("limit is") == true) {
             throw IllegalStateException("SSE line is too long")
         }
-        null
+        // A server that closes right after the last chunk may omit the final newline.
+        // readUtf8LineStrict refuses to return it; readUtf8Line takes what is left.
+        if (source.exhausted()) null else source.readUtf8Line()
     }
 
     private fun okhttp3.Response.readCapped(limit: Int): String {

@@ -56,6 +56,7 @@
     <string name="error_no_key">Ключ API не найден. Откройте настройки.</string>
     <string name="error_no_model">Выберите модель в настройках.</string>
     <string name="error_empty_response">Модель вернула пустой ответ. Отправьте ещё раз или смените модель.</string>
+    <string name="error_tools_off_in_chat">Модель попыталась вызвать инструмент, но в «Чате» инструментов нет. Переключитесь на «Работу» или повторите.</string>
     <string name="error_empty_models">Ключ принят, но доступных моделей для него нет.</string>
     <string name="models_title">Модели</string>
     <string name="models_search">Поиск моделей</string>
@@ -152,6 +153,8 @@
     <string name="attachment_failed">Не удалось добавить %1$s</string>
     <string name="attachment_too_big">%1$s больше 20 МБ</string>
     <string name="attachment_note">Приложенный файл: %1$s (%2$s). Остальное при необходимости открой через read_file.</string>
+    <string name="attachment_note_chat">Приложенный файл: %1$s (%2$s). Содержимое в этом чате не приводится.</string>
+    <string name="attachment_note_chat_excerpt">Приложенный файл: %1$s (%2$s). Начало его текста:</string>
     <string name="attachment_image_note">Приложенное изображение: %1$s</string>
     <string name="attachment_image_no_vision">Эта модель не видит изображения: попроси пользователя описать его или смени модель с поддержкой картинок.</string>    <string name="files_working_title">Рабочие файлы</string>
     <string name="files_working_hint">%1$d черновиков, которые агент использовал по пути.</string>
@@ -276,9 +279,16 @@
     <string name="chat_info_context_value">%1$s из %2$s</string>
     <string name="settings_key_add">Добавить ключ</string>
     <string name="voice_permission">Для диктовки нужен доступ к микрофону. Разрешите его в настройках Android.</string>
-    <string name="voice_unavailable">Речь не распознана. Проверьте, что диктовка работает на устройстве.</string>    <string name="mode_plan">План</string>
+    <string name="voice_unavailable">Речь не распознана. Проверьте, что диктовка работает на устройстве.</string>    <string name="mode_chat">Чат</string>
+    <string name="mode_work">Работа</string>
+    <string name="mode_plan">План</string>
     <string name="mode_build">Сборка</string>
-    <string name="chat_rules_active">AGENTS.md</string>
+    <string name="chat_info_rules_active">Правила проекта: AGENTS.md действует</string>
+    <string name="queued_mode_chat">Чат</string>
+    <string name="queued_mode_plan">Работа · План</string>
+    <string name="queued_mode_build">Работа · Сборка</string>
+    <string name="queued_more">+%1$d ещё</string>
+    <string name="chat_queue_remove">Убрать из очереди</string>
     <string name="chat_model_changed">Модель: %1$s</string>
     <string name="skills_title">Скиллы</string>
     <string name="skills_empty">Скиллов пока нет. Добавьте Markdown-файл в папку skills.</string>
@@ -293,6 +303,7 @@
     <string name="tool_access_read_hint">Показывает список и читает файлы проекта, показывает сведения о картинках. Без записи и Python.</string>
     <string name="tool_access_project_hint">Пишет и правит файлы внутри проекта, запускает Python, создаёт Word и PDF. Файлы вне проекта по-прежнему недоступны.</string>
     <string name="tool_access_full_hint">Добавляет удаление и перемещение файлов внутри проекта. Единственный уровень, на котором можно потерять данные.</string>
+    <string name="tool_access_work_only_hint">Действует в «Работе». В «Чате» инструментов нет: только ответы по знаниям модели и вложениям.</string>
     <string name="chat_run_interrupted">Ответ не сохранился: прогон остановился до ответа.</string>
     <string name="chat_run_stopped">Остановлено. Отправь сообщение или повтори.</string>
     <string name="notif_running">%1$s · %2$s</string>
@@ -332,7 +343,6 @@
 
     <string name="save_failed">Не удалось сохранить файл</string>
     <string name="share_failed">Не удалось подготовить чат. Вернись назад и попробуй снова.</string>
-    <string name="chat_continue_hint">Продолжи с прошлого раза</string>
 
     <string name="change_show">Изменения</string>
     <string name="change_title">Что изменилось</string>
@@ -350,7 +360,7 @@
     <string name="formula_none">В этом ответе нет формул</string>
     <string name="message_formulas">Формулы</string>
 
-    <string name="chat_expand">Показать весь ответ</string>
+    <string name="chat_expand">Показать полностью</string>
     <string name="chat_collapse">Свернуть</string>
 
     <string name="chat_search_title">Поиск в этом чате</string>

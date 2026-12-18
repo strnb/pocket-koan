@@ -261,7 +261,12 @@ fun OnboardingScreen(container: AppContainer, onDone: () -> Unit) {
             modifier = Modifier.fillMaxWidth(),
         ) {
             if (busy) {
-                CircularProgressIndicator(modifier = Modifier.height(18.dp), strokeWidth = 2.dp)
+                CircularProgressIndicator(
+                    modifier = Modifier.size(18.dp),
+                    strokeWidth = 2.dp,
+                    // Primary on the primary button is 1:1: the busy state was invisible.
+                    color = MaterialTheme.colorScheme.onPrimary,
+                )
             } else {
                 Text(stringResource(R.string.onboarding_check))
             }

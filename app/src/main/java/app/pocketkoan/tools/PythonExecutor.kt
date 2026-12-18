@@ -6,8 +6,10 @@ import com.chaquo.python.android.AndroidPlatform
 import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -109,35 +111,60 @@ class ChaquopyExecutor(private val context: Context) : PythonExecutor {
                 startOnce()
                 val scope = cwd?.absolutePath ?: workdir.absolutePath
                 val raw = coroutineScope {
-                    val call = async(Dispatchers.IO) {
-                        Python.getInstance()
-                            .getModule("koan_runner")
-                            .callAttr(
-                                "run",
-                                code,
-                                workdir.absolutePath,
-                                seconds.toDouble(),
-                                cwd?.absolutePath ?: "",
-                                session,
-                                progressFile?.absolutePath ?: "",
-                            )
-                            .toString()
+                    // The Chaquopy call is blocking native work, so coroutine cancellation
+                    // alone never reaches it: Python kept burning CPU for up to five minutes
+                    // after Stop. A watcher coroutine is cancelled at once with the scope;
+                    // its finally asks the Python worker thread to stop via an async
+                    // exception, so the run returns early instead of running to its limit.
+                    val token = java.util.UUID.randomUUID().toString()
+                    val finished = java.util.concurrent.atomic.AtomicBoolean(false)
+                    val watcher = launch {
+                        try {
+                            kotlinx.coroutines.awaitCancellation()
+                        } finally {
+                            if (!finished.get()) {
+                                runCatching {
+                                    Python.getInstance()
+                                        .getModule("koan_runner")
+                                        .callAttr("cancel", token)
+                                }
+                            }
+                        }
                     }
-                    var last = ""
-                    while (!call.isCompleted) {
-                        delay(PROGRESS_POLL_MS)
-                        val line = newestLine(progressFile) ?: continue
-                        if (line == last) continue
-                        last = line
-                        onProgress(line)
-                        PythonExecutor.publishProgress(scope, line)
+                    try {
+                        val call = async(Dispatchers.IO) {
+                            Python.getInstance()
+                                .getModule("koan_runner")
+                                .callAttr(
+                                    "run",
+                                    code,
+                                    workdir.absolutePath,
+                                    seconds.toDouble(),
+                                    cwd?.absolutePath ?: "",
+                                    session,
+                                    progressFile?.absolutePath ?: "",
+                                    token,
+                                )
+                                .toString()
+                        }
+                        var last = ""
+                        while (!call.isCompleted) {
+                            delay(PROGRESS_POLL_MS)
+                            val line = newestLine(progressFile) ?: continue
+                            if (line == last) continue
+                            last = line
+                            onProgress(line)
+                            PythonExecutor.publishProgress(scope, line)
+                        }
+                        // Catch a line printed just before the process ended.
+                        newestLine(progressFile)?.takeIf { it != last }?.let { line ->
+                            onProgress(line)
+                            PythonExecutor.publishProgress(scope, line)
+                        }
+                        call.await().also { finished.set(true) }
+                    } finally {
+                        watcher.cancel()
                     }
-                    // Catch a line printed just before the process ended.
-                    newestLine(progressFile)?.takeIf { it != last }?.let { line ->
-                        onProgress(line)
-                        PythonExecutor.publishProgress(scope, line)
-                    }
-                    call.await()
                 }
                 parse(raw, session)
             }

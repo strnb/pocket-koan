@@ -11,11 +11,16 @@ import java.util.Locale
  * Each snapshot lives in its own timestamped folder and keeps the file's relative path, so
  * `docs/report.md` and `notes/report.md` never collide. The relative path is also what makes
  * an undo deterministic: it is taken from the tool's `path` argument, which already passed
- * [app.pocketkoan.tools.PathGuard], never from text the model wrote in its output.
+ * [app.pocketkoan.tools.PathGuard], never from text the model wrote in its output. Files the
+ * agent created from scratch have no previous version; a zero-byte marker under `.created`
+ * records them instead, so undo deletes the file rather than restoring an older copy.
  */
 object Backups {
 
     const val DIR = ".koan/backup"
+
+    /** Zero-byte markers for files the agent created live here, outside timestamped snapshots. */
+    const val CREATED_DIR = ".created"
 
     /** A snapshot older than this is not offered for undo; the folder is not swept. */
     private const val MAX_UNDO_BYTES = 1L * 1024 * 1024
@@ -31,14 +36,82 @@ object Backups {
 
     fun backupDir(root: File): File = File(root, DIR)
 
+    /** Path of canonical [target] relative to canonical [base], or null when outside it. */
+    private fun relativeInside(base: File, target: File): String? {
+        val prefix = base.path + File.separator
+        return if (target.path.startsWith(prefix)) target.path.removePrefix(prefix) else null
+    }
+
+    /** Canonical [relativePath] under [root], or null when it would escape the project. */
+    private fun projectTarget(root: File, relativePath: String): File? = runCatching {
+        val base = root.canonicalFile
+        val target = File(base, relativePath).canonicalFile
+        target.takeIf { relativeInside(base, it) != null }
+    }.getOrNull()
+
+    /** Canonical `.created` folder inside the backup folder, or null if it escapes it. */
+    private fun createdBase(root: File): File? = runCatching {
+        val backup = backupDir(root).canonicalFile
+        val created = File(backup, CREATED_DIR).canonicalFile
+        created.takeIf { relativeInside(backup, it) != null }
+    }.getOrNull()
+
+    /** Canonical marker path for [relativePath], contained in the `.created` folder. */
+    private fun markerPath(root: File, relativePath: String): File? = runCatching {
+        val base = createdBase(root) ?: return null
+        val marker = File(base, relativePath).canonicalFile
+        marker.takeIf { relativeInside(base, it) != null }
+    }.getOrNull()
+
+    private fun createdMarker(root: File, relativePath: String): File? =
+        markerPath(root, relativePath)?.takeIf { it.isFile }
+
+    /** Timestamped snapshot folders; the `.created` marker folder is not one of them. */
+    private fun snapshotFolders(root: File): List<File> =
+        backupDir(root).listFiles()
+            ?.filter { it.isDirectory && it.name != CREATED_DIR }
+            .orEmpty()
+
+    /** Deletes the marker for [relativePath], if any, and its now-empty folders. */
+    private fun clearCreatedMarker(root: File, relativePath: String) {
+        runCatching {
+            val base = createdBase(root) ?: return
+            val marker = markerPath(root, relativePath)?.takeIf { it.isFile } ?: return
+            if (!marker.delete()) return
+            pruneEmptyDirs(marker.parentFile, base)
+            // The marker folder itself is noise once the last marker is gone.
+            if (base.listFiles()?.isEmpty() == true) base.delete()
+        }
+    }
+
+    /** Deletes empty folders from [dir] up to [stop] (exclusive); stops at the first non-empty. */
+    private fun pruneEmptyDirs(dir: File?, stop: File) {
+        var current = dir ?: return
+        while (current.path.startsWith(stop.path + File.separator)) {
+            if (!current.delete()) return
+            current = current.parentFile ?: return
+        }
+    }
+
+    /**
+     * Records that [file] did not exist before the agent created it, so undo deletes it.
+     * The marker is a zero-byte file under `.koan/backup/.created`. Returns false for a
+     * file outside [root] or when the marker could not be written.
+     */
+    fun markCreated(root: File, file: File): Boolean = runCatching {
+        val base = root.canonicalFile
+        val relative = relativeInside(base, file.canonicalFile) ?: return false
+        val marker = markerPath(root, relative) ?: return false
+        marker.parentFile?.mkdirs()
+        marker.writeBytes(ByteArray(0))
+        true
+    }.getOrDefault(false)
+
     /** Copies [file] into a new timestamped snapshot folder. Returns the copy, if any. */
     fun snapshot(root: File, file: File): File? = runCatching {
         if (!file.isFile) return null
         val base = root.canonicalFile
-        val target = file.canonicalFile
-        val prefix = base.path + File.separator
-        if (!target.path.startsWith(prefix)) return null
-        val relative = target.path.removePrefix(prefix)
+        val relative = relativeInside(base, file.canonicalFile) ?: return null
 
         val folder = File(backupDir(root), stamp.format(Date()))
         val copy = File(folder, relative)
@@ -47,6 +120,8 @@ object Backups {
         // Keep the folder bounded: an agent that rewrites one file every step would
         // otherwise leave a full copy per step for the life of the project.
         prune(root, relative)
+        // A real snapshot supersedes "created by the agent": undo restores, not deletes.
+        clearCreatedMarker(root, relative)
         copy
     }.getOrNull()
 
@@ -60,8 +135,7 @@ object Backups {
         // A future caller may pass a path it did not take from PathGuard; keep the lookup
         // inside the backup folder even then.
         val base = runCatching { dir.canonicalFile }.getOrNull() ?: return null
-        val folders = dir.listFiles()?.filter { it.isDirectory }.orEmpty()
-        return folders
+        return snapshotFolders(root)
             .sortedByDescending { it.name }
             .mapNotNull { folder -> runCatching { File(folder, relativePath).canonicalFile }.getOrNull() }
             .filter { it.path.startsWith(base.path + File.separator) }
@@ -70,38 +144,56 @@ object Backups {
 
     /**
      * Puts the newest snapshot back and snapshots the current state first, so an undo can
-     * itself be undone. The caller resolves and validates [relativePath]; this function only
-     * touches files under the project root.
+     * itself be undone. Without a snapshot, a created marker (see [markCreated]) deletes
+     * the file the agent created instead. The caller resolves and validates [relativePath];
+     * this function only touches files under the project root and its backup folder.
      */
     fun restore(root: File, relativePath: String): Boolean = runCatching {
         val base = root.canonicalFile
-        val target = File(base, relativePath).canonicalFile
-        val prefix = base.path + File.separator
-        if (!target.path.startsWith(prefix)) return false
+        val target = projectTarget(root, relativePath) ?: return false
 
-        val snapshot = latest(root, relativePath) ?: return false
-        if (target.isFile) snapshot(root, target)
-        target.parentFile?.mkdirs()
-        // Copy, not move: an undo that can be undone is worth a few kilobytes.
-        snapshot.copyTo(target, overwrite = true)
+        val saved = latest(root, relativePath)
+        if (saved != null) {
+            // A real snapshot always wins over a created marker.
+            if (target.isFile) snapshot(root, target)
+            target.parentFile?.mkdirs()
+            // Copy, not move: an undo that can be undone is worth a few kilobytes.
+            saved.copyTo(target, overwrite = true)
+            clearCreatedMarker(root, relativePath)
+            return true
+        }
+
+        // No snapshot: the agent created this file, so undo removes it.
+        if (createdMarker(root, relativePath) == null) return false
+        if (!target.isFile) {
+            // The created file is already gone; drop the stale marker.
+            clearCreatedMarker(root, relativePath)
+            return false
+        }
+        if (!target.delete()) return false
+        clearCreatedMarker(root, relativePath)
+        pruneEmptyDirs(target.parentFile, base)
         true
     }.getOrDefault(false)
 
-    /** True when a readable snapshot exists, so the UI can hide a dead undo button. */
-    fun canRestore(root: File, relativePath: String): Boolean = latest(root, relativePath) != null
+    /** True when undo can act: a readable snapshot exists, or a created file is still there. */
+    fun canRestore(root: File, relativePath: String): Boolean {
+        if (latest(root, relativePath) != null) return true
+        if (createdMarker(root, relativePath) == null) return false
+        return projectTarget(root, relativePath)?.isFile == true
+    }
 
     /**
-     * Every project-relative path that has at least one snapshot. One directory listing for
-     * a whole tool group, instead of one per card.
+     * Every project-relative path that has a snapshot or was created by the agent. One
+     * directory listing for a whole tool group, instead of one per card.
      */
     fun snapshottedPaths(root: File): Set<String> {
-        val dir = backupDir(root)
-        val folders = dir.listFiles()?.filter { it.isDirectory }?.sortedByDescending { it.name }
-            ?: return emptySet()
         val paths = LinkedHashSet<String>()
-        for (folder in folders) {
+        for (folder in snapshotFolders(root).sortedByDescending { it.name }) {
             collectFiles(folder, folder, paths)
         }
+        val created = createdBase(root)
+        if (created != null && created.isDirectory) collectFiles(created, created, paths)
         return paths
     }
 
@@ -121,8 +213,9 @@ object Backups {
      * this, an agent rewriting the same report twenty times leaves twenty full copies.
      */
     fun prune(root: File, relativePath: String? = null) {
-        val dir = backupDir(root)
-        val folders = dir.listFiles()?.filter { it.isDirectory } ?: return
+        // Only timestamped snapshot folders are pruned; created markers are not snapshots.
+        val folders = snapshotFolders(root)
+        if (folders.isEmpty()) return
         val cutoff = System.currentTimeMillis() - MAX_AGE_DAYS * 24 * 60 * 60 * 1000
 
         // Age first: a stale folder goes whatever it holds.

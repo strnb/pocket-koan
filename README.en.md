@@ -29,7 +29,7 @@ or remote workspace.
 ## Download
 
 **[Latest release →](https://github.com/strnb/pocket-koan/releases/latest)** ·
-`PocketKoan-0.6.0-arm64.apk` — 56.1 MB, signed, SHA-256 next to the file.
+`PocketKoan-0.7.0-arm64.apk` — 56.1 MB, signed, SHA-256 next to the file.
 
 [![Get it on Obtainium](docs/brand/badge_obtainium.png)](obtainium://add/https://github.com/strnb/pocket-koan)
 
@@ -45,7 +45,7 @@ with `-Pabi=x86_64`.
 Chrome warns about every `.apk` download and Play Protect about any app Google has not seen in
 Play. That is not a sign of a bad file. Verifiability beats silence: the APK is built from a tag
 in this repository, every release is signed with the same `CN=Pocket Koan` key, and a SHA-256 is
-published next to it. Check with `sha256sum PocketKoan-0.6.0-arm64.apk`.
+published next to it. Check with `sha256sum PocketKoan-0.7.0-arm64.apk`.
 
 </details>
 
@@ -65,16 +65,24 @@ Python on the device.
 - **Tool output is data, not orders.** Text inside a page or a file cannot rewrite the agent's
   rules.
 
-### What is new in 0.6.0
+### What is new in 0.7.0
 
-- **Attachments belong to the message.** Photos and documents are part of the message row, so
-  vision works on retry, on edit and after a restart — not just on the newest turn. The model
-  sees the whole image history within a budget.
-- **Drafts and the queue live in the database.** Unsent text, files, and messages sent while an
-  answer was streaming survive a process death.
-- **A model that cannot see images asks first.** Another model, on-device text recognition, or
-  send anyway — the photos stay in the draft until you decide.
-- **Photo editor.** Crop, rotate, mirror. The result is a new file with no GPS or EXIF.
+- **Chat and Work modes.** Chat answers from the model's knowledge, the conversation and
+  attachments and is offered no tools at all: no files, no Python, no network. Work runs
+  the agent; Plan and Build remain its secondary switch, and Plan is now read-only —
+  `run_python` is gone from it. The queue remembers each message's mode, and retry/edit
+  follow the mode currently visible on screen.
+- **One compact switch above the composer.** The model chip on the left, Chat | Work on
+  the right, and Plan | Build appearing only in Work. On a narrow screen or at large
+  fonts it stacks into rows; the light theme adds an outline and accent. Animations
+  follow the system animator scale and the "extra animations" switch.
+- **Only long questions collapse.** Model answers are always shown in full; user
+  messages longer than 12 rendered lines offer Show more.
+- **Reliable queue, drafts and undo.** The queue is written atomically and restarts itself
+  after process death; drafts no longer resurrect after sending or get lost when typing
+  early. Undo works for moves and newly created files, and `move_file` refuses to
+  overwrite. The agent cannot write `AGENTS.md` or `.koan`, Stop interrupts Python's
+  `time.sleep`, and a cut stream no longer loses its last event.
 
 ---
 
@@ -88,7 +96,7 @@ Python on the device.
 | **Attachments**: 10 photos, 12 files, 20 MB each; one limit for gallery, queue and request | **Diff and undo**: "Changes" and "Undo" on every file write, with a backup |
 | **Memory between chats**: the project's `MEMORY.md` at the start of every run, a switch per project and per chat | **Project rules**: `AGENTS.md`, which outranks memory |
 | **Search**: across all chats (FTS) and inside the open chat, with a jump to the message | **Tables and formulas**: wide tables scroll sideways, LaTeX renders, a formula copies in one tap |
-| **Export**: JSON, Markdown, PDF, `.tex`, `.docx`; a whole project to ZIP and back | **Long answers** collapse; streaming does not jump |
+| **Export**: JSON, Markdown, PDF, `.tex`, `.docx`; a whole project to ZIP and back | **Model answers** never collapse; long user messages do after 12 lines; streaming does not jump |
 | **Network on request only**: `fetch_url`, `web_search`; local addresses and redirects blocked | **Voice input**, OCR (Latin only), "New chat" widget |
 | **Background**: an answer arrives after you leave the app; live progress and Stop in the notification | **Theme** system/dark/light, language system/EN/RU |
 
@@ -142,16 +150,17 @@ More: [`docs/design.md`](docs/design.md), [`docs/api-notes.md`](docs/api-notes.m
 - Network traffic is the model API plus explicitly invoked `fetch_url` / `web_search`. Local and
   service addresses are blocked before a socket opens, including on redirects; a lost POST is not
   retried automatically.
-- The API key is AES-GCM encrypted under a non-exportable Android Keystore key, used only in the
-  `Authorization` header, and never handed to tools or Python.
+- The API key is AES-GCM encrypted under a non-exportable Android Keystore key and used only in
+  the `Authorization` header.
 - `allowBackup="false"` and `dataExtractionRules` keep the key, projects and chats out of cloud
   backup and device transfer.
 - **The database is not encrypted at rest.** The private folder is unreadable to other apps, but
   root or a forensic dump can read it. The app lock hides the chat from someone holding the
   phone; it does not encrypt the disk, and the settings text says so.
 - The chat is kept out of the recents thumbnail and screenshots by default, with a switch.
-- Python runs with the app's privileges: this is not a sandbox. The trade-off is written down in
-  [`docs/security-plan.md`](docs/security-plan.md).
+- Python runs with the app's privileges: this is not a sandbox, and code in the app process
+  is not isolated from the app's other data. The trade-off and limits are written down in
+  [`docs/security-plan.md`](docs/security-plan.md); Chat offers no tools and no Python at all.
 
 Report vulnerabilities privately via [`SECURITY.md`](SECURITY.md).
 
@@ -185,9 +194,9 @@ Gates before a PR: `./gradlew lintDebug testDebugUnitTest assembleDebug`.
 
 ## Roadmap
 
-- **Done:** Python and SymPy; Word/PDF documents with preview; attachments and vision across the
-  history; drafts and the queue surviving a restart; diff and undo; memory between chats; access
-  levels; app lock.
+- **Done:** Chat and Work modes; Python and SymPy; Word/PDF documents with preview; attachments
+  and vision across the history; drafts and the queue surviving a restart; diff and undo;
+  memory between chats; access levels; app lock.
 - **Next:** document templates, formulas as Word objects, a device matrix and accessibility,
   baseline profile and stores.
 

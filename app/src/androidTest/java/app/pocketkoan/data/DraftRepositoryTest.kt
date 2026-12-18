@@ -7,6 +7,8 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import app.pocketkoan.data.db.PocketDatabase
 import app.pocketkoan.files.StoredAttachment
 import com.google.common.truth.Truth.assertThat
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -110,6 +112,64 @@ class DraftRepositoryTest {
 
         assertThat(drafts.get(chatId)!!.text).isEqualTo("second")
         assertThat(drafts.count()).isEqualTo(1)
+    }
+
+    @Test
+    fun fireAndForgetSubmitWritesToTheRealDatabase() = runBlocking {
+        drafts.submit(
+            chatId,
+            "typed just before leaving",
+            listOf(stored("uploads/a.jpg", order = 0)),
+        )
+
+        val loaded = drafts.get(chatId)!!
+        assertThat(loaded.text).isEqualTo("typed just before leaving")
+        assertThat(loaded.attachments.single().relativePath).isEqualTo("uploads/a.jpg")
+    }
+
+    @Test
+    fun clearAllDropsAStaleEpochSaveFromALiveScreen() = runBlocking {
+        drafts.save(chatId, "old", emptyList())
+        val staleEpoch = drafts.epoch()
+
+        drafts.clearAll()
+        drafts.submit(chatId, "old", emptyList(), staleEpoch)
+        assertThat(drafts.get(chatId)).isNull()
+
+        drafts.submit(chatId, "new", emptyList(), drafts.epoch())
+        assertThat(drafts.get(chatId)!!.text).isEqualTo("new")
+    }
+
+    @Test
+    fun clearAllNotifiesLiveDraftHolders() = runBlocking {
+        val notified = async(start = CoroutineStart.UNDISPATCHED) { drafts.clearedAll.first() }
+        drafts.save(chatId, "draft", emptyList())
+
+        drafts.clearAll()
+
+        notified.await()
+        assertThat(drafts.count()).isEqualTo(0)
+    }
+
+    @Test
+    fun sentDraftCleanupKeepsTextTypedAfterSend() = runBlocking {
+        drafts.save(chatId, "sent", emptyList())
+        val sentAt = drafts.ticket()
+
+        drafts.submit(chatId, "next draft", emptyList())
+        drafts.clearIfNotSavedSince(chatId, sentAt)
+
+        assertThat(drafts.get(chatId)!!.text).isEqualTo("next draft")
+    }
+
+    @Test
+    fun sentDraftCleanupRemovesTheConsumedDraftIncludingAnOlderEditedRow() = runBlocking {
+        drafts.save(chatId, "stored before the last edit", emptyList())
+        val sentAt = drafts.ticket()
+
+        drafts.clearIfNotSavedSince(chatId, sentAt)
+
+        assertThat(drafts.get(chatId)).isNull()
     }
 
     private fun stored(path: String, order: Int) = StoredAttachment(

@@ -85,6 +85,18 @@ _SESSIONS = {}
 _AVAILABLE_MODULES = None
 _LOCK = threading.Lock()
 _MODULES_LOCK = threading.Lock()
+# Cancellation: the UI thread signals the current run and injects an exception into its
+# worker. The event is what actually wakes a sleeping or looping run promptly.
+_STATE_LOCK = threading.Lock()
+_RUNNING = {}
+_CANCELLED = set()
+_CANCEL_EVENT = threading.Event()
+_REAL_SLEEP = time.sleep
+CANCELLED_MESSAGE = "CancelledError: stopped by the user"
+
+
+class _Cancelled(BaseException):
+    """User-requested stop; BaseException so ``except Exception`` cannot swallow it."""
 
 
 class _Timeout(BaseException):
@@ -171,7 +183,29 @@ class _ImportBlocker:
         return any(name == module or name.startswith(module + ".") for module in BLOCKED_MODULES)
 
 
-def _install_guards():
+def _install_guards(cancel_event=None):
+    """Blocks the obvious escapes and makes time.sleep interruptible by Stop.
+
+    A thread blocked in the real time.sleep ignores Python async exceptions until it
+    returns, so a cancelled run used to keep sleeping for up to 300 s. The replacement
+    waits on the per-run cancel event in the same call and raises as soon as Stop sets it.
+    """
+    event = cancel_event if cancel_event is not None else threading.Event()
+
+    def _sleep(seconds):
+        try:
+            delay = float(seconds)
+        except (TypeError, ValueError):
+            return _REAL_SLEEP(seconds)
+        if delay < 0:
+            raise ValueError("sleep length must be non-negative")
+        if delay != delay:  # NaN, same outcome as the real sleep
+            raise ValueError("Invalid value NaN (not a number)")
+        if event.wait(delay):
+            raise _Cancelled()
+
+    time.sleep = _sleep
+
     # Drop whatever was imported before the guard went in, then block future imports.
     for name in list(sys.modules):
         if any(name == m or name.startswith(m + ".") for m in BLOCKED_MODULES):
@@ -230,7 +264,7 @@ def _install_guards():
         pass
 
 
-def _make_tracer(deadline):
+def _make_tracer(deadline, cancel_event=None):
     """Cooperative watchdog: checks the clock every few hundred line events."""
     counter = [0]
 
@@ -239,6 +273,8 @@ def _make_tracer(deadline):
             counter[0] += 1
             if counter[0] >= 200:
                 counter[0] = 0
+                if cancel_event is not None and cancel_event.is_set():
+                    raise _Cancelled()
                 if time.monotonic() > deadline:
                     raise _Timeout(TIMEOUT_MESSAGE)
                 if _peak_memory_exceeded():
@@ -273,25 +309,68 @@ def _watchdog(thread_id, done, deadline):
         pass
 
 
-def _execute(code, namespace, deadline, capture_out, capture_err, state, ready):
+def cancel(token):
+    """Stops the run registered under `token` as soon as Python reaches bytecode.
+
+    Called from another thread (the Kotlin Stop path). The async exception cannot cut
+    a C call that never returns to bytecode, but it unblocks `time.sleep` and loops as
+    soon as they hand control back. A token cancelled just before its worker registered
+    is remembered and stops it before any user code runs.
+    """
+    token = str(token or "")
+    if not token:
+        return False
+    with _STATE_LOCK:
+        entry = _RUNNING.get(token)
+        if entry is None:
+            _CANCELLED.add(token)
+            return True
+        thread_id, state = entry
+    state["cancelled"] = True
+    try:
+        _CANCEL_EVENT.set()
+        _raise_async_timeout(thread_id)
+    except Exception:
+        return False
+    return True
+
+
+def _execute(code, namespace, deadline, capture_out, capture_err, state, ready, token, cancel_event):
     sys.stdout = capture_out
     sys.stderr = capture_err
-    sys.settrace(_make_tracer(deadline))
-    ready.set()
+    sys.settrace(_make_tracer(deadline, cancel_event))
     try:
+        if token:
+            with _STATE_LOCK:
+                _RUNNING[token] = (threading.get_ident(), state)
+                cancelled = token in _CANCELLED
+            ready.set()
+            if cancelled:
+                state["cancelled"] = True
+                state["error"] = CANCELLED_MESSAGE
+                return
+        else:
+            ready.set()
         exec(compile(code, "<run_python>", "exec"), namespace)
     except _Timeout:
-        state["error"] = TIMEOUT_MESSAGE
+        state["error"] = CANCELLED_MESSAGE if state.get("cancelled") else TIMEOUT_MESSAGE
     except TimeoutError:
-        if time.monotonic() >= deadline:
+        if state.get("cancelled"):
+            state["error"] = CANCELLED_MESSAGE
+        elif time.monotonic() >= deadline:
             state["error"] = TIMEOUT_MESSAGE
         else:
             state["error"] = traceback.format_exc()
+    except _Cancelled:
+        state["error"] = CANCELLED_MESSAGE
     except BaseException:
-        state["error"] = traceback.format_exc()
+        state["error"] = CANCELLED_MESSAGE if state.get("cancelled") else traceback.format_exc()
     finally:
         state["done"].set()
         sys.settrace(None)
+        if token:
+            with _STATE_LOCK:
+                _RUNNING.pop(token, None)
 
 
 def _new_namespace():
@@ -346,6 +425,7 @@ def run(
     cwd=None,
     session="default",
     progress_file=None,
+    cancel_token=None,
 ):
     """Executes `code` and returns a JSON string: ok, output, duration_ms, session.
 
@@ -373,6 +453,11 @@ def run(
     progress_path = progress_file or os.environ.get("KOAN_PROGRESS_FILE") or ""
     progress = _ProgressSink(progress_path) if progress_path else None
 
+    worker = None
+    token = str(cancel_token or "")
+    cancel_event = threading.Event()
+    global _CANCEL_EVENT
+    _CANCEL_EVENT = cancel_event
     with _LOCK:
         namespace = _session_namespace(session_name)
         capture_out, capture_err = _Capture(progress), _Capture(progress)
@@ -384,7 +469,7 @@ def run(
         error = None
 
         try:
-            _install_guards()
+            _install_guards(cancel_event)
             os.environ["HOME"] = workdir
             os.chdir(_run_directory(workdir, cwd))
             sys.stdout = capture_out
@@ -392,7 +477,7 @@ def run(
 
             worker = threading.Thread(
                 target=_execute,
-                args=(code, namespace, deadline, capture_out, capture_err, state, ready),
+                args=(code, namespace, deadline, capture_out, capture_err, state, ready, token, cancel_event),
                 name="koan-run",
                 daemon=True,
             )
@@ -410,10 +495,11 @@ def run(
             wait = max(0.0, deadline - time.monotonic()) + ASYNC_GRACE_S
             worker.join(wait)
             if worker.is_alive():
-                error = TIMEOUT_MESSAGE
+                error = CANCELLED_MESSAGE if state.get("cancelled") else TIMEOUT_MESSAGE
             else:
                 error = state["error"]
         finally:
+            time.sleep = _REAL_SLEEP
             sys.stdout, sys.stderr = previous_stdout, previous_stderr
             os.chdir(previous_cwd)
             if previous_home is None:
@@ -422,6 +508,10 @@ def run(
                 os.environ["HOME"] = previous_home
             if progress is not None:
                 progress.flush()
+            if token:
+                with _STATE_LOCK:
+                    _CANCELLED.discard(token)
+                    _RUNNING.pop(token, None)
 
         pieces = []
         out = capture_out.getvalue()

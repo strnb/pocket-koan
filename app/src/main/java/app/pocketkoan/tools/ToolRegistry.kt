@@ -4,6 +4,7 @@ import android.content.Context
 import android.graphics.BitmapFactory
 import app.pocketkoan.api.ApiJson
 import app.pocketkoan.api.WireTool
+import app.pocketkoan.files.Backups
 import app.pocketkoan.files.DocBlocks
 import app.pocketkoan.files.DocResult
 import app.pocketkoan.files.DocumentText
@@ -110,6 +111,7 @@ class ToolRegistry(
         val path = obj["path"]?.jsonPrimitive?.contentOrNull.orEmpty().ifBlank { "." }
         val depth = (obj["depth"]?.jsonPrimitive?.contentOrNull?.toIntOrNull() ?: 2).coerceIn(0, 4)
         val start = PathGuard.resolve(root, path)
+        if (isInternalPath(root, start)) return reserved(path)
         if (!start.exists()) return ToolResult(false, "ERROR: $path does not exist")
         if (!start.isDirectory) return ToolResult(true, path)
 
@@ -123,6 +125,8 @@ class ToolRegistry(
                 ?.sortedWith(compareBy<File>({ !it.isDirectory }, { it.name.lowercase() }))
                 ?: return
             for (child in children) {
+                // The agent's own backup and scratch folder is not part of the project it sees.
+                if (dir == base && child.name == INTERNAL_DIR) continue
                 if (count >= MAX_ENTRIES) return
                 val relative = child.relativeTo(base).invariantSeparatorsPath
                 output.append(relative).append(if (child.isDirectory) "/" else "").append('\n')
@@ -140,6 +144,7 @@ class ToolRegistry(
         val path = obj["path"]?.jsonPrimitive?.contentOrNull
             ?: return ToolResult(false, "ERROR: path is required")
         val file = PathGuard.resolve(root, path)
+        if (isInternalPath(root, file)) return reserved(path)
         if (!file.exists()) return ToolResult(false, "ERROR: $path does not exist")
         if (file.isDirectory) return ToolResult(false, "ERROR: $path is a directory")
         if (file.length() > MAX_READ_BYTES) {
@@ -182,9 +187,10 @@ class ToolRegistry(
             ?: return ToolResult(false, "ERROR: content is required")
         val encoding = obj["encoding"]?.jsonPrimitive?.contentOrNull
             ?.trim()?.lowercase(Locale.ROOT).orEmpty().ifBlank { "utf8" }
-        if (isInternalPath(path)) {
-            return ToolResult(false, "ERROR: $path is reserved for the agent; write elsewhere")
-        }
+        val file = PathGuard.resolve(root, path)
+        // Resolve first: `docs/../.koan/x` is the agent's backup folder even though the
+        // raw string starts with `docs/`.
+        if (isInternalPath(root, file) || isAgentRules(root, file)) return reserved(path)
 
         val bytes: ByteArray
         when (encoding) {
@@ -217,11 +223,13 @@ class ToolRegistry(
             else -> return ToolResult(false, "ERROR: encoding must be utf8 or base64")
         }
 
-        val file = PathGuard.resolve(root, path)
         if (file.isDirectory) return ToolResult(false, "ERROR: $path is a directory")
+        val existed = file.exists()
         file.parentFile?.mkdirs()
         backupExisting(file, root)
         file.writeBytes(bytes)
+        // A brand-new file has no previous version: remember that undo should delete it.
+        if (!existed) Backups.markCreated(root, file)
         return ToolResult(true, "Wrote ${bytes.size} bytes to $path")
     }
 
@@ -239,11 +247,8 @@ class ToolRegistry(
         }
         val replaceAll = obj["replace_all"]?.jsonPrimitive?.contentOrNull
             ?.toBooleanStrictOrNull() ?: false
-        if (isInternalPath(path)) {
-            return ToolResult(false, "ERROR: $path is reserved for the agent; edit elsewhere")
-        }
-
         val file = PathGuard.resolve(root, path)
+        if (isInternalPath(root, file) || isAgentRules(root, file)) return reserved(path)
         if (!file.exists()) return ToolResult(false, "ERROR: $path does not exist")
         if (file.isDirectory) return ToolResult(false, "ERROR: $path is a directory")
 
@@ -304,6 +309,7 @@ class ToolRegistry(
 
         val path = obj["path"]?.jsonPrimitive?.contentOrNull.orEmpty().ifBlank { "." }
         val start = PathGuard.resolve(root, path)
+        if (isInternalPath(root, start)) return reserved(path)
         if (!start.exists()) return ToolResult(false, "ERROR: $path does not exist")
         val maxResults = (obj["max_results"]?.jsonPrimitive?.contentOrNull?.toIntOrNull() ?: 50)
             .coerceIn(1, 200)
@@ -370,6 +376,7 @@ class ToolRegistry(
         val path = obj["path"]?.jsonPrimitive?.contentOrNull
             ?: return ToolResult(false, "ERROR: path is required")
         val file = PathGuard.resolve(root, path)
+        if (isInternalPath(root, file)) return reserved(path)
         if (!file.exists()) return ToolResult(false, "ERROR: $path does not exist")
 
         val modified = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.ROOT)
@@ -402,22 +409,31 @@ class ToolRegistry(
             ?: return ToolResult(false, "ERROR: from is required")
         val toPath = obj["to"]?.jsonPrimitive?.contentOrNull
             ?: return ToolResult(false, "ERROR: to is required")
-        val overwrite = obj["overwrite"]?.jsonPrimitive?.contentOrNull
-            ?.toBooleanStrictOrNull() ?: false
         val from = PathGuard.resolve(root, fromPath)
         val to = PathGuard.resolve(root, toPath)
+        if (isInternalPath(root, from)) return reserved(fromPath)
+        if (isInternalPath(root, to) || isAgentRules(root, from) || isAgentRules(root, to)) {
+            return reserved(toPath)
+        }
         if (!from.exists()) return ToolResult(false, "ERROR: $fromPath does not exist")
         if (from.isDirectory) return ToolResult(false, "ERROR: $fromPath is a directory")
-        if (isInternalPath(toPath)) {
-            return ToolResult(false, "ERROR: $toPath is reserved for the agent")
-        }
         if (to.isDirectory) return ToolResult(false, "ERROR: $toPath is a directory")
-        if (to.exists() && !overwrite) {
-            return ToolResult(false, "ERROR: $toPath already exists; pass overwrite=true")
+        if (to.exists()) {
+            // Undo targets the source only. Replacing another file here would leave its
+            // old content in the backup store with no button to bring it back, so an
+            // overwriting move is refused: delete the target first (that delete has its
+            // own undo) or pick another name.
+            return ToolResult(
+                false,
+                "ERROR: $toPath already exists; move_file does not overwrite, " +
+                    "delete it first or choose another name",
+            )
         }
 
+        // Undo restores the source, so snapshot it before the rename removes it. The
+        // moved copy left at `to` stays there after undo; only the source is restored.
+        backupExisting(from, root)
         to.parentFile?.mkdirs()
-        if (to.exists()) backupExisting(to, root)
         if (!from.renameTo(to)) {
             val copied = runCatching { from.copyTo(to, overwrite = true) }.isSuccess
             if (!copied || !from.delete()) {
@@ -437,21 +453,23 @@ class ToolRegistry(
             ?.toBooleanStrictOrNull() ?: false
         val from = PathGuard.resolve(root, fromPath)
         val to = PathGuard.resolve(root, toPath)
+        if (isInternalPath(root, from)) return reserved(fromPath)
+        if (isInternalPath(root, to) || isAgentRules(root, to)) return reserved(toPath)
         if (!from.exists()) return ToolResult(false, "ERROR: $fromPath does not exist")
         if (from.isDirectory) return ToolResult(false, "ERROR: $fromPath is a directory")
-        if (isInternalPath(toPath)) {
-            return ToolResult(false, "ERROR: $toPath is reserved for the agent")
-        }
         if (to.isDirectory) return ToolResult(false, "ERROR: $toPath is a directory")
         if (to.exists() && !overwrite) {
             return ToolResult(false, "ERROR: $toPath already exists; pass overwrite=true")
         }
 
         to.parentFile?.mkdirs()
-        if (to.exists()) backupExisting(to, root)
+        val existed = to.exists()
+        if (existed) backupExisting(to, root)
         val bytes = runCatching { from.copyTo(to, overwrite = true) }.getOrElse { error ->
             return ToolResult(false, "ERROR: could not copy $fromPath: ${error.message}")
         }
+        // A new file has no previous version to snapshot; remember that undo should delete it.
+        if (!existed) Backups.markCreated(root, to)
         return ToolResult(true, "Copied $fromPath to $toPath (${bytes.length()} bytes)")
     }
 
@@ -464,11 +482,8 @@ class ToolRegistry(
         if (!confirm) {
             return ToolResult(false, "ERROR: pass confirm=true to delete $path")
         }
-        if (isInternalPath(path)) {
-            return ToolResult(false, "ERROR: $path is reserved for the agent")
-        }
-
         val file = PathGuard.resolve(root, path)
+        if (isInternalPath(root, file) || isAgentRules(root, file)) return reserved(path)
         if (!file.exists()) return ToolResult(false, "ERROR: $path does not exist")
         if (file.isDirectory) return ToolResult(false, "ERROR: $path is a directory")
 
@@ -496,6 +511,7 @@ class ToolRegistry(
         }
 
         val file = PathGuard.resolve(root, path)
+        if (isInternalPath(root, file)) return reserved(path)
         if (!file.exists()) return ToolResult(false, "ERROR: $path does not exist")
         if (file.isDirectory) return ToolResult(false, "ERROR: $path is a directory")
 
@@ -522,9 +538,32 @@ class ToolRegistry(
         app.pocketkoan.files.Backups.snapshot(root, file)
     }
 
-    /** `.koan` holds scratch files and backups; the model must not write there directly. */
-    private fun isInternalPath(path: String): Boolean =
-        path.trimStart('.', '/', '\\').startsWith("koan/") || path.startsWith(".koan")
+    /**
+     * `.koan` holds backups, the undo store and scratch files; the model must not read or
+     * write there directly. Checked on the canonical [resolved] path, not on the raw text:
+     * `docs/../.koan/backup` or an absolute path would pass a string prefix test.
+     */
+    private fun isInternalPath(root: File, resolved: File): Boolean {
+        val relative = relativeToRoot(root, resolved) ?: return true
+        return relative == INTERNAL_DIR || relative.startsWith("$INTERNAL_DIR/")
+    }
+
+    /**
+     * AGENTS.md is the user's own project rules of behaviour, not content the model may
+     * rewrite: a prompt-injected turn could otherwise make its instructions permanent for
+     * every later chat. The user edits it in the app; the agent can still read it.
+     */
+    private fun isAgentRules(root: File, resolved: File): Boolean =
+        relativeToRoot(root, resolved) == app.pocketkoan.data.ProjectRules.FILE_NAME
+
+    private fun relativeToRoot(root: File, resolved: File): String? = runCatching {
+        val base = root.canonicalFile
+        val target = resolved.canonicalFile
+        target.relativeTo(base).invariantSeparatorsPath
+    }.getOrNull()
+
+    private fun reserved(path: String): ToolResult =
+        ToolResult(false, "ERROR: $path is reserved for the agent; use another path")
 
     private fun createDocx(args: String, root: File): ToolResult {
         val obj = parseArgs(args)
@@ -538,6 +577,7 @@ class ToolRegistry(
             ?: return ToolResult(false, "ERROR: blocks must be an array")
 
         val file = PathGuard.resolve(root, path)
+        if (isInternalPath(root, file)) return reserved(path)
         if (file.isDirectory) return ToolResult(false, "ERROR: $path is a directory")
         file.parentFile?.mkdirs()
 
@@ -546,11 +586,14 @@ class ToolRegistry(
             return ToolResult(false, "ERROR: no usable blocks; each needs a supported type")
         }
 
+        val existed = file.exists()
         val bytes = DocxWriter { imagePath ->
             runCatching { PathGuard.resolve(root, imagePath) }.getOrNull()
+                ?.takeUnless { isInternalPath(root, it) }
         }.build(title.ifBlank { file.nameWithoutExtension }, blocks)
         backupExisting(file, root)
         file.writeBytes(bytes)
+        if (!existed) Backups.markCreated(root, file)
         return ToolResult(
             true,
             "Created $path (${bytes.size / 1024} KB, ${blocks.size} blocks). " +
@@ -571,6 +614,7 @@ class ToolRegistry(
             ?: return ToolResult(false, "ERROR: blocks must be an array")
 
         val file = PathGuard.resolve(root, path)
+        if (isInternalPath(root, file)) return reserved(path)
         if (file.isDirectory) return ToolResult(false, "ERROR: $path is a directory")
         file.parentFile?.mkdirs()
 
@@ -579,15 +623,18 @@ class ToolRegistry(
             return ToolResult(false, "ERROR: no usable blocks; each needs a supported type")
         }
 
+        val existed = file.exists()
         val bytes = runCatching {
             PdfWriter { imagePath ->
                 runCatching { PathGuard.resolve(root, imagePath) }.getOrNull()
+                    ?.takeUnless { isInternalPath(root, it) }
             }.build(title.ifBlank { file.nameWithoutExtension }, blocks)
         }.getOrElse { error ->
             return ToolResult(false, "ERROR: could not build the PDF: ${error.message}")
         }
         backupExisting(file, root)
         file.writeBytes(bytes)
+        if (!existed) Backups.markCreated(root, file)
         return ToolResult(
             true,
             "Created $path (${bytes.size / 1024} KB, ${blocks.size} blocks). " +
@@ -608,6 +655,7 @@ class ToolRegistry(
             )
         }
         val file = PathGuard.resolve(root, path)
+        if (isInternalPath(root, file)) return reserved(path)
         if (!file.exists()) return ToolResult(false, "ERROR: $path does not exist")
         if (file.isDirectory) return ToolResult(false, "ERROR: $path is a directory")
 

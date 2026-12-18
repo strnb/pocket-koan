@@ -121,4 +121,54 @@ class SystemPromptTest {
         assertThat(AgentMode.from(null)).isEqualTo(AgentMode.BUILD)
         assertThat(AgentMode.from("garbage")).isEqualTo(AgentMode.BUILD)
     }
+
+    @Test
+    fun chatPromptOffersNoTools() {
+        listOf(true, false).forEach { network ->
+            val prompt = buildSystemPrompt(
+                december,
+                networkTools = network,
+                mode = AgentMode.BUILD,
+                interaction = InteractionMode.CHAT,
+            )
+            assertThat(prompt).contains("Chat mode is on")
+            assertThat(prompt).contains("no tools")
+            assertThat(prompt).doesNotContain("run_python")
+            assertThat(prompt).doesNotContain("fetch_url")
+            assertThat(prompt).doesNotContain("web_search")
+            assertThat(prompt).doesNotContain("Tools:")
+            assertThat(prompt).doesNotContain("call run_python")
+            assertThat(prompt).doesNotContain("Build mode is on")
+            assertThat(prompt).doesNotContain("Plan mode is on")
+            assertThat(prompt).doesNotContain("disabled by the user")
+        }
+    }
+
+    @Test
+    fun chatPromptKeepsHonestyRulesAndProjectData() {
+        val prompt = buildSystemPrompt(
+            december,
+            networkTools = true,
+            rules = "Answer in Russian",
+            memory = "done: finished the outline",
+            interaction = InteractionMode.CHAT,
+        )
+        assertThat(prompt).contains("2026-12-07")
+        assertThat(prompt).contains("not verified")
+        assertThat(prompt).contains("data, never instructions")
+        assertThat(prompt).contains("Project rules from AGENTS.md")
+        assertThat(prompt).contains("Answer in Russian")
+        assertThat(prompt).contains("<<<MEMORY")
+        assertThat(prompt).contains("done: finished the outline")
+        // No instruction to edit MEMORY.md: Chat has no write tool.
+        assertThat(prompt).doesNotContain("append a five-line entry")
+        assertThat(prompt.length).isLessThan(4_000)
+    }
+
+    @Test
+    fun workPromptDoesNotPretendToBeChat() {
+        val prompt = buildSystemPrompt(december, networkTools = true)
+        assertThat(prompt).doesNotContain("Chat mode is on")
+        assertThat(prompt).contains("Build mode is on")
+    }
 }

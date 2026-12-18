@@ -56,6 +56,7 @@
     <string name="error_no_key">The API key is missing. Open Settings.</string>
     <string name="error_no_model">Choose a model in Settings.</string>
     <string name="error_empty_response">The model returned an empty answer. Send again or switch models.</string>
+    <string name="error_tools_off_in_chat">This model tried to use a tool, but Chat has no tools. Switch to Work, or retry.</string>
     <string name="error_empty_models">The key was accepted, but no models are available for it.</string>
     <string name="models_title">Models</string>
     <string name="models_search">Search models</string>
@@ -148,6 +149,8 @@
     <string name="attachment_failed">Could not add %1$s</string>
     <string name="attachment_too_big">%1$s is larger than 20 MB</string>
     <string name="attachment_note">Attached file: %1$s (%2$s). Use read_file if you need the rest.</string>
+    <string name="attachment_note_chat">Attached file: %1$s (%2$s). Its contents are not included here.</string>
+    <string name="attachment_note_chat_excerpt">Attached file: %1$s (%2$s). First characters of its text:</string>
     <string name="attachment_image_note">Attached image: %1$s</string>
     <string name="attachment_image_no_vision">This model cannot see images: ask the user to describe it or switch to a model with image support.</string>    <string name="files_working_title">Working files</string>
     <string name="files_working_hint">%1$d drafts the agent used along the way.</string>
@@ -272,9 +275,16 @@
     <string name="chat_info_context_value">%1$s / %2$s</string>
     <string name="settings_key_add">Add key</string>
     <string name="voice_permission">Microphone access is needed for dictation. Allow it in Android settings.</string>
-    <string name="voice_unavailable">No speech was recognised. Check that dictation works on this device.</string>    <string name="mode_plan">Plan</string>
+    <string name="voice_unavailable">No speech was recognised. Check that dictation works on this device.</string>    <string name="mode_chat">Chat</string>
+    <string name="mode_work">Work</string>
+    <string name="mode_plan">Plan</string>
     <string name="mode_build">Build</string>
-    <string name="chat_rules_active">AGENTS.md</string>
+    <string name="chat_info_rules_active">Project rules: AGENTS.md is active</string>
+    <string name="queued_mode_chat">Chat</string>
+    <string name="queued_mode_plan">Work · Plan</string>
+    <string name="queued_mode_build">Work · Build</string>
+    <string name="queued_more">+%1$d more</string>
+    <string name="chat_queue_remove">Remove from queue</string>
     <string name="chat_model_changed">Model: %1$s</string>
     <string name="skills_title">Skills</string>
     <string name="skills_empty">No skills yet. Add a Markdown file to the skills folder.</string>
@@ -289,6 +299,7 @@
     <string name="tool_access_read_hint">Lists and reads project files, shows image details. No writing, no Python.</string>
     <string name="tool_access_project_hint">Writes and edits files inside the project, runs Python, creates Word and PDF. Files outside the project are still unreachable.</string>
     <string name="tool_access_full_hint">Adds deleting and moving files inside the project. The only level that can lose data.</string>
+    <string name="tool_access_work_only_hint">Applies in Work. Chat has no tools: it answers from the model’s knowledge and attachments only.</string>
     <string name="chat_run_interrupted">No answer was saved for this question. The run stopped before it could reply.</string>
     <string name="chat_run_stopped">Stopped. Send a message or retry to continue.</string>
     <string name="notif_running">%1$s · %2$s</string>
@@ -328,7 +339,6 @@
 
     <string name="save_failed">Could not save the file</string>
     <string name="share_failed">Could not prepare the chat. Go back and try again.</string>
-    <string name="chat_continue_hint">Continue from last time</string>
 
     <string name="change_show">Changes</string>
     <string name="change_title">What changed</string>
@@ -346,7 +356,7 @@
     <string name="formula_none">No formulas in this answer</string>
     <string name="message_formulas">Formulas</string>
 
-    <string name="chat_expand">Show the whole answer</string>
+    <string name="chat_expand">Show more</string>
     <string name="chat_collapse">Collapse</string>
 
     <string name="chat_search_title">Search in this chat</string>

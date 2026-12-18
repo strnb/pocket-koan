@@ -166,4 +166,114 @@ class BackupsTest {
 
         assertThat(Backups.latest(root, "../../etc/passwd")).isNull()
     }
+
+    @Test
+    fun markCreatedIsUndoneByDeletingTheFileAndMarker() {
+        val file = File(root, "docs/copy.md").apply {
+            parentFile.mkdirs()
+            writeText("copied")
+        }
+        val relative = "docs${File.separator}copy.md"
+        val marker = File(File(Backups.backupDir(root), Backups.CREATED_DIR), relative)
+
+        assertThat(Backups.restore(root, "docs/copy.md")).isFalse()
+        assertThat(Backups.markCreated(root, file)).isTrue()
+        assertThat(Backups.canRestore(root, "docs/copy.md")).isTrue()
+        assertThat(Backups.snapshottedPaths(root)).contains(relative)
+        assertThat(marker.isFile).isTrue()
+        assertThat(marker.length()).isEqualTo(0L)
+
+        assertThat(Backups.restore(root, "docs/copy.md")).isTrue()
+
+        assertThat(file.exists()).isFalse()
+        assertThat(marker.exists()).isFalse()
+        assertThat(marker.parentFile.exists()).isFalse()
+        assertThat(File(Backups.backupDir(root), Backups.CREATED_DIR).exists()).isFalse()
+        assertThat(Backups.canRestore(root, "docs/copy.md")).isFalse()
+        assertThat(Backups.snapshottedPaths(root)).doesNotContain(relative)
+    }
+
+    @Test
+    fun markCreatedRefusesAFileOutsideTheProject() {
+        val outside = File(temp.root.parentFile, "outside-${System.nanoTime()}.txt")
+        outside.writeText("x")
+        try {
+            assertThat(Backups.markCreated(root, outside)).isFalse()
+            assertThat(Backups.markCreated(root, File(root, "../${outside.name}"))).isFalse()
+            assertThat(Backups.canRestore(root, outside.name)).isFalse()
+            assertThat(
+                File(File(Backups.backupDir(root), Backups.CREATED_DIR), outside.name).exists(),
+            ).isFalse()
+        } finally {
+            outside.delete()
+        }
+    }
+
+    @Test
+    fun createdMarkersAreNotSnapshotFolders() {
+        val file = File(root, "a.txt").apply { writeText("created") }
+        assertThat(Backups.markCreated(root, file)).isTrue()
+        val marker = File(File(Backups.backupDir(root), Backups.CREATED_DIR), "a.txt")
+
+        // A marker is zero bytes; mistaking it for a snapshot would restore an empty file.
+        assertThat(Backups.latest(root, "a.txt")).isNull()
+
+        // An old marker folder must survive the age sweep...
+        val fortyDaysAgo = System.currentTimeMillis() - 40L * 24 * 60 * 60 * 1000
+        File(Backups.backupDir(root), Backups.CREATED_DIR).setLastModified(fortyDaysAgo)
+        Backups.prune(root)
+        assertThat(marker.isFile).isTrue()
+
+        // ...and the per-file limit, which counts only timestamped snapshot folders.
+        repeat(Backups.KEEP_PER_FILE) {
+            Backups.snapshot(root, file)
+            Thread.sleep(3)
+        }
+        assertThat(Backups.markCreated(root, file)).isTrue()
+        Backups.prune(root, "a.txt")
+        assertThat(marker.isFile).isTrue()
+    }
+
+    @Test
+    fun aSnapshotWinsWhenBothASnapshotAndACreatedMarkerExist() {
+        val file = File(root, "a.txt").apply { writeText("copied") }
+        assertThat(Backups.snapshot(root, file)).isNotNull()
+        // Created after the snapshot, so both exist at once.
+        assertThat(Backups.markCreated(root, file)).isTrue()
+        val marker = File(File(Backups.backupDir(root), Backups.CREATED_DIR), "a.txt")
+        assertThat(marker.isFile).isTrue()
+        file.writeText("overwritten")
+
+        assertThat(Backups.restore(root, "a.txt")).isTrue()
+
+        assertThat(file.exists()).isTrue()
+        assertThat(file.readText()).isEqualTo("copied")
+    }
+
+    @Test
+    fun aSnapshotSupersedesACreatedMarker() {
+        val file = File(root, "a.txt").apply { writeText("created") }
+        assertThat(Backups.markCreated(root, file)).isTrue()
+        val marker = File(File(Backups.backupDir(root), Backups.CREATED_DIR), "a.txt")
+
+        assertThat(Backups.snapshot(root, file)).isNotNull()
+
+        assertThat(marker.exists()).isFalse()
+        file.writeText("edited")
+        assertThat(Backups.restore(root, "a.txt")).isTrue()
+        assertThat(file.readText()).isEqualTo("created")
+    }
+
+    @Test
+    fun aMarkerWithoutItsFileIsNotRestorable() {
+        val file = File(root, "gone.txt").apply { writeText("x") }
+        assertThat(Backups.markCreated(root, file)).isTrue()
+        val marker = File(File(Backups.backupDir(root), Backups.CREATED_DIR), "gone.txt")
+        assertThat(file.delete()).isTrue()
+
+        assertThat(Backups.canRestore(root, "gone.txt")).isFalse()
+        assertThat(Backups.restore(root, "gone.txt")).isFalse()
+
+        assertThat(marker.exists()).isFalse()
+    }
 }

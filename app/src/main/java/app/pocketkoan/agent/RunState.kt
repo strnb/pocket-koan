@@ -18,7 +18,7 @@ sealed interface RunFailure {
     data class Unexpected(val throwable: Throwable) : RunFailure
 }
 
-enum class LocalReason { NO_KEY, NO_MODEL, EMPTY_RESPONSE }
+enum class LocalReason { NO_KEY, NO_MODEL, EMPTY_RESPONSE, TOOLS_OFF_IN_CHAT }
 
 /**
  * Live state of one chat run. It lives in the app container, not in a ViewModel, so

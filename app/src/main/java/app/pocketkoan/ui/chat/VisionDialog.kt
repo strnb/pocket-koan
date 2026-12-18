@@ -14,6 +14,8 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
@@ -48,17 +50,25 @@ fun VisionDialog(
     onCancel: () -> Unit,
 ) {
     Dialog(onDismissRequest = onCancel) {
+        // A fixed 620 dp cap plus a fixed button block left the last action clipped in
+        // landscape (~360 dp tall). Bound to the current window and scroll the whole
+        // content so every action stays reachable at any height or font scale.
+        val windowHeight = with(LocalDensity.current) {
+            LocalWindowInfo.current.containerSize.height.toDp()
+        }
+        val maxHeight = windowHeight * 0.9f
         Surface(
             shape = MaterialTheme.shapes.extraLarge,
             tonalElevation = 6.dp,
             color = MaterialTheme.colorScheme.surfaceContainerHigh,
             modifier = Modifier
                 .widthIn(min = 280.dp, max = 400.dp)
-                .heightIn(max = 620.dp),
+                .heightIn(max = maxHeight),
         ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
                     .padding(start = 24.dp, end = 24.dp, top = 24.dp, bottom = 12.dp),
             ) {
                 Text(
@@ -72,10 +82,7 @@ fun VisionDialog(
                     style = MaterialTheme.typography.headlineSmall,
                 )
                 Column(
-                    modifier = Modifier
-                        .weight(1f, fill = false)
-                        .verticalScroll(rememberScrollState())
-                        .padding(vertical = 16.dp),
+                    modifier = Modifier.padding(vertical = 16.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     Text(

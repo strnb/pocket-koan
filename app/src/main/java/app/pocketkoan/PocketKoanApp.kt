@@ -97,6 +97,8 @@ class AppContainer(context: Context) {
         queueStore = app.pocketkoan.agent.QueueStore(
             java.io.File(appContext.filesDir, "queued-turns.json"),
         ),
+        // A restored queued turn already consumed its draft; clear a copy that outlived a crash.
+        drafts = drafts,
     )
 
     init {
@@ -129,6 +131,11 @@ class AppContainer(context: Context) {
             projects.forEach { project ->
                 File(project, ".koan/tmp").listFiles()?.forEach { run ->
                     if (run.lastModified() < cutoff) run.deleteRecursively()
+                }
+                // Prepared JPEG copies for vision: one per attachment × size × quality,
+                // never referenced after the chat moves on. Old ones used to grow forever.
+                File(project, ".koan/api").listFiles()?.forEach { cached ->
+                    if (cached.isFile && cached.lastModified() < cutoff) cached.delete()
                 }
             }
         }

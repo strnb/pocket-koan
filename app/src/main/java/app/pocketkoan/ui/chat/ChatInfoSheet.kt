@@ -2,8 +2,11 @@ package app.pocketkoan.ui.chat
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -72,6 +75,8 @@ fun ChatInfoSheet(
     effort: String?,
     effortOptions: List<String>,
     pinned: Boolean,
+    /** The project has an AGENTS.md snapshot loaded for this chat. */
+    rulesActive: Boolean = false,
     memoryOn: Boolean,
     memoryGlobalOn: Boolean,
     memorySize: Int?,
@@ -103,7 +108,11 @@ fun ChatInfoSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                // Scrolls: at 200 % font scale the effort chips and token rows pushed
+                // the dates and message count off the bottom of the sheet.
+                .verticalScroll(rememberScrollState())
                 .padding(horizontal = 16.dp)
+                .navigationBarsPadding()
                 .padding(bottom = 24.dp),
         ) {
             Column(
@@ -133,6 +142,16 @@ fun ChatInfoSheet(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
+                if (rulesActive) {
+                    // The rules badge left the crowded selector row; the info sheet is
+                    // where the user checks what shapes this chat anyway.
+                    Text(
+                        text = stringResource(R.string.chat_info_rules_active),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.padding(top = 4.dp),
+                    )
+                }
             }
 
             Spacer(Modifier.height(12.dp))

@@ -33,6 +33,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -101,7 +102,7 @@ enum class SettingsTab(@StringRes val label: Int) {
  * Tabs keep related work together: a chat setting is not buried under image options, and
  * the hundreds-of-rows screen stays one flick. The selected tab survives rotation.
  */
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun SettingsScreen(
     container: AppContainer,
@@ -198,11 +199,9 @@ fun SettingsScreen(
 
     // Read counts and persisted file choices when the tab that shows them opens: another
     // screen may have changed them while this one sat in the back stack.
-    // Read once for this screen; a Settings.Global lookup per swipe was measurable.
-    val tabAnimationAllowed = remember(container.settings.extraAnimations) {
-        container.settings.extraAnimations &&
-            app.pocketkoan.ui.animationsEnabled(context)
-    }
+    // From the activity's CompositionLocal: flipping "extra animations" in MEDIA updates
+    // this flag live and the next swipe already uses it.
+    val tabAnimationAllowed = app.pocketkoan.ui.LocalAnimationsEnabled.current
 
     LaunchedEffect(tab) {
         // A tab is a new page: it starts at the top (its state is created fresh there).
@@ -294,6 +293,20 @@ fun SettingsScreen(
                 SettingsTab.MAIN -> {
                     SettingsSection(title = stringResource(R.string.tool_access_title)) {
                         var access by remember { mutableStateOf(container.settings.toolAccess) }
+                        // The access level governs the agent's tools in Work only; Chat has
+                        // none, so say so before the radio list instead of letting the user
+                        // wonder why "Full access" changes nothing there.
+                        Text(
+                            text = stringResource(R.string.tool_access_work_only_hint),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(
+                                start = 4.dp,
+                                end = 4.dp,
+                                top = 2.dp,
+                                bottom = 6.dp,
+                            ),
+                        )
                         // A radio list, not chips. Three chips wrapped onto a second line in
                         // Russian, the grey ones read as disabled, and one shared hint below could
                         // not say which level it described. Each level now shows its own cost.
@@ -356,21 +369,26 @@ fun SettingsScreen(
                             },
                         )
                         if (hasKey) {
-                            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            // FlowRow, not one Row: at 200 % font scale the two labels
+                            // together are wider than the card and the second was clipped
+                            // off. The old manual 16 dp Spacer doubled the built-in gap.
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                verticalArrangement = Arrangement.spacedBy(0.dp),
+                            ) {
                                 TextButton(
                                     onClick = onKeyRemoved,
-                                    contentPadding = PaddingValues(horizontal = 0.dp),
+                                    contentPadding = PaddingValues(horizontal = 4.dp),
                                 ) {
                                     Text(stringResource(R.string.settings_key_replace))
                                 }
-                                Spacer(Modifier.width(16.dp))
                                 TextButton(
                                     onClick = {
                                         container.removeKey()
                                         container.forgetModels()
                                         onKeyRemoved()
                                     },
-                                    contentPadding = PaddingValues(horizontal = 0.dp),
+                                    contentPadding = PaddingValues(horizontal = 4.dp),
                                 ) {
                                     Text(
                                         text = stringResource(R.string.settings_remove_key),
@@ -419,7 +437,13 @@ fun SettingsScreen(
                                 }
                                 if (modelInfo != null) {
                                     Spacer(Modifier.height(4.dp))
-                                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    // FlowRow: the three badges together overflowed the
+                                    // card at 200 % and the last ones clipped behind the
+                                    // chevron.
+                                    FlowRow(
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                                    ) {
                                         modelInfo.contextLabel?.let {
                                             Badge(stringResource(R.string.settings_model_context, it))
                                         }
@@ -983,6 +1007,19 @@ private fun ToolAccessOption(
         verticalAlignment = Alignment.Top,
     ) {
         RadioButton(selected = selected, onClick = onSelect)
+        val titleColor by animateColorAsState(
+            targetValue = if (selected) {
+                MaterialTheme.colorScheme.onSurface
+            } else {
+                MaterialTheme.colorScheme.onSurfaceVariant
+            },
+            animationSpec = if (app.pocketkoan.ui.LocalAnimationsEnabled.current) {
+                tween(160)
+            } else {
+                snap()
+            },
+            label = "toolAccessTitle",
+        )
         Column(
             modifier = Modifier
                 .weight(1f)
@@ -991,11 +1028,7 @@ private fun ToolAccessOption(
             Text(
                 text = title,
                 style = MaterialTheme.typography.bodyLarge,
-                color = if (selected) {
-                    MaterialTheme.colorScheme.onSurface
-                } else {
-                    MaterialTheme.colorScheme.onSurfaceVariant
-                },
+                color = titleColor,
             )
             Spacer(Modifier.height(2.dp))
             Text(
@@ -1148,6 +1181,11 @@ private fun <T> InlineChips(
                 } else {
                     MaterialTheme.colorScheme.surfaceVariant
                 },
+                animationSpec = if (app.pocketkoan.ui.LocalAnimationsEnabled.current) {
+                    tween(160)
+                } else {
+                    snap()
+                },
                 label = "choiceChip",
             )
             Text(
@@ -1203,6 +1241,11 @@ private fun EffortChip(label: String, active: Boolean, onClick: () -> Unit) {
             MaterialTheme.colorScheme.primary
         } else {
             MaterialTheme.colorScheme.surfaceVariant
+        },
+        animationSpec = if (app.pocketkoan.ui.LocalAnimationsEnabled.current) {
+            tween(160)
+        } else {
+            snap()
         },
         label = "effortChip",
     )

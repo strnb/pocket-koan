@@ -11,6 +11,7 @@ import app.pocketkoan.tools.ToolRegistry
 import app.pocketkoan.tools.ToolResult
 import java.io.File
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.async
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
@@ -21,6 +22,7 @@ import kotlinx.coroutines.flow.FlowCollector
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.builtins.ListSerializer
 import app.pocketkoan.api.ApiJson
@@ -66,8 +68,21 @@ class AgentLoop(
          * resources and the project folder; the stored message keeps only the visible text.
          */
         attachmentNotes: (List<app.pocketkoan.files.StoredAttachment>) -> String = { "" },
+        /** Chat offers no tools at all; Work keeps the Plan/Build tool rules below. */
+        interaction: InteractionMode = InteractionMode.WORK,
+        /**
+         * The user explicitly chose "try sending images anyway" for a model with no known
+         * vision support. It must actually attach the images, not only change the note.
+         */
+        forceVision: Boolean = false,
     ): Flow<AgentEvent> = flow {
-        val history = sessions.recentHistory(sessionId).mapNotNull { it.toWireMessage() }
+        // A Chat request built after Work turns must not carry old tool rows or tool calls:
+        // providers reject tool messages without tool definitions, and the model would try
+        // to continue calling tools it does not have in this mode.
+        val history = ChatHistory.forRequest(
+            sessions.recentHistory(sessionId).mapNotNull { it.toWireMessage() },
+            interaction,
+        )
         val budget = HistoryBudget.trimDetailed(
             messages = history,
             maxChars = HistoryBudget.maxChars(contextTokens),
@@ -89,7 +104,9 @@ class AgentLoop(
         }
 
         // Vision: whole messages, newest first, within the count and payload budget.
-        val supportsImages = modelInfo?.supportsImages == true
+        // forceVision is the user's explicit "try anyway" for a model missing from the
+        // catalog, so the images must go on the wire, not just a text note about them.
+        val supportsImages = forceVision || modelInfo?.supportsImages == true
         if (supportsImages) {
             val imagePlan = ImageContext.plan(
                 messages = conversation,
@@ -149,7 +166,10 @@ class AgentLoop(
         // Totals for the whole turn, across tool steps: that is what the user paid for.
         var promptTokens = 0
         var completionTokens = 0
+        // Text of the step being streamed that is not committed to the chat database yet.
+        val unsaved = StringBuilder()
 
+        try {
         repeat(MAX_STEPS) { index ->
             currentCoroutineContext().ensureActive()
             emit(AgentEvent.StepStarted(index + 1))
@@ -174,18 +194,20 @@ class AgentLoop(
                                 memory = memory,
                                 memoryTruncated = memoryTruncated,
                                 memoryUpdated = memoryUpdated,
+                                interaction = interaction,
                             ),
                         ),
                     ) + conversation,
                     // One filter for both switches: the tool list is the only thing that
                     // tells the model what exists, and an entry that is absent is stronger
-                    // than any instruction to ignore it.
+                    // than any instruction to ignore it. Chat gets an empty list.
                     tools = tools.specs.filter { spec ->
                         isToolPermitted(
                             name = spec.function.name,
                             access = toolAccess,
                             mode = mode,
                             networkEnabled = networkToolsEnabled,
+                            interaction = interaction,
                         )
                     },
                     reasoningEffort = reasoningEffort,
@@ -194,6 +216,7 @@ class AgentLoop(
                 when (event) {
                     is StreamEvent.TextDelta -> {
                         text.append(event.text)
+                        unsaved.append(event.text)
                         emit(AgentEvent.Text(event.text))
                     }
                     is StreamEvent.ToolCallDelta -> toolCalls.add(event)
@@ -208,30 +231,52 @@ class AgentLoop(
             }
 
             val calls = toolCalls.build()
+            // Chat offers no tools. A provider can still return a tool call (some models
+            // hallucinate them from history), so ignore it here rather than executing or
+            // storing anything: with text it is an ordinary answer, without text it is an
+            // empty turn the user can retry.
+            val effectiveCalls = if (interaction == InteractionMode.CHAT) {
+                emptyList()
+            } else {
+                calls
+            }
             // A provider that returns 200 with nothing in it used to look like a finished
             // turn, leaving the question unanswered with no explanation.
-            if (text.isBlank() && calls.isEmpty() && failure == null) {
-                emit(AgentEvent.EmptyResponse)
+            if (text.isBlank() && effectiveCalls.isEmpty() && failure == null) {
+                // Say which emptiness it was: a provider ignoring an absent tool list is a
+                // different situation from a silent model, and in Chat the user is told
+                // the tool call was refused instead of being advised to switch models.
+                if (interaction == InteractionMode.CHAT && calls.isNotEmpty()) {
+                    emit(AgentEvent.ToolCallBlocked)
+                } else {
+                    emit(AgentEvent.EmptyResponse)
+                }
                 return@flow
             }
-            if (text.isNotBlank() || calls.isNotEmpty()) {
-                sessions.addAssistantMessage(
-                    sessionId = sessionId,
-                    content = text.toString(),
-                    toolCallsJson = calls.takeIf { it.isNotEmpty() }?.let {
-                        ApiJson.encodeToString(ListSerializer(WireToolCall.serializer()), it)
-                    },
-                    model = model,
-                    promptTokens = promptTokens,
-                    completionTokens = completionTokens,
-                )
+            if (text.isNotBlank() || effectiveCalls.isNotEmpty()) {
+                // Non-cancellable: once the step is complete, the insert and clearing the
+                // unsaved buffer must both happen. A Stop in this window used to lose the
+                // finished answer or make AgentRuns insert it a second time.
+                withContext(NonCancellable) {
+                    sessions.addAssistantMessage(
+                        sessionId = sessionId,
+                        content = text.toString(),
+                        toolCallsJson = effectiveCalls.takeIf { it.isNotEmpty() }?.let {
+                            ApiJson.encodeToString(ListSerializer(WireToolCall.serializer()), it)
+                        },
+                        model = model,
+                        promptTokens = promptTokens,
+                        completionTokens = completionTokens,
+                    )
+                }
+                unsaved.clear()
             }
 
             if (failure != null) {
                 emit(AgentEvent.Failed(failure ?: RunError.StepLimit))
                 return@flow
             }
-            if (calls.isEmpty()) {
+            if (effectiveCalls.isEmpty()) {
                 emit(AgentEvent.Done)
                 return@flow
             }
@@ -239,10 +284,10 @@ class AgentLoop(
             conversation += WireMessage(
                 role = "assistant",
                 content = text.toString().ifBlank { null },
-                toolCalls = calls,
+                toolCalls = effectiveCalls,
             )
 
-            for (call in calls) {
+            for (call in effectiveCalls) {
                 currentCoroutineContext().ensureActive()
                 emit(AgentEvent.ToolStarted(call.id, call.function.name, call.function.arguments))
                 emit(AgentEvent.ToolProgress(call.id, toolDisplayName(call.function.name)))
@@ -254,6 +299,7 @@ class AgentLoop(
                     access = toolAccess,
                     mode = mode,
                     networkEnabled = networkToolsEnabled,
+                    interaction = interaction,
                 )
                 val result = if (permitted) {
                     executeTool(call, projectRoot) { emit(it) }
@@ -282,6 +328,23 @@ class AgentLoop(
                         outputPreview = result.output.take(2_000),
                     ),
                 )
+            }
+        }
+        } finally {
+            // The flow owns saving its partial answer. A Stop or a cancelled collector
+            // used to race with AgentRuns' guess and either lose text the user had already
+            // seen or insert the same final answer twice. This runs non-cancellable, so
+            // the unanswered tail of a stopped stream is kept exactly once.
+            if (unsaved.isNotBlank()) {
+                withContext(NonCancellable) {
+                    runCatching {
+                        sessions.addAssistantMessage(
+                            sessionId = sessionId,
+                            content = unsaved.toString(),
+                            model = model,
+                        )
+                    }
+                }
             }
         }
 

@@ -6,9 +6,12 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.pocketkoan.AppContainer
+import app.pocketkoan.agent.TurnChoice
 import app.pocketkoan.data.db.ProjectEntity
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * A share from the browser or a text selection becomes a user message. The message is
@@ -57,8 +60,18 @@ class ShareViewModel(
         container.sessions.addUserMessage(session.id, message.trim())
 
         // A shared message that just sits there unanswered opens on the "interrupted"
-        // row. Start the run the user clearly wants.
-        container.runs.startStored(session.id)
+        // row. Start the run the user clearly wants, in the mode currently selected:
+        // a share must not run with tools behind a visible Chat/Plan selection.
+        val dir = container.projectDir(project)
+        val rules = withContext(Dispatchers.IO) { container.projectRules.read(dir) }
+        container.runs.retry(
+            session.id,
+            TurnChoice(
+                mode = container.settings.agentMode,
+                rules = rules,
+                interaction = container.settings.interactionMode,
+            ),
+        )
 
         state = State(ready = true, sessionId = session.id, projectName = project.name)
     }

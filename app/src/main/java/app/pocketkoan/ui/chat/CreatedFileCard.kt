@@ -2,6 +2,13 @@ package app.pocketkoan.ui.chat
 
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
@@ -62,6 +69,7 @@ fun CreatedFileCard(
     modifier: Modifier = Modifier,
 ) {
     var expanded by remember(file) { mutableStateOf(false) }
+    val animations = app.pocketkoan.ui.LocalAnimationsEnabled.current
     val size = if (file.exists()) ProjectFiles.formatSize(file.length()) else null
     val label = fileName(displayPath)
 
@@ -104,16 +112,22 @@ fun CreatedFileCard(
                 )
             }
 
-            if (expanded) {
-                Spacer(Modifier.height(8.dp))
-                Surface(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(max = 360.dp),
-                    shape = RoundedCornerShape(8.dp),
-                    color = MaterialTheme.colorScheme.background.copy(alpha = 0.6f),
-                ) {
-                    InlinePreview(file)
+            AnimatedVisibility(
+                visible = expanded,
+                enter = if (animations) fadeIn() + expandVertically() else EnterTransition.None,
+                exit = if (animations) fadeOut() + shrinkVertically() else ExitTransition.None,
+            ) {
+                Column {
+                    Spacer(Modifier.height(8.dp))
+                    Surface(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 360.dp),
+                        shape = RoundedCornerShape(8.dp),
+                        color = MaterialTheme.colorScheme.background.copy(alpha = 0.6f),
+                    ) {
+                        InlinePreview(file)
+                    }
                 }
             }
 

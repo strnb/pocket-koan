@@ -2,6 +2,8 @@ package app.pocketkoan.ui.screens
 
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import android.widget.Toast
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.size
@@ -20,6 +22,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -269,7 +272,11 @@ private fun FileSortSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                // At 200 % font scale four chip groups plus the title were taller than
+                // the sheet, so "Done" sat below the screen with no way to scroll.
+                .verticalScroll(rememberScrollState())
                 .padding(horizontal = 16.dp)
+                .navigationBarsPadding()
                 .padding(bottom = 24.dp),
         ) {
             Text(
@@ -449,6 +456,7 @@ private fun FileRow(
 }
 
 /** The three file actions, shared by the Files screen and chat cards. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun FileActionsRow(
     size: String?,
@@ -457,10 +465,12 @@ fun FileActionsRow(
     onSave: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Row(
+    // FlowRow instead of Row: at 200 % font scale the three labels together are wider
+    // than a card, and "Download" was clipped off the right edge on every file.
+    FlowRow(
         modifier = modifier,
-        verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(2.dp),
+        verticalArrangement = Arrangement.spacedBy(0.dp),
     ) {
         FileAction(
             text = stringResource(R.string.files_open),
@@ -475,12 +485,13 @@ fun FileActionsRow(
             onClick = onSave,
         )
         if (size != null) {
-            Spacer(Modifier.weight(1f))
             Text(
                 text = size,
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(end = 12.dp),
+                modifier = Modifier
+                    .align(Alignment.CenterVertically)
+                    .padding(start = 8.dp, end = 12.dp),
             )
         }
     }

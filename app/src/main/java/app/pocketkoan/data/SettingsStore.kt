@@ -209,6 +209,18 @@ class SettingsStore(context: Context) {
         }
 
     /**
+     * Chat answers without tools; Work runs the agent. Defaults to Work so chats created
+     * before this setting existed keep the behaviour they had: Build with project access.
+     */
+    var interactionMode: app.pocketkoan.agent.InteractionMode
+        get() = app.pocketkoan.agent.InteractionMode.from(
+            prefs.getString(KEY_INTERACTION_MODE, null),
+        )
+        set(value) {
+            prefs.edit { putString(KEY_INTERACTION_MODE, value.storageValue) }
+        }
+
+    /**
      * Adds the project's MEMORY.md to the start of every run. On by default: the file is
      * the user's own notes, and a chat that ignores them repeats the same work. The file
      * goes to the model provider, so switching it off is one tap away in Settings and in
@@ -333,6 +345,7 @@ class SettingsStore(context: Context) {
         const val KEY_MODELS_AT = "models_fetched_at"
         const val KEY_FAVORITES = "favorite_models"
         const val KEY_AGENT_MODE = "agent_mode"
+        const val KEY_INTERACTION_MODE = "interaction_mode"
         const val KEY_TOOL_ACCESS = "tool_access"
         const val KEY_MODELS_VERSION = "models_cache_version"
         const val KEY_NETWORK_TOOLS = "network_tools_enabled"

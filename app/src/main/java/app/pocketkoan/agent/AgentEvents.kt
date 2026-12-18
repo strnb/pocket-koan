@@ -29,6 +29,8 @@ sealed interface AgentEvent {
     data class ToolProgress(val id: String, val line: String) : AgentEvent
     /** The model finished with no text and no tool call: an empty turn, not a success. */
     data object EmptyResponse : AgentEvent
+    /** Chat has no tools, yet the model tried to call one and wrote no text around it. */
+    data object ToolCallBlocked : AgentEvent
     data object Done : AgentEvent}
 
 /** Short human tool name for the notification and the "Working" row. Unknown names pass through. */

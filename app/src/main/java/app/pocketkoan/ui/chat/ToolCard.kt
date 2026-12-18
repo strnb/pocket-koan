@@ -2,8 +2,13 @@ package app.pocketkoan.ui.chat
 
 import android.widget.Toast
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -69,8 +74,18 @@ internal fun ToolRunCard(
     // Keyed on the first call, not the whole list: a tool joining the group mid-run must
     // not snap an open card shut.
     var expanded by remember(calls.first().id) { mutableStateOf(false) }
-    val chevron by animateFloatAsState(if (expanded) 180f else 0f, label = "chevron")
+    val animations = app.pocketkoan.ui.LocalAnimationsEnabled.current
+    val chevron by animateFloatAsState(
+        targetValue = if (expanded) 180f else 0f,
+        animationSpec = if (animations) tween(180) else snap(),
+        label = "chevron",
+    )
     val overall = overallStatus(calls)
+    val statusTint by animateColorAsState(
+        targetValue = statusColor(overall),
+        animationSpec = if (animations) tween(180) else snap(),
+        label = "toolStatus",
+    )
 
     // One filesystem pass for the whole group instead of one per card: resolving a path
     // canonicalises it, and a turn can hold a dozen tool calls.
@@ -98,7 +113,7 @@ internal fun ToolRunCard(
     Card(
         modifier = Modifier
             .fillMaxWidth()
-            .animateContentSize(),
+            .then(if (animations) Modifier.animateContentSize() else Modifier),
         shape = RoundedCornerShape(10.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
     ) {
@@ -117,12 +132,21 @@ internal fun ToolRunCard(
                         text = calls.first().name,
                         style = MaterialTheme.typography.titleSmall,
                         fontFamily = FontFamily.Monospace,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        // Weighted and ellipsized: at 200 % font scale the name and the
+                        // status together were wider than the card and pushed the
+                        // status off the right edge.
+                        modifier = Modifier.weight(1f, fill = false),
                     )
                     Spacer(Modifier.width(8.dp))
                 } else {
                     Text(
                         text = stringResource(R.string.tools_steps, calls.size),
                         style = MaterialTheme.typography.titleSmall,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false),
                     )
                     Spacer(Modifier.width(8.dp))
                 }
@@ -140,18 +164,23 @@ internal fun ToolRunCard(
                 )
                 if (overall == ToolStatus.RUNNING) {
                     // A static "Running" label looked like a frozen card; a spinner shows
-                    // that something is actually happening.
-                    androidx.compose.material3.CircularProgressIndicator(
-                        modifier = Modifier.size(12.dp),
-                        strokeWidth = 1.5.dp,
-                        color = statusColor(overall),
-                    )
-                    Spacer(Modifier.width(5.dp))
+                    // that something is actually happening. With animations off the label
+                    // alone reports the state; an endless spinner would be motion anyway.
+                    if (animations) {
+                        androidx.compose.material3.CircularProgressIndicator(
+                            modifier = Modifier.size(12.dp),
+                            strokeWidth = 1.5.dp,
+                            color = statusTint,
+                        )
+                        Spacer(Modifier.width(5.dp))
+                    }
                 }
                 Text(
                     text = statusLabel(overall),
                     style = MaterialTheme.typography.labelSmall,
-                    color = statusColor(overall),
+                    color = statusTint,
+                    maxLines = 1,
+                    softWrap = false,
                 )
                 Icon(
                     imageVector = Icons.Filled.KeyboardArrowDown,
@@ -165,8 +194,8 @@ internal fun ToolRunCard(
 
             AnimatedVisibility(
                 visible = expanded,
-                enter = fadeIn() + expandVertically(),
-                exit = fadeOut() + shrinkVertically(),
+                enter = if (animations) fadeIn() + expandVertically() else EnterTransition.None,
+                exit = if (animations) fadeOut() + shrinkVertically() else ExitTransition.None,
             ) {
                 Column(Modifier.padding(horizontal = 12.dp).padding(bottom = 10.dp)) {
                     calls.forEachIndexed { index, call ->

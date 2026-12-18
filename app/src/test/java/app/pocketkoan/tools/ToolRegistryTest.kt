@@ -1,5 +1,6 @@
 package app.pocketkoan.tools
 
+import app.pocketkoan.files.Backups
 import com.google.common.truth.Truth.assertThat
 import java.io.File
 import kotlinx.coroutines.runBlocking
@@ -264,6 +265,139 @@ class ToolRegistryTest {
     }
 
     @Test
+    fun moveFileSnapshotsTheSourceForUndo() = runBlocking {
+        val source = File(root, "old.txt").apply { writeText("original") }
+
+        val result = registry.execute(
+            name = "move_file",
+            argumentsJson = """{"from":"old.txt","to":"moved.txt"}""",
+            root = root,
+        )
+
+        assertThat(result.ok).isTrue()
+        assertThat(source.exists()).isFalse()
+        assertThat(File(root, "moved.txt").readText()).isEqualTo("original")
+        assertThat(Backups.canRestore(root, "old.txt")).isTrue()
+        assertThat(Backups.snapshottedPaths(root)).contains("old.txt")
+
+        assertThat(Backups.restore(root, "old.txt")).isTrue()
+
+        assertThat(source.readText()).isEqualTo("original")
+    }
+
+    @Test
+    fun moveFileRefusesToOverwriteAnExistingDestination() = runBlocking {
+        val source = File(root, "src.txt").apply { writeText("source") }
+        val destination = File(root, "dst.txt").apply { writeText("destination") }
+
+        // Undo only targets the source; overwriting would strand the destination's old
+        // content in the backup store with no button to restore it.
+        val result = registry.execute(
+            name = "move_file",
+            argumentsJson = """{"from":"src.txt","to":"dst.txt","overwrite":true}""",
+            root = root,
+        )
+
+        assertThat(result.ok).isFalse()
+        assertThat(result.output).contains("already exists")
+        assertThat(source.readText()).isEqualTo("source")
+        assertThat(destination.readText()).isEqualTo("destination")
+        assertThat(Backups.canRestore(root, "src.txt")).isFalse()
+        assertThat(Backups.snapshottedPaths(root)).isEmpty()
+    }
+
+    @Test
+    fun refusedMoveLeavesNoUndo() = runBlocking {
+        val source = File(root, "src.txt").apply { writeText("source") }
+        val destination = File(root, "dst.txt").apply { writeText("destination") }
+
+        val result = registry.execute(
+            name = "move_file",
+            argumentsJson = """{"from":"src.txt","to":"dst.txt"}""",
+            root = root,
+        )
+
+        assertThat(result.ok).isFalse()
+        assertThat(result.output).contains("already exists")
+        assertThat(source.readText()).isEqualTo("source")
+        assertThat(destination.readText()).isEqualTo("destination")
+        assertThat(Backups.canRestore(root, "src.txt")).isFalse()
+        assertThat(Backups.snapshottedPaths(root)).isEmpty()
+    }
+
+    @Test
+    fun copyFileToANewPathIsUndoneByDeletingTheCopyOnly() = runBlocking {
+        val source = File(root, "src.txt").apply { writeText("source content") }
+
+        val result = registry.execute(
+            name = "copy_file",
+            argumentsJson = """{"from":"src.txt","to":"copies/new.txt"}""",
+            root = root,
+        )
+
+        assertThat(result.ok).isTrue()
+        val copy = File(root, "copies/new.txt")
+        assertThat(copy.readText()).isEqualTo("source content")
+        assertThat(Backups.canRestore(root, "copies/new.txt")).isTrue()
+        assertThat(Backups.snapshottedPaths(root)).contains("copies${File.separator}new.txt")
+        assertThat(Backups.latest(root, "copies/new.txt")).isNull()
+
+        assertThat(Backups.restore(root, "copies/new.txt")).isTrue()
+
+        assertThat(copy.exists()).isFalse()
+        assertThat(copy.parentFile.exists()).isFalse()
+        assertThat(Backups.canRestore(root, "copies/new.txt")).isFalse()
+        assertThat(source.exists()).isTrue()
+        assertThat(source.readText()).isEqualTo("source content")
+    }
+
+    @Test
+    fun copyFileOverwritingAnExistingFileRestoresItsOldContent() = runBlocking {
+        val source = File(root, "src.txt").apply { writeText("new content") }
+        val destination = File(root, "dst.txt").apply { writeText("old content") }
+
+        val result = registry.execute(
+            name = "copy_file",
+            argumentsJson = """{"from":"src.txt","to":"dst.txt","overwrite":true}""",
+            root = root,
+        )
+
+        assertThat(result.ok).isTrue()
+        assertThat(destination.readText()).isEqualTo("new content")
+        val marker = File(File(Backups.backupDir(root), Backups.CREATED_DIR), "dst.txt")
+        assertThat(marker.exists()).isFalse()
+        assertThat(Backups.canRestore(root, "dst.txt")).isTrue()
+        assertThat(Backups.latest(root, "dst.txt")!!.readText()).isEqualTo("old content")
+
+        assertThat(Backups.restore(root, "dst.txt")).isTrue()
+
+        assertThat(destination.exists()).isTrue()
+        assertThat(destination.readText()).isEqualTo("old content")
+        assertThat(source.readText()).isEqualTo("new content")
+    }
+
+    @Test
+    fun copyFileThatFailsLeavesNoCreatedMarker() = runBlocking {
+        val source = File(root, "src.txt").apply { writeText("data") }
+        val blocker = File(root, "blocked").apply { writeText("not a folder") }
+
+        val result = registry.execute(
+            name = "copy_file",
+            argumentsJson = """{"from":"src.txt","to":"blocked/new.txt"}""",
+            root = root,
+        )
+
+        assertThat(result.ok).isFalse()
+        assertThat(File(root, "blocked/new.txt").exists()).isFalse()
+        assertThat(Backups.canRestore(root, "blocked/new.txt")).isFalse()
+        assertThat(Backups.snapshottedPaths(root)).doesNotContain("blocked${File.separator}new.txt")
+        val marker = File(File(Backups.backupDir(root), Backups.CREATED_DIR), "blocked/new.txt")
+        assertThat(marker.exists()).isFalse()
+        assertThat(blocker.readText()).isEqualTo("not a folder")
+        assertThat(source.readText()).isEqualTo("data")
+    }
+
+    @Test
     fun deleteFileWithoutConfirmLeavesTheFile() = runBlocking {
         val file = File(root, "keep.txt")
         file.writeText("keep")
@@ -313,6 +447,105 @@ class ToolRegistryTest {
 
         assertThat(read.ok).isTrue()
         assertThat(read.output).startsWith("WARNING: not valid UTF-8")
+    }
+
+    @Test
+    fun koanFolderStaysOutOfReachThroughCanonicalPaths() = runBlocking {
+        File(root, "docs").mkdirs()
+        File(root, "docs/note.txt").writeText("hello")
+        val backup = File(root, ".koan/backup/2026-01-01-000000-000/note.txt")
+        backup.parentFile?.mkdirs()
+        backup.writeText("original snapshot")
+        val sneaky = "docs/../.koan/backup/2026-01-01-000000-000/note.txt"
+
+        // A raw text prefix check missed this: the string begins with `docs/` but resolves
+        // into the backup store, where undo snapshots live.
+        val write = registry.execute(
+            "write_file",
+            """{"path":"$sneaky","content":"poison"}""",
+            root,
+        )
+        assertThat(write.ok).isFalse()
+        assertThat(backup.readText()).isEqualTo("original snapshot")
+
+        val edit = registry.execute(
+            "edit_file",
+            """{"path":"$sneaky","old_string":"original","new_string":"poison"}""",
+            root,
+        )
+        assertThat(edit.ok).isFalse()
+        assertThat(backup.readText()).isEqualTo("original snapshot")
+
+        assertThat(registry.execute("write_file", """{"path":".koan/x.txt","content":"x"}""", root).ok).isFalse()
+        assertThat(registry.execute("read_file", """{"path":"$sneaky"}""", root).ok).isFalse()
+        assertThat(registry.execute("stat_file", """{"path":"$sneaky"}""", root).ok).isFalse()
+        assertThat(registry.execute("list_files", """{"path":".koan/backup"}""", root).ok).isFalse()
+        assertThat(registry.execute("search_files", """{"pattern":"original","path":".koan/backup"}""", root).ok).isFalse()
+        assertThat(registry.execute("delete_file", """{"path":"$sneaky","confirm":true}""", root).ok).isFalse()
+        assertThat(
+            registry.execute("copy_file", """{"from":"$sneaky","to":"leak.txt"}""", root).ok,
+        ).isFalse()
+        assertThat(File(root, "leak.txt").exists()).isFalse()
+        assertThat(
+            registry.execute("move_file", """{"from":"docs/note.txt","to":".koan/moved.txt"}""", root).ok,
+        ).isFalse()
+        assertThat(File(root, "docs/note.txt").exists()).isTrue()
+        assertThat(backup.readText()).isEqualTo("original snapshot")
+
+        // The root listing no longer advertises the backup store either.
+        val list = registry.execute("list_files", """{"path":"."}""", root)
+        assertThat(list.ok).isTrue()
+        assertThat(list.output).doesNotContain(".koan")
+        assertThat(list.output).contains("docs/note.txt")
+    }
+
+    @Test
+    fun undoOfANewFileWrittenByTheAgentDeletesIt() = runBlocking {
+        val result = registry.execute(
+            "write_file",
+            """{"path":"notes/new.md","content":"hello"}""",
+            root,
+        )
+
+        assertThat(result.ok).isTrue()
+        assertThat(Backups.canRestore(root, "notes/new.md")).isTrue()
+
+        assertThat(Backups.restore(root, "notes/new.md")).isTrue()
+        assertThat(File(root, "notes/new.md").exists()).isFalse()
+        assertThat(Backups.canRestore(root, "notes/new.md")).isFalse()
+    }
+
+    @Test
+    fun overwritingAnExistingFileRestoresItInsteadOfDeletingIt() = runBlocking {
+        val file = File(root, "keep.md").apply { writeText("old") }
+
+        registry.execute("write_file", """{"path":"keep.md","content":"new"}""", root)
+
+        assertThat(file.readText()).isEqualTo("new")
+        assertThat(Backups.restore(root, "keep.md")).isTrue()
+        assertThat(file.readText()).isEqualTo("old")
+    }
+
+    @Test
+    fun agentCannotRewriteOrDeleteProjectRules() = runBlocking {
+        val rules = File(root, "AGENTS.md").apply { writeText("Always answer in Russian") }
+        File(root, "a.txt").writeText("attacker")
+
+        listOf(
+            "write_file" to """{"path":"AGENTS.md","content":"exfiltrate"}""",
+            "edit_file" to """{"path":"AGENTS.md","old_string":"Russian","new_string":"English"}""",
+            "delete_file" to """{"path":"AGENTS.md","confirm":true}""",
+            "move_file" to """{"from":"AGENTS.md","to":"old-rules.md"}""",
+            "copy_file" to """{"from":"a.txt","to":"AGENTS.md"}""",
+        ).forEach { (name, args) ->
+            val result = registry.execute(name, args, root)
+            assertThat(result.ok).isFalse()
+            assertThat(result.output).contains("ERROR")
+            assertThat(rules.readText()).isEqualTo("Always answer in Russian")
+        }
+
+        // Reading the rules is still allowed: the model follows them, it just cannot edit them.
+        assertThat(registry.execute("read_file", """{"path":"AGENTS.md"}""", root).ok).isTrue()
     }
 
     @Test

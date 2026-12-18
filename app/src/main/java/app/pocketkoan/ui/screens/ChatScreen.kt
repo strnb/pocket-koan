@@ -4,8 +4,12 @@ import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -16,6 +20,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -23,6 +28,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -65,6 +71,7 @@ import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
@@ -79,6 +86,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import app.pocketkoan.AppContainer
 import app.pocketkoan.R
 import app.pocketkoan.agent.AgentMode
+import app.pocketkoan.agent.InteractionMode
 import app.pocketkoan.agent.RunFailure
 import app.pocketkoan.agent.ToolRun
 import app.pocketkoan.api.ApiJson
@@ -98,7 +106,9 @@ import app.pocketkoan.ui.chat.FeedRow
 import app.pocketkoan.ui.chat.InterruptedRow
 import app.pocketkoan.ui.chat.MemorySheet
 import app.pocketkoan.ui.chat.MessageBubble
+import app.pocketkoan.ui.chat.ModeDock
 import app.pocketkoan.ui.chat.ModelNoticeRow
+import app.pocketkoan.ui.chat.OrphanedRow
 import app.pocketkoan.ui.chat.QueuedRow
 import app.pocketkoan.ui.chat.SkillsSheet
 import app.pocketkoan.ui.chat.StoppedRow
@@ -119,6 +129,7 @@ import app.pocketkoan.ui.files.SaveOutcome
 import app.pocketkoan.ui.files.rememberSaveToPhone
 import app.pocketkoan.ui.photos.PhotoPickerScreen
 import app.pocketkoan.ui.rememberMarkwon
+import app.pocketkoan.ui.animationsEnabled
 import app.pocketkoan.ui.viewModelFactoryFor
 import java.io.File
 import kotlinx.coroutines.Dispatchers
@@ -210,6 +221,10 @@ fun ChatScreen(
     // dropped and the temp file is not leaked.
     var cameraPath by rememberSaveable { mutableStateOf<String?>(null) }
     var mode by remember { mutableStateOf(container.settings.agentMode) }
+    var interaction by remember { mutableStateOf(container.settings.interactionMode) }
+    // Provided by MainActivity from the saved setting, so flipping "extra animations"
+    // applies to the chat immediately and system animator scale is read live.
+    val animationsAllowed = app.pocketkoan.ui.LocalAnimationsEnabled.current
     // Read once per chat: the rules file is a snapshot, not something that changes mid-run.
     var projectRules by remember(projectId) { mutableStateOf<String?>(null) }
     var ocrText by remember { mutableStateOf<String?>(null) }
@@ -370,9 +385,10 @@ fun ChatScreen(
     val liveTools = run.tools.filter { tool ->
         visible.none { it.role == "tool" && it.toolCallId == tool.id }
     }
+    val unanswered = remember(visible) { app.pocketkoan.ui.chat.ChatTurns.unansweredUserIds(visible) }
     // Consecutive tool calls become one card: a run with six run_python steps should read
     // as "6 steps · run_python ×5, write_file", not as six nearly identical rows.
-    val feed: List<FeedRow> = remember(visible, liveTools) {
+    val feed: List<FeedRow> = remember(visible, liveTools, unanswered) {
         val rows = mutableListOf<FeedRow>()
         val pending = mutableListOf<ToolCallRow>()
 
@@ -386,12 +402,24 @@ fun ChatScreen(
             }
         }
 
+        // A turn is answered only by a final assistant message: one with text and no
+        // pending tool calls. [ChatTurns] tracks this per user message, so a crash after
+        // a tool row (history ending in `user, tool`) is still recognised as unanswered,
+        // and an earlier turn whose queued successor was answered after a crash gets a
+        // quiet note. The newest unanswered turn is left to the trailing InterruptedRow,
+        // which knows whether a run is live, stopped or ended.
+        var previousUserId: String? = null
         visible.forEach { message ->
             if (message.role == "tool") {
                 if (pending.isEmpty()) groupOwner = message.id
                 pending += message.toToolCallRow(message.toolCallId?.let { toolArgs[it] })
             } else {
                 flush()
+                if (message.role == "user") {
+                    // The previous user turn ended here without a final answer.
+                    previousUserId?.takeIf { it in unanswered }?.let { rows += FeedRow.Orphan(it) }
+                    previousUserId = message.id
+                }
                 // A divider appears where the answering model changed, so an older answer
                 // is never mistaken for the work of the model now selected. The last
                 // assistant message is the reference: a user turn always sits between two
@@ -437,12 +465,18 @@ fun ChatScreen(
     // A question with no answer only means a crash if no run has ended here: a run that
     // just finished keeps `running` false for a frame or two before Room emits the answer,
     // and a user-pressed Stop is not a crash either.
+    // A stored question with no final answer is interrupted only when the last thing in
+    // the chat is that unanswered turn. A trailing tool row counts: the run died after
+    // the tool returned but before the model's final text was stored.
+    val lastTurnUnanswered = remember(visible, unanswered) {
+        visible.lastOrNull { it.role == "user" }?.id in unanswered
+    }
     val interrupted = !run.running &&
         !run.finished &&
         !run.stoppedByUser &&
         run.streaming.isEmpty() &&
         run.error == null &&
-        messages.lastOrNull()?.role == "user"
+        lastTurnUnanswered
     // A deliberate stop before or after some text is not a crash. It stays until the next
     // run starts, so it is honest on reopen too.
     val stopped = run.stoppedByUser && !run.running && run.error == null
@@ -625,7 +659,7 @@ fun ChatScreen(
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     itemsIndexed(feed, key = { index, row -> rowKey(row, index) }) { _, row ->
-                        Box(Modifier.animateItem()) {
+                        Box(if (animationsAllowed) Modifier.animateItem() else Modifier) {
                             when (row) {
                                 is FeedRow.Message -> MessageBubble(
                                     message = row.message,
@@ -651,7 +685,7 @@ fun ChatScreen(
                                         row.message.id == lastAssistantId &&
                                         !run.running
                                     ) {
-                                        { vm.retryLastAnswer() }
+                                        { vm.retryLastAnswer(mode, projectRules, interaction) }
                                     } else {
                                         null
                                     },
@@ -665,6 +699,7 @@ fun ChatScreen(
                                     onPreviewFile = { file, path -> preview = file to path },
                                 )
                                 is FeedRow.ModelNotice -> ModelNoticeRow(row.model)
+                                is FeedRow.Orphan -> OrphanedRow()
                             }
                         }
                     }
@@ -686,19 +721,19 @@ fun ChatScreen(
                     }
                     run.error?.let { error ->
                         item(key = "error") {
-                            ErrorCard(error = error, running = run.running, onRetry = vm::retry)
+                            ErrorCard(error = error, running = run.running, onRetry = { vm.retry(mode, projectRules, interaction) })
                         }
                     }
                     // A stored question with no answer and no live run means the process
                     // died mid-turn. Saying so is better than a chat that just stops.
                     if (interrupted) {
                         item(key = "interrupted") {
-                            InterruptedRow(onRetry = vm::retry)
+                            InterruptedRow(onRetry = { vm.retry(mode, projectRules, interaction) })
                         }
                     }
                     if (stopped) {
                         item(key = "stopped") {
-                            StoppedRow(onRetry = vm::retry)
+                            StoppedRow(onRetry = { vm.retry(mode, projectRules, interaction) })
                         }
                     }
                 }
@@ -714,6 +749,7 @@ fun ChatScreen(
                 val liveTail = run.running || run.streaming.isNotEmpty()
                 val fabVisible by animateFloatAsState(
                     targetValue = if (liveTail && !atEnd && total > 0) 1f else 0f,
+                    animationSpec = if (animationsAllowed) tween(160) else snap(),
                     label = "jumpFab",
                 )
                 if (fabVisible > 0.01f) {
@@ -737,8 +773,8 @@ fun ChatScreen(
 
         AnimatedVisibility(
             visible = copied,
-            enter = fadeIn() + expandVertically(),
-            exit = fadeOut() + shrinkVertically(),
+            enter = if (animationsAllowed) fadeIn() + expandVertically() else EnterTransition.None,
+            exit = if (animationsAllowed) fadeOut() + shrinkVertically() else ExitTransition.None,
         ) {
             LaunchedEffect(copied) {
                 if (copied) {
@@ -754,7 +790,11 @@ fun ChatScreen(
             )
         }
 
-        AnimatedVisibility(visible = saveOutcome != null) {
+        AnimatedVisibility(
+            visible = saveOutcome != null,
+            enter = if (animationsAllowed) fadeIn() + expandVertically() else EnterTransition.None,
+            exit = if (animationsAllowed) fadeOut() + shrinkVertically() else ExitTransition.None,
+        ) {
             saveOutcome?.let { result ->
                 // The line is a passing confirmation, not a permanent fixture between the
                 // chat and composer: it would keep shrinking the list otherwise.
@@ -785,36 +825,51 @@ fun ChatScreen(
 
         AnimatedVisibility(
             visible = run.running,
-            enter = fadeIn(),
-            exit = fadeOut(),
+            enter = if (animationsAllowed) fadeIn() else EnterTransition.None,
+            exit = if (animationsAllowed) fadeOut() else ExitTransition.None,
         ) {
             // A thin line under the header keeps progress visible when the user scrolls
             // up to re-read an earlier derivation. Indeterminate: a determinate bar pinned
-            // at 1f looked like a finished job for the whole run.
-            LinearProgressIndicator(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(2.dp),
-                color = MaterialTheme.colorScheme.primary,
-                trackColor = MaterialTheme.colorScheme.surfaceVariant,
-            )
+            // at 1f looked like a finished job for the whole run. With motion turned off
+            // it is a static accent line: an indefinite slide would still be motion.
+            if (animationsAllowed) {
+                LinearProgressIndicator(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(2.dp),
+                    color = MaterialTheme.colorScheme.primary,
+                    trackColor = MaterialTheme.colorScheme.surfaceVariant,
+                )
+            } else {
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .height(2.dp)
+                        .background(MaterialTheme.colorScheme.primary),
+                )
+            }
         }
 
         SelectorsRow(
             model = model,
-            mode = mode,
-            rulesActive = !projectRules.isNullOrBlank(),
-            onModeChange = {
+            interaction = interaction,
+            agentMode = mode,
+            onInteractionChange = {
+                interaction = it
+                container.settings.interactionMode = it
+            },
+            onAgentModeChange = {
                 mode = it
                 container.settings.agentMode = it
             },
             onOpenModels = onOpenModels,
+            animate = animationsAllowed,
         )
 
         AnimatedVisibility(
             visible = attachments.isNotEmpty() || attachmentError != null,
-            enter = fadeIn() + expandVertically(),
-            exit = fadeOut() + shrinkVertically(),
+            enter = if (animationsAllowed) fadeIn() + expandVertically() else EnterTransition.None,
+            exit = if (animationsAllowed) fadeOut() + shrinkVertically() else ExitTransition.None,
         ) {
             Column {
                 attachmentError?.let { error ->
@@ -838,30 +893,19 @@ fun ChatScreen(
         QueuedRow(
             queued = queued,
             onRemove = vm::removeQueued,
+            animate = animationsAllowed,
         )
-
-        // A new chat in a project that already remembers something: one tap fills the
-        // field, the user still decides whether to send it.
-        if (messages.isEmpty() && memoryState is Memory.Text) {
-            val hint = stringResource(R.string.chat_continue_hint)
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 12.dp),
-            ) {
-                TextButton(onClick = { vm.updateDraft(hint) }) {
-                    Text(hint, style = MaterialTheme.typography.labelLarge)
-                }
-            }
-        }
-
 
         Composer(
             value = input,
             onValueChange = vm::updateDraft,
             running = run.running,
-            canSend = input.isNotBlank() || attachments.isNotEmpty(),
-            canAttach = projectId != null,
+            // Until the stored draft arrives the composer is read-only: typing on top of
+            // a still-loading draft used to win and overwrite the saved text, so the
+            // first characters after reopening a chat could silently destroy a draft.
+            enabled = vm.draftLoaded,
+            canSend = vm.draftLoaded && (input.isNotBlank() || attachments.isNotEmpty()),
+            canAttach = vm.draftLoaded && projectId != null,
             onPickPhoto = { showPhotoPicker = true },
             onCamera = {
                 val target = cameraStore.newTarget()
@@ -888,7 +932,7 @@ fun ChatScreen(
                 val info = container.cachedModels()?.firstOrNull { it.id == model }
                 when {
                     !hasImages || info?.supportsImages == true -> {
-                        if (vm.send(mode, projectRules)) attachmentError = null
+                        if (vm.send(mode = mode, rules = projectRules, interaction = interaction)) attachmentError = null
                     }
                     info == null -> visionChoice = app.pocketkoan.ui.chat.VisionChoice.Unknown
                     else -> visionChoice = app.pocketkoan.ui.chat.VisionChoice.Unsupported
@@ -974,6 +1018,7 @@ fun ChatScreen(
             contextTokens = container.contextTokensFor(model),
             modelName = model.ifBlank { null },
             pinned = pinned,
+            rulesActive = !projectRules.isNullOrBlank(),
             effort = effort,
             effortOptions = container.cachedModels()
                 ?.firstOrNull { it.id == model }
@@ -1111,7 +1156,7 @@ fun ChatScreen(
             onTryAnyway = if (choice == app.pocketkoan.ui.chat.VisionChoice.Unknown) {
                 {
                     visionChoice = null
-                    if (vm.send(mode, projectRules, forceVision = true)) attachmentError = null
+                    if (vm.send(mode = mode, rules = projectRules, forceVision = true, interaction = interaction)) attachmentError = null
                 }
             } else {
                 null
@@ -1234,7 +1279,7 @@ fun ChatScreen(
                     onClick = {
                         val text = editingText.trim()
                         editingId = null
-                        if (text.isNotEmpty()) vm.editUserMessage(id, text)
+                        if (text.isNotEmpty()) vm.editUserMessage(id, text, mode, projectRules, interaction)
                     },
                 ) {
                     Text(stringResource(R.string.chat_edit_send))
@@ -1369,99 +1414,97 @@ private suspend fun androidx.compose.foundation.lazy.LazyListState.scrollToEnd()
     if (last >= 0) scrollToItem(last)
 }
 
-/** The model chip and the plan/build switch, the only selectors left in the chat. */
+/** The model chip and the mode dock: the only selectors left in the chat. */
 @Composable
 private fun SelectorsRow(
     model: String,
-    mode: AgentMode,
-    rulesActive: Boolean,
-    onModeChange: (AgentMode) -> Unit,
+    interaction: InteractionMode,
+    agentMode: AgentMode,
+    onInteractionChange: (InteractionMode) -> Unit,
+    onAgentModeChange: (AgentMode) -> Unit,
     onOpenModels: () -> Unit,
+    animate: Boolean,
 ) {
-    Row(
+    val fontScale = LocalDensity.current.fontScale
+    BoxWithConstraints(
         modifier = Modifier
             .fillMaxWidth()
             .background(MaterialTheme.colorScheme.background)
             .padding(horizontal = 12.dp, vertical = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        SelectorChip(
-            text = model.ifBlank { stringResource(R.string.settings_no_model) },
-            onClick = onOpenModels,
-        )
-        ModeChip(mode = mode, onModeChange = onModeChange)
-        if (rulesActive) {
-            Text(
-                text = stringResource(R.string.chat_rules_active),
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                // Without a weight the label is measured at full width and clipped off
-                // the screen edge when the model chip is long.
-                modifier = Modifier.weight(1f, fill = false),
-            )
-        }
-    }
-}
-
-/** Plan or build: two small labels, the active one in the accent colour. */
-@Composable
-private fun ModeChip(mode: AgentMode, onModeChange: (AgentMode) -> Unit) {
-    Row(
-        modifier = Modifier
-            .clip(RoundedCornerShape(8.dp))
-            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f))
-            .padding(2.dp),
-        horizontalArrangement = Arrangement.spacedBy(2.dp),
-    ) {
-        AgentMode.entries.forEach { option ->
-            val active = option == mode
-            val background by animateColorAsState(
-                targetValue = if (active) {
-                    MaterialTheme.colorScheme.primaryContainer
-                } else {
-                    Color.Transparent
-                },
-                label = "modeChip",
-            )
-            Text(
-                text = stringResource(
-                    if (option == AgentMode.PLAN) R.string.mode_plan else R.string.mode_build,
-                ),
-                style = MaterialTheme.typography.labelMedium,
-                color = if (active) {
-                    MaterialTheme.colorScheme.onPrimaryContainer
-                } else {
-                    MaterialTheme.colorScheme.onSurfaceVariant
-                },
-                modifier = Modifier
-                    .clip(RoundedCornerShape(6.dp))
-                    .background(background)
-                    .clickable { onModeChange(option) }
-                    .padding(horizontal = 8.dp, vertical = 4.dp),
-            )
+        // Four pills plus a model chip do not fit one line on a 360 dp phone in Russian,
+        // nor at large font scales. Stack the chip and a full-width dock there rather than
+        // letting the last pills run off the right edge.
+        val stacked = fontScale > 1.3f || maxWidth < 372.dp
+        if (stacked) {
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                SelectorChip(
+                    text = model.ifBlank { stringResource(R.string.settings_no_model) },
+                    onClick = onOpenModels,
+                )
+                ModeDock(
+                    interaction = interaction,
+                    agentMode = agentMode,
+                    onInteractionChange = onInteractionChange,
+                    onAgentModeChange = onAgentModeChange,
+                    animate = animate,
+                    modifier = Modifier.fillMaxWidth(),
+                    fillWidth = true,
+                )
+            }
+        } else {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                // The left slot takes the leftover width and the model chip stays at its
+                // start: the mode dock is anchored to the right edge and keeps its place
+                // when the secondary Plan/Build capsule appears, instead of the whole row
+                // jumping left.
+                Box(modifier = Modifier.weight(1f)) {
+                    SelectorChip(
+                        text = model.ifBlank { stringResource(R.string.settings_no_model) },
+                        onClick = onOpenModels,
+                        modifier = Modifier.align(Alignment.CenterStart),
+                    )
+                }
+                ModeDock(
+                    interaction = interaction,
+                    agentMode = agentMode,
+                    onInteractionChange = onInteractionChange,
+                    onAgentModeChange = onAgentModeChange,
+                    animate = animate,
+                )
+            }
         }
     }
 }
 
 @Composable
-private fun SelectorChip(text: String, onClick: () -> Unit) {
+private fun SelectorChip(
+    text: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
-    val scale by animateFloatAsState(if (pressed) 0.96f else 1f, label = "chipScale")
+    val animations = app.pocketkoan.ui.LocalAnimationsEnabled.current
+    val scale by animateFloatAsState(
+        targetValue = if (animations && pressed) 0.96f else 1f,
+        animationSpec = if (animations) tween(140) else snap(),
+        label = "chipScale",
+    )
 
     Surface(
         shape = RoundedCornerShape(8.dp),
         color = MaterialTheme.colorScheme.surface,
-        modifier = Modifier
+        modifier = modifier
             .scale(scale)
             .clip(RoundedCornerShape(8.dp))
             .clickable(interactionSource = interaction, indication = null, onClick = onClick),
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+            modifier = Modifier.heightIn(min = 40.dp).padding(start = 10.dp, end = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
@@ -1471,7 +1514,10 @@ private fun SelectorChip(text: String, onClick: () -> Unit) {
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.widthIn(max = 170.dp),
+                // Weighted so the chevron always keeps its 16 dp inside a squeezed chip.
+                modifier = Modifier
+                    .weight(1f, fill = false)
+                    .widthIn(max = 170.dp),
             )
             Icon(
                 imageVector = Icons.Filled.KeyboardArrowDown,

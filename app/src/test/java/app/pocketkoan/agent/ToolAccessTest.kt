@@ -45,9 +45,9 @@ class ToolAccessTest {
     }
 
     @Test
-    fun planModeAddsPythonToTheReadSet() {
-        assertThat(PLAN_TOOLS).contains("run_python")
+    fun planModeIsReadOnlyWithoutPython() {
         assertThat(PLAN_TOOLS).contains("read_file")
+        assertThat(PLAN_TOOLS).doesNotContain("run_python")
         assertThat(PLAN_TOOLS).doesNotContain("write_file")
         assertThat(PLAN_TOOLS).doesNotContain("edit_file")
         assertThat(PLAN_TOOLS).doesNotContain("delete_file")
@@ -110,8 +110,10 @@ class ToolAccessTest {
             .isFalse()
         assertThat(isToolPermitted("read_file", ToolAccess.FULL, AgentMode.PLAN, true))
             .isTrue()
+        assertThat(isToolPermitted("run_python", ToolAccess.PROJECT, AgentMode.PLAN, true))
+            .isFalse()
         assertThat(isToolPermitted("run_python", ToolAccess.FULL, AgentMode.PLAN, true))
-            .isTrue()
+            .isFalse()
     }
 
     @Test
@@ -128,5 +130,71 @@ class ToolAccessTest {
         // The switch only removes network tools; it never blocks local ones.
         assertThat(isToolPermitted("read_file", ToolAccess.PROJECT, AgentMode.BUILD, false))
             .isTrue()
+    }
+
+    @Test
+    fun chatRefusesEveryToolAtEveryAccessLevelAndMode() {
+        val everyTool = READ_ONLY_TOOLS + WRITE_TOOLS + DESTRUCTIVE_TOOLS + NETWORK_TOOLS +
+            "run_python"
+        listOf(ToolAccess.READ_ONLY, ToolAccess.PROJECT, ToolAccess.FULL).forEach { access ->
+            listOf(AgentMode.PLAN, AgentMode.BUILD).forEach { mode ->
+                listOf(true, false).forEach { network ->
+                    everyTool.forEach { name ->
+                        assertThat(
+                            isToolPermitted(
+                                name = name,
+                                access = access,
+                                mode = mode,
+                                networkEnabled = network,
+                                interaction = InteractionMode.CHAT,
+                            ),
+                        ).isFalse()
+                    }
+                }
+            }
+        }
+    }
+
+    @Test
+    fun workKeepsTheSameRulesAsBeforeTheInteractionSwitch() {
+        listOf("read_file", "write_file", "run_python").forEach { name ->
+            assertThat(
+                isToolPermitted(
+                    name = name,
+                    access = ToolAccess.PROJECT,
+                    mode = AgentMode.BUILD,
+                    networkEnabled = true,
+                    interaction = InteractionMode.WORK,
+                ),
+            ).isTrue()
+        }
+        assertThat(
+            isToolPermitted(
+                name = "fetch_url",
+                access = ToolAccess.FULL,
+                mode = AgentMode.BUILD,
+                networkEnabled = true,
+                interaction = InteractionMode.WORK,
+            ),
+        ).isTrue()
+        assertThat(
+            isToolPermitted(
+                name = "fetch_url",
+                access = ToolAccess.FULL,
+                mode = AgentMode.BUILD,
+                networkEnabled = false,
+                interaction = InteractionMode.WORK,
+            ),
+        ).isFalse()
+    }
+
+    @Test
+    fun interactionModeRoundTripsAndFallsBackToWork() {
+        assertThat(InteractionMode.CHAT.storageValue).isEqualTo("chat")
+        assertThat(InteractionMode.WORK.storageValue).isEqualTo("work")
+        assertThat(InteractionMode.from("chat")).isEqualTo(InteractionMode.CHAT)
+        assertThat(InteractionMode.from("work")).isEqualTo(InteractionMode.WORK)
+        assertThat(InteractionMode.from(null)).isEqualTo(InteractionMode.WORK)
+        assertThat(InteractionMode.from("garbage")).isEqualTo(InteractionMode.WORK)
     }
 }

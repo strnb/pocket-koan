@@ -1,17 +1,27 @@
 package app.pocketkoan.ui.chat
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -22,6 +32,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -35,6 +46,9 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.pocketkoan.R
+import app.pocketkoan.agent.AgentMode
+import app.pocketkoan.agent.InteractionMode
+import app.pocketkoan.agent.QueuedTurn
 import app.pocketkoan.data.db.MessageEntity
 import app.pocketkoan.ui.MarkdownText
 import io.noties.markwon.Markwon
@@ -54,8 +68,12 @@ internal fun MessageBubble(
     onRetry: (() -> Unit)? = null,
 ) {
     val isUser = message.role == "user"
-    // A formula list is only offered when there is something in it.
-    val hasFormulas = remember(message.content) { extractFormulas(message.content).isNotEmpty() }
+    val animations = app.pocketkoan.ui.LocalAnimationsEnabled.current
+    // A formula list is only offered for model answers that contain something; user
+    // bubbles are plain text, so scanning them was wasted work on every keystroke.
+    val hasFormulas = remember(message.content, isUser) {
+        !isUser && extractFormulas(message.content).isNotEmpty()
+    }
     var showFormulas by remember { mutableStateOf(false) }
 
     // New rows carry attachments as a list; old rows still have the notes inside `content`,
@@ -85,7 +103,7 @@ internal fun MessageBubble(
                 Surface(
                     modifier = Modifier
                         .widthIn(max = 360.dp)
-                        .animateContentSize()
+                        .then(if (animations) Modifier.animateContentSize() else Modifier)
                         .combinedClickable(
                             onClick = {},
                             onLongClick = { onEdit?.invoke() },
@@ -97,11 +115,53 @@ internal fun MessageBubble(
                     // line breaks and turn "$5 and $10" into a formula.
                     Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)) {
                         if (visibleText.isNotBlank()) {
+                            var expandedText by remember(message.id, visibleText) {
+                                mutableStateOf(false)
+                            }
+                            var textOverflowed by remember(message.id, visibleText) {
+                                mutableStateOf(false)
+                            }
+                            // Only the user's messages can be shortened; model answers are
+                            // always shown in full. The decision is made after layout, not
+                            // by counting "\n": a wrapped paragraph fills the screen just
+                            // like a list of short lines.
                             Text(
                                 text = visibleText,
                                 style = MaterialTheme.typography.bodyLarge,
                                 modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp),
+                                maxLines = if (expandedText) {
+                                    Int.MAX_VALUE
+                                } else {
+                                    USER_COLLAPSE_LINES
+                                },
+                                overflow = TextOverflow.Ellipsis,
+                                onTextLayout = { layout ->
+                                    val overflowed = if (expandedText) {
+                                        layout.lineCount > USER_COLLAPSE_LINES
+                                    } else {
+                                        layout.hasVisualOverflow
+                                    }
+                                    if (textOverflowed != overflowed) textOverflowed = overflowed
+                                },
                             )
+                            if (textOverflowed) {
+                                TextButton(
+                                    onClick = { expandedText = !expandedText },
+                                    contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp),
+                                    modifier = Modifier.padding(bottom = 2.dp),
+                                ) {
+                                    Text(
+                                        text = stringResource(
+                                            if (expandedText) {
+                                                R.string.chat_collapse
+                                            } else {
+                                                R.string.chat_expand
+                                            },
+                                        ),
+                                        style = MaterialTheme.typography.labelMedium,
+                                    )
+                                }
+                            }
                         }
                         if (stored.isNotEmpty() && root != null) {
                             AttachmentRow(
@@ -119,34 +179,15 @@ internal fun MessageBubble(
                     }
                 }
             } else {
-                // A long derivation is worth collapsing: 40 lines push the rest of the
-                // conversation off the screen.
-                val collapsible = message.content.lines().size > COLLAPSE_THRESHOLD
-                var expandedAnswer by remember(message.id) { mutableStateOf(false) }
+                // Model answers are never collapsed: the whole derivation stays visible.
+                // Only the user's own messages above may be shortened.
                 MarkdownText(
-                    markdown = if (collapsible && !expandedAnswer) {
-                        visibleText.lines().take(COLLAPSE_PREVIEW).joinToString("\n")
-                    } else {
-                        visibleText
-                    },
+                    markdown = visibleText,
                     markwon = markwon,
                     modifier = Modifier
                         .widthIn(max = 360.dp)
-                        .animateContentSize(),
+                        .then(if (animations) Modifier.animateContentSize() else Modifier),
                 )
-                if (collapsible) {
-                    TextButton(
-                        onClick = { expandedAnswer = !expandedAnswer },
-                        contentPadding = PaddingValues(horizontal = 0.dp, vertical = 2.dp),
-                    ) {
-                        Text(
-                            stringResource(
-                                if (expandedAnswer) R.string.chat_collapse else R.string.chat_expand,
-                            ),
-                            style = MaterialTheme.typography.labelMedium,
-                        )
-                    }
-                }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     IconButton(
                         onClick = onCopy,
@@ -155,7 +196,7 @@ internal fun MessageBubble(
                         Icon(
                             painter = painterResource(R.drawable.ic_copy),
                             contentDescription = stringResource(R.string.chat_copy),
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.size(16.dp),
                         )
                     }
@@ -177,7 +218,7 @@ internal fun MessageBubble(
                             Icon(
                                 painter = painterResource(R.drawable.ic_refresh),
                                 contentDescription = stringResource(R.string.chat_retry),
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.size(16.dp),
                             )
                         }
@@ -205,9 +246,9 @@ internal fun MessageBubble(
     }
 }
 
-// Answers longer than this many lines start collapsed, showing only the opening.
-private const val COLLAPSE_THRESHOLD = 24
-private const val COLLAPSE_PREVIEW = 12
+// User messages longer than this many visual lines start collapsed, showing the opening.
+// Model answers are never collapsed.
+private const val USER_COLLAPSE_LINES = 12
 
 internal sealed interface FeedRow {
     data class Message(val message: MessageEntity, val toolArgs: String?) : FeedRow
@@ -215,6 +256,14 @@ internal sealed interface FeedRow {
 
     /** Marks the point where the user switched the answering model. */
     data class ModelNotice(val model: String) : FeedRow
+
+    /**
+     * A user message directly followed by another user message: the earlier run died
+     * (for example the process was killed) and a queued turn was answered after it, so
+     * the missing answer is no longer at the end of the list. Named after the unanswered
+     * message; rendered as a quiet note under it.
+     */
+    data class Orphan(val messageId: String) : FeedRow
 }
 
 internal fun rowKey(row: FeedRow, index: Int): String = when (row) {
@@ -224,6 +273,7 @@ internal fun rowKey(row: FeedRow, index: Int): String = when (row) {
     is FeedRow.Tools -> "g-${row.groupId}"
     // Switching models back and forth repeats a model name, so an index keeps keys unique.
     is FeedRow.ModelNotice -> "n-$index-${row.model}"
+    is FeedRow.Orphan -> "orphan-${row.messageId}"
 }
 
 /**
@@ -265,6 +315,23 @@ internal fun InterruptedRow(onRetry: () -> Unit) {
             Text(stringResource(R.string.chat_retry))
         }
     }
+}
+
+/**
+ * A stored question that is no longer the last row (a queued turn was answered after it)
+ * and got no assistant or tool row of its own. Unlike [InterruptedRow] it offers no Retry:
+ * retrying the stored history would regenerate the newest answer, not this old question.
+ */
+@Composable
+internal fun OrphanedRow() {
+    Text(
+        text = stringResource(R.string.chat_run_interrupted),
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(start = 16.dp, end = 16.dp, top = 2.dp, bottom = 8.dp),
+    )
 }
 
 /** The user pressed Stop before any text arrived: neutral wording, not a crash report. */
@@ -341,52 +408,120 @@ internal fun StreamingAnswer(text: String, markwon: io.noties.markwon.Markwon) {
     )
 }
 
-/** Messages waiting for the current run to finish, each removable before it is sent. */
+/**
+ * Messages waiting for the current run to finish, each removable before it is sent.
+ *
+ * Every row keeps the mode it was queued under, because the user may flip Chat/Work after
+ * pressing Send. Up to [MAX_QUEUED_VISIBLE] rows are shown so a long queue cannot squeeze
+ * the conversation out of its own screen; the rest is one "+N more" line, and the user can
+ * remove the shown ones to uncover the next.
+ */
 @Composable
 internal fun QueuedRow(
-    queued: List<app.pocketkoan.agent.QueuedTurn>,
+    queued: List<QueuedTurn>,
     onRemove: (Int) -> Unit,
+    animate: Boolean = true,
 ) {
-    if (queued.isEmpty()) return
+    if (!animate) {
+        if (queued.isNotEmpty()) QueuedContent(queued = queued, onRemove = onRemove, animate = false)
+        return
+    }
+    // Keep the last non-empty list while the exit animation runs, so the rows shrink and
+    // fade instead of collapsing to an empty column on the first frame.
+    val lastShown = remember { mutableStateOf(queued) }
+    if (queued.isNotEmpty()) lastShown.value = queued
+    AnimatedVisibility(
+        visible = queued.isNotEmpty(),
+        enter = expandVertically(tween(180)) + fadeIn(tween(140)),
+        exit = shrinkVertically(tween(140)) + fadeOut(tween(90)),
+    ) {
+        QueuedContent(queued = lastShown.value, onRemove = onRemove, animate = true)
+    }
+}
+
+private const val MAX_QUEUED_VISIBLE = 2
+
+@Composable
+private fun QueuedContent(queued: List<QueuedTurn>, onRemove: (Int) -> Unit, animate: Boolean) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp),
+            .padding(horizontal = 12.dp, vertical = 2.dp)
+            .then(if (animate) Modifier.animateContentSize() else Modifier),
+        verticalArrangement = Arrangement.spacedBy(3.dp),
     ) {
         Text(
             text = stringResource(R.string.chat_queue_title),
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(start = 4.dp),
         )
-        queued.forEach { turn ->
-            Row(
+        val shown = queued.take(MAX_QUEUED_VISIBLE)
+        shown.forEach { turn ->
+            key(turn.id) {
+                QueuedChip(turn = turn, onRemove = onRemove)
+            }
+        }
+        if (queued.size > shown.size) {
+            Text(
+                text = stringResource(R.string.queued_more, queued.size - shown.size),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(start = 4.dp),
+            )
+        }
+    }
+}
+
+@Composable
+private fun QueuedChip(turn: QueuedTurn, onRemove: (Int) -> Unit) {
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(10.dp),
+        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.75f),
+    ) {
+        Row(
+            modifier = Modifier.padding(start = 8.dp, end = 2.dp, top = 2.dp, bottom = 2.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = queuedModeLabel(turn),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.primary,
+                maxLines = 1,
+                softWrap = false,
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = 4.dp)
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(MaterialTheme.colorScheme.surfaceVariant)
-                    .padding(start = 10.dp, top = 6.dp, bottom = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
+                    .clip(RoundedCornerShape(6.dp))
+                    .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.55f))
+                    .padding(horizontal = 6.dp, vertical = 2.dp),
+            )
+            Spacer(Modifier.width(8.dp))
+            Text(
+                text = turn.text.ifBlank { stringResource(R.string.chat_queue_attachment) },
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+            IconButton(
+                onClick = { onRemove(turn.id) },
+                modifier = Modifier.size(32.dp),
             ) {
-                Text(
-                    text = turn.text.ifBlank { stringResource(R.string.chat_queue_attachment) },
-                    style = MaterialTheme.typography.bodySmall,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                Icon(
+                    imageVector = Icons.Filled.Close,
+                    contentDescription = stringResource(R.string.chat_queue_remove),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(15.dp),
                 )
-                IconButton(
-                    onClick = { onRemove(turn.id) },
-                    modifier = Modifier.size(28.dp),
-                ) {
-                    Text(
-                        text = "✕",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
             }
         }
     }
+}
+
+@Composable
+private fun queuedModeLabel(turn: QueuedTurn): String = when {
+    turn.interaction == InteractionMode.CHAT -> stringResource(R.string.queued_mode_chat)
+    turn.mode == AgentMode.PLAN -> stringResource(R.string.queued_mode_plan)
+    else -> stringResource(R.string.queued_mode_build)
 }

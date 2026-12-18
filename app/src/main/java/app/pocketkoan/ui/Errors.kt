@@ -54,5 +54,6 @@ fun chatFailureText(failure: RunFailure): String = when (failure) {
         LocalReason.NO_KEY -> stringResource(R.string.error_no_key)
         LocalReason.NO_MODEL -> stringResource(R.string.error_no_model)
         LocalReason.EMPTY_RESPONSE -> stringResource(R.string.error_empty_response)
+        LocalReason.TOOLS_OFF_IN_CHAT -> stringResource(R.string.error_tools_off_in_chat)
     }
 }

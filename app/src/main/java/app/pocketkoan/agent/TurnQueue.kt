@@ -8,7 +8,8 @@ import kotlinx.coroutines.flow.StateFlow
  * Messages typed while a run is in flight, waiting for it to finish.
  *
  * Thread-safe because the sender is the UI thread while the pump lives on the run
- * dispatcher; [poll] must hand out each message exactly once.
+ * dispatcher; [poll] must hand out each message exactly once. The pump uses [peek] and
+ * removes a turn only after it was really taken over, so a failed start keeps it queued.
  */
 class TurnQueue {
 
@@ -24,10 +25,16 @@ class TurnQueue {
         attachments: List<Attachment> = emptyList(),
         mode: AgentMode = AgentMode.BUILD,
         rules: String? = null,
+        forceVision: Boolean = false,
+        interaction: InteractionMode = InteractionMode.WORK,
+        /** Wall-clock instant the user pressed Send; used to drop a stale surviving draft after a crash. */
+        sentAt: Long = 0L,
     ): QueuedTurn {
         synchronized(lock) {
             nextId++
-            val turn = QueuedTurn(nextId, text, attachments, mode, rules)
+            val turn = QueuedTurn(
+                nextId, text, attachments, mode, rules, forceVision, interaction, sentAt,
+            )
             pending.value = pending.value + turn
             return turn
         }
@@ -43,13 +50,8 @@ class TurnQueue {
         synchronized(lock) { pending.value = emptyList() }
     }
 
-    /** Takes the oldest message, or null when the queue is empty. */
-    fun poll(): QueuedTurn? = synchronized(lock) {
-        val current = pending.value
-        if (current.isEmpty()) return null
-        pending.value = current.drop(1)
-        current.first()
-    }
+    /** Looks at the oldest message without taking it out of the queue. */
+    fun peek(): QueuedTurn? = synchronized(lock) { pending.value.firstOrNull() }
 
     val size: Int get() = pending.value.size
 }
@@ -61,4 +63,10 @@ data class QueuedTurn(
     val attachments: List<Attachment> = emptyList(),
     val mode: AgentMode = AgentMode.BUILD,
     val rules: String? = null,
+    /** The user chose "try sending images anyway" when this message was queued. */
+    val forceVision: Boolean = false,
+    /** Chat or Work as it was selected when the message was typed. */
+    val interaction: InteractionMode = InteractionMode.WORK,
+    /** Wall-clock instant the user pressed Send; zero for queues written by older builds. */
+    val sentAt: Long = 0L,
 )

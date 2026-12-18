@@ -8,8 +8,11 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -63,6 +66,7 @@ import app.pocketkoan.R
 import app.pocketkoan.files.Attachment
 import app.pocketkoan.files.ProjectFiles
 import app.pocketkoan.tools.PathGuard
+import app.pocketkoan.ui.LocalAnimationsEnabled
 import app.pocketkoan.ui.components.AttachmentMenu
 
 /** Attachment chips with a remove button, above the input field. */
@@ -190,9 +194,12 @@ internal fun Composer(
     onSkills: () -> Unit,
     onSend: () -> Unit,
     onStop: () -> Unit,
+    /** False until the stored draft is loaded, so early typing cannot overwrite it. */
+    enabled: Boolean = true,
 ) {
     var attachMenu by remember { mutableStateOf(false) }
     val context = LocalContext.current
+    val animations = LocalAnimationsEnabled.current
     val microphone = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission(),
     ) { granted ->
@@ -226,13 +233,20 @@ internal fun Composer(
     )
     OutlinedTextField(
         value = value,
-        onValueChange = onValueChange,
+        onValueChange = { if (enabled) onValueChange(it) },
+        enabled = enabled,
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 12.dp, vertical = 6.dp)
             .navigationBarsPadding()
-            .animateContentSize(),
-        placeholder = { Text(stringResource(R.string.chat_input_hint)) },
+            .then(if (animations) Modifier.animateContentSize() else Modifier),
+        placeholder = {
+            Text(
+                text = stringResource(R.string.chat_input_hint),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        },
         maxLines = 6,
         shape = RoundedCornerShape(22.dp),
         leadingIcon = {
@@ -262,17 +276,22 @@ internal fun Composer(
         },
         trailingIcon = {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                if (voice.available.value) {
+                // Only one extra icon fits beside the action button on a 360 dp phone.
+                // While a run is active the send button stays available for the queue and
+                // the stop button sits next to it, so the microphone steps aside; once the
+                // composer is empty and idle again it comes back.
+                if (voice.available.value && !running && value.isBlank()) {
                     // A listening microphone pulses, so the user knows the phone is recording.
+                    // With animations off the amber tint alone says so: no endless scale.
                     val pulse by animateFloatAsState(
-                        targetValue = if (voice.listening.value) 1.18f else 1f,
-                        animationSpec = if (voice.listening.value) {
+                        targetValue = if (animations && voice.listening.value) 1.18f else 1f,
+                        animationSpec = if (animations && voice.listening.value) {
                             infiniteRepeatable(
                                 tween(620),
                                 repeatMode = RepeatMode.Reverse,
                             )
                         } else {
-                            tween(160)
+                            if (animations) tween(160) else snap()
                         },
                         label = "micPulse",
                     )
@@ -299,14 +318,30 @@ internal fun Composer(
                 }
                 // While a run is active the send button stays available for the queue:
                 // the stop button is separate, so typing during an answer still works.
-                AnimatedVisibility(visible = canSend, enter = scaleIn() + fadeIn(), exit = scaleOut() + fadeOut()) {
-                    SendButton(enabled = true, onClick = onSend)
+                if (animations) {
+                    AnimatedVisibility(visible = canSend, enter = scaleIn() + fadeIn(), exit = scaleOut() + fadeOut()) {
+                        SendButton(enabled = true, onClick = onSend)
+                    }
+                    // Stop used to pop into the row on the same frame. A short scale/fade
+                    // matches the send button and makes the swap feel like one control.
+                    AnimatedVisibility(
+                        visible = running,
+                        enter = scaleIn(tween(160)) + fadeIn(tween(120)),
+                        exit = scaleOut(tween(120)) + fadeOut(tween(100)),
+                    ) {
+                        StopButton(onClick = onStop)
+                    }
+                } else {
+                    if (canSend) SendButton(enabled = true, onClick = onSend)
+                    if (running) StopButton(onClick = onStop)
                 }
-                if (running) {
-                    StopButton(onClick = onStop)
-                } else if (!canSend) {
+                if (!running && !canSend) {
                     SendButton(enabled = false, onClick = onSend)
                 }
+
+                // The mic is hidden while typing so the text area is not squeezed by a
+                // second icon column on narrow screens; dictation still restores when the
+                // field is cleared.
             }
         },
     )
@@ -315,15 +350,21 @@ internal fun Composer(
 @Composable
 private fun SendButton(enabled: Boolean, onClick: () -> Unit) {
     val sendLabel = stringResource(R.string.chat_send)
+    val animations = LocalAnimationsEnabled.current
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
-    val scale by animateFloatAsState(if (pressed && enabled) 0.9f else 1f, label = "sendScale")
+    val scale by animateFloatAsState(
+        if (animations && pressed && enabled) 0.9f else 1f,
+        animationSpec = if (animations) spring(stiffness = Spring.StiffnessMediumLow) else snap(),
+        label = "sendScale",
+    )
     val color by androidx.compose.animation.animateColorAsState(
         targetValue = if (enabled) {
             MaterialTheme.colorScheme.primary
         } else {
             MaterialTheme.colorScheme.surfaceVariant
         },
+        animationSpec = if (animations) tween(160) else snap(),
         label = "sendColor",
     )
 
@@ -348,7 +389,7 @@ private fun SendButton(enabled: Boolean, onClick: () -> Unit) {
         Box(contentAlignment = Alignment.Center) {
             Icon(
                 painter = painterResource(R.drawable.ic_koan_mark),
-                contentDescription = sendLabel,
+                contentDescription = null,
                 tint = if (enabled) {
                     MaterialTheme.colorScheme.onPrimary
                 } else {

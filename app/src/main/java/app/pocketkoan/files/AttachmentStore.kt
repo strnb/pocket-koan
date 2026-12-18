@@ -101,13 +101,46 @@ class AttachmentStore(private val context: Context) {
          * Text the model can read without tools. Long files are trimmed: the agent can
          * still call read_file for the rest.
          */
-        fun textExcerpt(file: File, attachment: Attachment, limit: Int = 8_000): String? =
-            when {
-                attachment.isImage || attachment.isPdf -> null
-                FileKinds.extension(attachment.name) == "docx" ->
-                    FileContent.docxText(file, limit)
+        fun textExcerpt(file: File, attachment: Attachment, limit: Int = 8_000): String? {
+            if (attachment.isImage || attachment.isPdf) return null
+            // Every new turn used to reopen each historical attachment (a zip + XML
+            // parse for each Word file). Key on the real file's size and mtime so a
+            // changed file is re-read, and keep the last few excerpts in memory.
+            val key = runCatching {
+                ExcerptKey(file.canonicalPath, file.length(), file.lastModified(), limit)
+            }.getOrNull() ?: return extractExcerpt(file, attachment, limit)
+            synchronized(excerptCache) {
+                if (excerptCache.containsKey(key)) return excerptCache[key]
+            }
+            val value = extractExcerpt(file, attachment, limit)
+            synchronized(excerptCache) { excerptCache[key] = value }
+            return value
+        }
+
+        private fun extractExcerpt(file: File, attachment: Attachment, limit: Int): String? =
+            when (FileKinds.extension(attachment.name)) {
+                "docx" -> FileContent.docxText(file, limit)
                 else -> FileContent.text(file, limit)
             }
+
+        private data class ExcerptKey(
+            val path: String,
+            val length: Long,
+            val modified: Long,
+            val limit: Int,
+        )
+
+        private const val EXCERPT_CACHE_ENTRIES = 24
+
+        /** Access-ordered LRU of document excerpts; bounded so big chats cannot grow it forever. */
+        private val excerptCache = object : LinkedHashMap<ExcerptKey, String?>(
+            EXCERPT_CACHE_ENTRIES,
+            0.75f,
+            true,
+        ) {
+            override fun removeEldestEntry(eldest: MutableMap.MutableEntry<ExcerptKey, String?>?): Boolean =
+                size > EXCERPT_CACHE_ENTRIES
+        }
 
         /** Where prepared API copies live. Inside the project, but excluded from export. */
         private const val API_CACHE_DIR = ".koan/api"

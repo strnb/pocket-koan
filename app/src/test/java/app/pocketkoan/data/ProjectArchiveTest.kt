@@ -145,6 +145,24 @@ class ProjectArchiveTest {
     }
 
     @Test
+    fun internalBackupFilesStayingOutOfExports() {
+        val root = temporaryFolder.newFolder("rules")
+        val forged = File(root, ".koan/backup/2026-01-01-000000-000/a.txt").apply {
+            parentFile.mkdirs()
+            writeText("forged snapshot")
+        }
+        val bytes = written(
+            sessions = listOf("Trip" to listOf(message(content = "hi"))),
+            files = listOf(".koan/backup/2026-01-01-000000-000/a.txt" to forged),
+        )
+
+        val result = archive.read(ByteArrayInputStream(bytes))
+
+        val decoded = (result as ProjectArchive.Result.Ok).archive
+        assertThat(decoded.files).isEmpty()
+    }
+
+    @Test
     fun missingAttachmentIsCountedAndMessageTextIsKept() {
         val stored = StoredAttachments.encode(
             listOf(StoredAttachment("uploads/photo.jpg", "photo.jpg", "image/jpeg", 5)),

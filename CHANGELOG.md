@@ -3,6 +3,78 @@
 All notable changes are documented here. Format follows Keep a Changelog; versions follow
 Semantic Versioning.
 
+## [0.7.0] — 2026-12-18
+
+### Added
+
+- **Chat and Work modes.** A top-level switch decides whether the model gets tools at
+  all. **Chat** answers from the model's knowledge, the conversation and attachments and
+  is offered no tools: no files, no Python, no network. **Work** runs the agent as before;
+  Plan and Build remain its secondary switch. The request in Chat carries no `tools`
+  field and a tool call a provider returns anyway is not executed.
+- **One compact mode dock** above the composer: the model chip on the left, a Chat | Work
+  capsule on the right, and a quieter Plan | Build capsule that appears only in Work. On a
+  narrow screen or at large font sizes the dock stacks into full-width rows. The light
+  theme gives the capsules an outline and an accent tint so they stay visible.
+- **Queue remembers the mode.** Every queued message keeps the Chat/Work and Plan/Build
+  snapshot from the moment Send was pressed and shows a small badge (Chat, Work ·
+  Plan, Work · Build). At most two rows are shown, the rest as "+N more". Retry, Edit and
+  Regenerate follow the mode currently visible on screen.
+- **Collapse moved to user messages.** Model answers are never collapsed. Only a user
+  message longer than 12 rendered lines starts shortened, with Show more / Collapse.
+- **Animations** for the mode capsules, Send ↔ Stop, queued rows, tool status, file
+  preview and settings chips. Everything follows the "extra animations" setting
+  immediately and the system animator scale; disabling them removes the spinning and
+  pulsing too.
+- **Share uses the current mode.** Text shared from another app starts in the mode
+  currently selected in settings instead of a hidden Work/Build fallback.
+
+### Changed
+
+- **Plan is read-only without Python.** `run_python` was removed from Plan: Python runs
+  in the app process and could write or delete project files despite the access level.
+  A plan that needs a computed number says so and leaves it to Build.
+- **Undo covers new files and moves.** `write_file`, `create_docx`, `create_pdf` and
+  `copy_file` mark a newly created file so Undo deletes it. `move_file` snapshots its
+  source so Undo restores it; overwriting an existing destination is refused so no
+  original file can be stranded in the backup store.
+- **Project boundaries are enforced by canonical paths.** `.koan` is checked after path
+  resolution (so `docs/../.koan/...` is refused), hidden from `list_files`, and excluded
+  from project export and import. The agent can read `AGENTS.md` but not write, edit,
+  move, copy over or delete it.
+- **Notifications and recents respect App Lock.** With app lock on, run and completion
+  notifications carry only generic text and secret visibility; toggling "hide in recents"
+  now applies immediately without restarting the app.
+
+### Fixed
+
+- **Queue and drafts durability.** Queue files are written to a temp file and atomically
+  replaced by one FIFO writer; the queue pump runs under the same lock and never drops a
+  turn when the key or model is missing. A restored queue starts itself after process
+  death. Drafts clear only after the message or queue write is durable, are written on an
+  app-wide scope so leaving a chat cannot drop the last input, and a stale draft matching
+  an already-sent message is dropped on restore. "Clear all drafts" now clears live chat
+  state too. The composer is read-only until the stored draft arrives, so typing early
+  cannot overwrite it.
+- **Stop and stream completion.** `AgentLoop` saves the final step text and any partial
+  answer itself in non-cancellable cleanup, so Stop cannot lose or duplicate the answer.
+  Stop cancels `run_python` promptly even inside `time.sleep`. Both SSE paths flush the
+  last event when a server closes without a trailing blank line or newline.
+- **Vision "try anyway"** now actually attaches the image bytes for models missing from
+  the catalog, and the choice survives queueing.
+- **Unanswered turns after a crash** are recognised even when the last stored row is a
+  tool result; an older question left behind by a queued turn gets a quiet note.
+- **Concurrent chats and notifications**: `RunService` tracks each chat separately and
+  sends each completion notification with its own start time.
+- **Chat tool calls** are refused with a dedicated message instead of an empty answer.
+- **UI fixes**: clipped tool card header at 200 % font, composer squeeze while typing
+  during a run, key buttons and model badges that overflowed, invisible onboarding
+  spinner, non-scrollable info/sort sheets and vision dialog, overflowing file actions,
+  low-contrast usage bar and icon tints.
+- **Cache and CPU**: old `.koan/api` prepared images are pruned, document excerpts are
+  cached by path/size/mtime (LRU), and formula scanning no longer runs on user messages.
+- Removed the "Continue from last time" hint button from new chats.
+
 ## [0.6.0] — 2026-12-13
 
 ### Added

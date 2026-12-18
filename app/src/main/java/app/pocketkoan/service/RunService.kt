@@ -57,17 +57,22 @@ internal fun formatRunningTitle(
  * phone, or leaving the app does not kill the request.
  *
  * It shows one quiet notification and stops as soon as the last run finishes.
+ *
+ * Several chats can run at once: each tracked session keeps its own start time and state
+ * collector, so a chat that finishes after 30 seconds gets its completion notification
+ * even while another chat keeps running. The single ongoing notification shows the most
+ * recently started running chat.
  */
 class RunService : Service() {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
-    private var sessionId: String? = null
     /** Every chat with a run started in this service, so Stop can end all of them. */
     private val tracked = LinkedHashSet<String>()
-    private var progressJob: Job? = null
-    private var latest: RunState? = null
-    private var runStartedAt = 0L
+    private val trackedJobs = mutableMapOf<String, Job>()
+    private val latest = mutableMapOf<String, RunState>()
+    private val startedAt = mutableMapOf<String, Long>()
+    private var tickerJob: Job? = null
     private var shownText = ""
     private var lastPostAt = 0L
     /** Sessions whose finish broadcast was already handled, so a repeat cannot double-stop. */
@@ -83,7 +88,7 @@ class RunService : Service() {
                     val target = intent.getStringExtra(EXTRA_SESSION_ID)
                     if (target != null) stopRun(target) else stopAll()
                 }
-                ACTION_FINISH -> finish(intent.getStringExtra(EXTRA_SESSION_ID) ?: sessionId)
+                ACTION_FINISH -> finish(intent.getStringExtra(EXTRA_SESSION_ID))
             }
         }
     }
@@ -109,12 +114,11 @@ class RunService : Service() {
             return START_NOT_STICKY
         }
         if (intent?.action == ACTION_FINISH) {
-            finish(intent.getStringExtra(EXTRA_SESSION_ID) ?: sessionId)
+            finish(intent.getStringExtra(EXTRA_SESSION_ID))
             return START_NOT_STICKY
         }
 
         val session = intent?.getStringExtra(EXTRA_SESSION_ID)
-        sessionId = session
         if (session != null) {
             tracked += session
             finishedSessions -= session
@@ -134,9 +138,10 @@ class RunService : Service() {
         lastPostAt = SystemClock.elapsedRealtime()
         if (session != null) {
             val state = runs()?.state(session)?.value
-            if (state?.running == true && state.startedAt > 0) runStartedAt = state.startedAt
+            startedAt[session] = state?.startedAt?.takeIf { it > 0 } ?: System.currentTimeMillis()
             track(session)
         }
+        ensureTicker()
         return START_NOT_STICKY
     }
 
@@ -145,24 +150,27 @@ class RunService : Service() {
     private fun runs(): app.pocketkoan.agent.AgentRuns? =
         (application as? PocketKoanApp)?.container?.runs
 
-    /** Follows one chat's run state and updates the notification at most every 5 seconds. */
+    /** Follows one chat's run state; each chat has its own collector so runs do not cancel each other. */
     private fun track(session: String) {
-        if (sessionId == session && progressJob?.isActive == true) return
-        sessionId = session
-        latest = null
-        progressJob?.cancel()
-        progressJob = scope.launch {
-            val states = runs() ?: return@launch
-            launch {
-                states.state(session).collect { state ->
-                    latest = state
-                    if (state.running && state.startedAt > 0) runStartedAt = state.startedAt
-                }
+        if (trackedJobs[session]?.isActive == true) return
+        val states = runs() ?: return
+        trackedJobs[session] = scope.launch {
+            states.state(session).collect { state ->
+                latest[session] = state
+                if (state.running && state.startedAt > 0) startedAt[session] = state.startedAt
             }
+        }
+    }
+
+    /** One ticker posts the newest running chat at most every five seconds. */
+    private fun ensureTicker() {
+        if (tickerJob?.isActive == true) return
+        tickerJob = scope.launch {
             while (isActive) {
                 delay(TICK_MS)
-                val state = latest?.takeIf { it.running } ?: continue
-                val content = contentFor(state)
+                val active = tracked.lastOrNull { latest[it]?.running == true } ?: continue
+                val state = latest[active] ?: continue
+                val content = contentFor(active, state)
                 if (content.text == shownText) continue
                 if (SystemClock.elapsedRealtime() - lastPostAt < UPDATE_MS) continue
                 post(content)
@@ -170,8 +178,22 @@ class RunService : Service() {
         }
     }
 
-    private fun contentFor(state: RunState): NotificationContent {
-        val anchor = runStartedAt.takeIf { it > 0 } ?: state.startedAt
+    /**
+     * Notifications can be read from the shade without unlocking the phone. While the app
+     * lock is on they must not carry chat content: Python output, tool names or an answer
+     * preview. Progress and completion fall back to generic text and a secret visibility.
+     */
+    private fun privateNotifications(): Boolean =
+        (application as? PocketKoanApp)?.container?.settings?.appLock == true
+
+    private fun contentFor(session: String, state: RunState): NotificationContent {
+        if (privateNotifications()) {
+            return NotificationContent(
+                title = getString(R.string.app_name),
+                body = getString(R.string.chat_thinking),
+            )
+        }
+        val anchor = startedAt[session]?.takeIf { it > 0 } ?: state.startedAt
         val elapsed = if (anchor > 0) {
             (System.currentTimeMillis() - anchor).coerceAtLeast(0) / 1000
         } else {
@@ -217,8 +239,9 @@ class RunService : Service() {
     }
 
     /**
-     * The run is over: post a completion notification only when the user cannot see the
-     * answer, then stop the service (the existing stop-on-task behaviour).
+     * One finished chat. Posts its completion notification when the user cannot see the
+     * answer, then drops that session from tracking. The service stays up while any other
+     * tracked chat is still running and stops itself once none is left.
      */
     private fun finish(session: String?) {
         // Guard per session: a global latch blocked the second of two concurrent runs and
@@ -226,7 +249,7 @@ class RunService : Service() {
         if (session != null && !finishedSessions.add(session)) return
         val startedGeneration = generation
         val container = (application as? PocketKoanApp)?.container
-        val started = runStartedAt
+        val started = session?.let { startedAt[it] } ?: 0L
         scope.launch {
             val state = session?.let { runs()?.state(it)?.value }
             val elapsedMs = if (started > 0) System.currentTimeMillis() - started else 0L
@@ -235,6 +258,7 @@ class RunService : Service() {
                 container != null &&
                 state?.stoppedByUser != true &&
                 !appInForeground() &&
+                !privateNotifications() &&
                 elapsedMs > DONE_MIN_MS
             ) {
                 val answer = withContext(Dispatchers.IO) {
@@ -258,9 +282,14 @@ class RunService : Service() {
                     }
                 }
             }
-            // A new run may have started while the answer was loading, or another chat is
-            // still running: leave the service up for it.
+            // A new start bumps the generation; leave the service to it.
             if (startedGeneration != generation) return@launch
+            if (session != null) {
+                trackedJobs.remove(session)?.cancel()
+                latest.remove(session)
+                startedAt.remove(session)
+                tracked.remove(session)
+            }
             if (tracked.any { runs()?.state(it)?.value?.running == true }) return@launch
             stopForeground(STOP_FOREGROUND_REMOVE)
             stopSelf()
@@ -289,13 +318,23 @@ class RunService : Service() {
                 PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
             )
         }
+        val private = privateNotifications()
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_notification)
-            .setContentTitle(title ?: getString(R.string.app_name))
-            .setContentText(text ?: getString(R.string.chat_thinking))
+            .setContentTitle(if (private) getString(R.string.app_name) else title ?: getString(R.string.app_name))
+            .setContentText(
+                if (private) getString(R.string.chat_thinking) else text ?: getString(R.string.chat_thinking),
+            )
             .setOngoing(ongoing)
             .setAutoCancel(!ongoing)
             .setSilent(true)
+            .setVisibility(
+                if (private) {
+                    NotificationCompat.VISIBILITY_SECRET
+                } else {
+                    NotificationCompat.VISIBILITY_PRIVATE
+                },
+            )
             .setPriority(NotificationCompat.PRIORITY_LOW)
             .setContentIntent(content)
             .apply {
@@ -325,17 +364,22 @@ class RunService : Service() {
             ).apply {
                 description = getString(R.string.run_channel_description)
                 setShowBadge(false)
+                lockscreenVisibility = Notification.VISIBILITY_PRIVATE
             },
         )
     }
 
     override fun onDestroy() {
-        progressJob?.cancel()
+        tickerJob?.cancel()
+        trackedJobs.values.forEach { it.cancel() }
         scope.cancel()
         runCatching { unregisterReceiver(commands) }
         // Both sets only grow while the service lives; clearing them on the way out keeps a
         // long-lived service from remembering every chat it ever ran.
         tracked.clear()
+        trackedJobs.clear()
+        latest.clear()
+        startedAt.clear()
         finishedSessions.clear()
         super.onDestroy()
     }
@@ -369,9 +413,10 @@ class RunService : Service() {
         }
 
         /**
-         * Asks the service to finish: it decides whether a completion notification is
-         * warranted, then stops itself. A broadcast, not [Context.stopService], so the
-         * final state is still readable and the "stop on task" outcome is kept.
+         * Asks the service to finish one session: it decides whether a completion
+         * notification is warranted, drops the session and stops itself only when no
+         * tracked run is left. A broadcast, not [Context.stopService], so the final state
+         * is still readable and the "stop on task" outcome is kept.
          */
         fun stop(context: Context, sessionId: String) {
             runCatching {

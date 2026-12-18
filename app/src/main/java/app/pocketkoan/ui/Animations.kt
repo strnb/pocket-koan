@@ -13,3 +13,10 @@ import android.provider.Settings
 fun animationsEnabled(context: Context): Boolean = runCatching {
     Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) > 0f
 }.getOrDefault(true)
+
+/**
+ * Whether decorative animations may run: the user's "extra animations" setting and the
+ * system animator scale, provided once from the activity. Composables read this instead
+ * of animating unconditionally, so turning animations off really removes motion.
+ */
+val LocalAnimationsEnabled = androidx.compose.runtime.compositionLocalOf { true }
