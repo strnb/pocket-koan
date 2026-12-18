@@ -68,6 +68,28 @@ class BackupsTest {
     }
 
     @Test
+    fun rapidSnapshotsInTheSameMillisecondNeverCollideOrDisappear() {
+        val file = File(root, "a.txt")
+        var last: File? = null
+        // Back-to-back calls can land in one millisecond; with a fixed millisecond stamp
+        // the second copy failed and only one folder existed (seen on Linux CI).
+        repeat(25) { index ->
+            file.writeText("v$index")
+            last = Backups.snapshot(root, file)
+            assertThat(last).isNotNull()
+            assertThat(last!!.readText()).isEqualTo("v$index")
+        }
+        // Each call got its own folder (a collision returned null above). Pruning then
+        // keeps the newest KEEP_PER_FILE copies of the file, as designed.
+        assertThat(last!!.readText()).isEqualTo("v24")
+        assertThat(Backups.latest(root, "a.txt")!!.readText()).isEqualTo("v24")
+        assertThat(
+            Backups.backupDir(root).listFiles()!!
+                .count { it.isDirectory && it.name != Backups.CREATED_DIR },
+        ).isEqualTo(Backups.KEEP_PER_FILE)
+    }
+
+    @Test
     fun anUndoCanItselfBeUndone() {
         val file = File(root, "a.txt").apply { writeText("v1") }
         Backups.snapshot(root, file)

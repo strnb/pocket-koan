@@ -107,13 +107,36 @@ object Backups {
         true
     }.getOrDefault(false)
 
+    /**
+     * New, empty timestamped folder for a snapshot. Two snapshots taken in the same
+     * millisecond (a fast restore, or two files written together) used to pick the same
+     * name; the second `copyTo(overwrite = false)` then failed and the snapshot was lost.
+     * Bumping the stamp by a millisecond keeps every snapshot and its sort order intact.
+     * Caller must hold [stamp]'s monitor, since SimpleDateFormat is not thread-safe.
+     */
+    private fun newSnapshotFolder(root: File): File {
+        val backups = backupDir(root)
+        backups.mkdirs()
+        synchronized(stamp) {
+            var time = System.currentTimeMillis()
+            while (true) {
+                val folder = File(backups, stamp.format(Date(time)))
+                if (!folder.exists()) {
+                    folder.mkdirs()
+                    return folder
+                }
+                time += 1
+            }
+        }
+    }
+
     /** Copies [file] into a new timestamped snapshot folder. Returns the copy, if any. */
     fun snapshot(root: File, file: File): File? = runCatching {
         if (!file.isFile) return null
         val base = root.canonicalFile
         val relative = relativeInside(base, file.canonicalFile) ?: return null
 
-        val folder = File(backupDir(root), stamp.format(Date()))
+        val folder = newSnapshotFolder(root)
         val copy = File(folder, relative)
         copy.parentFile?.mkdirs()
         file.copyTo(copy, overwrite = false)
