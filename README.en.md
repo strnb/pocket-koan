@@ -29,7 +29,7 @@ or remote workspace.
 ## Download
 
 **[Latest release →](https://github.com/strnb/pocket-koan/releases/latest)** ·
-`PocketKoan-0.7.0-arm64.apk` — 56.1 MB, signed, SHA-256 next to the file.
+`PocketKoan-0.7.1-arm64.apk` — 56.1 MB, signed, SHA-256 next to the file.
 
 [![Get it on Obtainium](docs/brand/badge_obtainium.png)](obtainium://add/https://github.com/strnb/pocket-koan)
 
@@ -45,7 +45,7 @@ with `-Pabi=x86_64`.
 Chrome warns about every `.apk` download and Play Protect about any app Google has not seen in
 Play. That is not a sign of a bad file. Verifiability beats silence: the APK is built from a tag
 in this repository, every release is signed with the same `CN=Pocket Koan` key, and a SHA-256 is
-published next to it. Check with `sha256sum PocketKoan-0.7.0-arm64.apk`.
+published next to it. Check with `sha256sum PocketKoan-0.7.1-arm64.apk`.
 
 </details>
 
@@ -65,24 +65,27 @@ Python on the device.
 - **Tool output is data, not orders.** Text inside a page or a file cannot rewrite the agent's
   rules.
 
-### What is new in 0.7.0
+### What is new in 0.7.1
 
 - **Chat and Work modes.** Chat answers from the model's knowledge, the conversation and
   attachments and is offered no tools at all: no files, no Python, no network. Work runs
   the agent; Plan and Build remain its secondary switch, and Plan is now read-only —
   `run_python` is gone from it. The queue remembers each message's mode, and retry/edit
   follow the mode currently visible on screen.
-- **One compact switch above the composer.** The model chip on the left, Chat | Work on
-  the right, and Plan | Build appearing only in Work. On a narrow screen or at large
-  fonts it stacks into rows; the light theme adds an outline and accent. Animations
-  follow the system animator scale and the "extra animations" switch.
+- **One compact switch above the composer.** The model chip stays on the left; Chat | Work
+  and Plan | Build always sit to its right, compact and never stretched across the row.
+  At large fonts the second capsule wraps to a right-aligned line below, still beside the
+  chip. The light theme adds an outline and accent; animations follow the system animator
+  scale and the "extra animations" switch. Send is a round accent arrow, touch targets are
+  48 dp, and the row is pressed close to the input field.
 - **Only long questions collapse.** Model answers are always shown in full; user
   messages longer than 12 rendered lines offer Show more.
+- **The header opens chat info from anywhere** — any free space, not just the title.
 - **Reliable queue, drafts and undo.** The queue is written atomically and restarts itself
   after process death; drafts no longer resurrect after sending or get lost when typing
-  early. Undo works for moves and newly created files, and `move_file` refuses to
-  overwrite. The agent cannot write `AGENTS.md` or `.koan`, Stop interrupts Python's
-  `time.sleep`, and a cut stream no longer loses its last event.
+  early. Undo names what it really did for moves and newly created files, and `move_file`
+  refuses to overwrite. The agent cannot write `AGENTS.md` or `.koan`, Stop interrupts
+  Python's `time.sleep`, and a cut stream no longer loses its last event.
 
 ---
 

@@ -18,6 +18,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -55,6 +56,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -237,7 +239,10 @@ internal fun Composer(
         enabled = enabled,
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 12.dp, vertical = 6.dp)
+            // The mode row above ends 2 dp from the field outline; the pills' 48 dp
+            // touch areas still reach down to it, so the controls read as attached to
+            // the composer instead of hovering above it.
+            .padding(start = 12.dp, end = 12.dp, top = 2.dp, bottom = 6.dp)
             .navigationBarsPadding()
             .then(if (animations) Modifier.animateContentSize() else Modifier),
         placeholder = {
@@ -275,12 +280,21 @@ internal fun Composer(
             }
         },
         trailingIcon = {
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            Row(
+                modifier = Modifier.padding(end = 2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
                 // Only one extra icon fits beside the action button on a 360 dp phone.
                 // While a run is active the send button stays available for the queue and
                 // the stop button sits next to it, so the microphone steps aside; once the
                 // composer is empty and idle again it comes back.
-                if (voice.available.value && !running && value.isBlank()) {
+                //
+                // An empty idle field shows only the microphone, not a dead Send circle
+                // too: the 48 dp targets had squeezed the placeholder into an ellipsis on
+                // 360 dp screens ("Спросите что угодн..."). Send appears as soon as there
+                // is something to send; a bare Stop needs no disabled neighbour either.
+                val showMic = voice.available.value && !running && value.isBlank()
+                if (showMic) {
                     // A listening microphone pulses, so the user knows the phone is recording.
                     // With animations off the amber tint alone says so: no endless scale.
                     val pulse by animateFloatAsState(
@@ -295,14 +309,20 @@ internal fun Composer(
                         },
                         label = "micPulse",
                     )
-                    IconButton(
-                        onClick = {
-                            when {
-                                voice.listening.value -> voice.stop()
-                                hasMicrophone() -> voice.start()
-                                else -> microphone.launch(Manifest.permission.RECORD_AUDIO)
-                            }
-                        },
+                    // 48 dp touch area around the icon, a whole-row target like the
+                    // action buttons; the glyph itself stays 24 dp.
+                    Box(
+                        modifier = Modifier
+                            .size(48.dp)
+                            .clip(CircleShape)
+                            .clickable {
+                                when {
+                                    voice.listening.value -> voice.stop()
+                                    hasMicrophone() -> voice.start()
+                                    else -> microphone.launch(Manifest.permission.RECORD_AUDIO)
+                                }
+                            },
+                        contentAlignment = Alignment.Center,
                     ) {
                         Icon(
                             painter = painterResource(R.drawable.ic_mic),
@@ -320,7 +340,7 @@ internal fun Composer(
                 // the stop button is separate, so typing during an answer still works.
                 if (animations) {
                     AnimatedVisibility(visible = canSend, enter = scaleIn() + fadeIn(), exit = scaleOut() + fadeOut()) {
-                        SendButton(enabled = true, onClick = onSend)
+                        SendButton(enabled = true, queued = running, onClick = onSend)
                     }
                     // Stop used to pop into the row on the same frame. A short scale/fade
                     // matches the send button and makes the swap feel like one control.
@@ -332,11 +352,11 @@ internal fun Composer(
                         StopButton(onClick = onStop)
                     }
                 } else {
-                    if (canSend) SendButton(enabled = true, onClick = onSend)
+                    if (canSend) SendButton(enabled = true, queued = running, onClick = onSend)
                     if (running) StopButton(onClick = onStop)
                 }
-                if (!running && !canSend) {
-                    SendButton(enabled = false, onClick = onSend)
+                if (!running && !canSend && !showMic) {
+                    SendButton(enabled = false, queued = false, onClick = onSend)
                 }
 
                 // The mic is hidden while typing so the text area is not squeezed by a
@@ -347,79 +367,124 @@ internal fun Composer(
     )
 }
 
+/**
+ * Send: a round accent button with an up arrow. The previous dark rounded square with the
+ * app's ring mark inside the outlined field read as a second attach icon, and its grey
+ * disabled fill blended into the field border. Now the shape is a circle (the one primary
+ * control in the row), the arrow says "send" without text, and the disabled state is a
+ * quiet outlined circle.
+ *
+ * [queued] is the send-while-running state: the text will queue, so the button steps back
+ * to a neutral circle and Stop keeps the accent.
+ */
 @Composable
-private fun SendButton(enabled: Boolean, onClick: () -> Unit) {
+private fun SendButton(enabled: Boolean, queued: Boolean, onClick: () -> Unit) {
     val sendLabel = stringResource(R.string.chat_send)
+    val animations = LocalAnimationsEnabled.current
+    val container by androidx.compose.animation.animateColorAsState(
+        targetValue = when {
+            queued -> MaterialTheme.colorScheme.surfaceVariant
+            enabled -> MaterialTheme.colorScheme.primary
+            else -> Color.Transparent
+        },
+        animationSpec = if (animations) tween(160) else snap(),
+        label = "sendContainer",
+    )
+    val content by androidx.compose.animation.animateColorAsState(
+        targetValue = when {
+            queued -> MaterialTheme.colorScheme.onSurface
+            enabled -> MaterialTheme.colorScheme.onPrimary
+            else -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f)
+        },
+        animationSpec = if (animations) tween(160) else snap(),
+        label = "sendContent",
+    )
+    ComposerCircleButton(
+        container = container,
+        contentColor = content,
+        border = if (!queued && !enabled) {
+            BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.9f))
+        } else {
+            null
+        },
+        enabled = enabled,
+        onClickLabel = sendLabel,
+        onClick = onClick,
+    ) {
+        Icon(
+            painter = painterResource(R.drawable.ic_send),
+            contentDescription = null,
+            tint = content,
+            modifier = Modifier.size(20.dp),
+        )
+    }
+}
+
+/** Stop: the same round accent button as Send with a rounded square, the active action. */
+@Composable
+private fun StopButton(onClick: () -> Unit) {
+    val stopLabel = stringResource(R.string.chat_stop)
+    ComposerCircleButton(
+        container = MaterialTheme.colorScheme.primary,
+        contentColor = MaterialTheme.colorScheme.onPrimary,
+        onClickLabel = stopLabel,
+        onClick = onClick,
+    ) {
+        Box(
+            modifier = Modifier
+                .size(12.dp)
+                .clip(RoundedCornerShape(2.5.dp))
+                .background(MaterialTheme.colorScheme.onPrimary),
+        )
+    }
+}
+
+/**
+ * One round action inside the field's trailing slot: a 48 dp touch target with the visible
+ * 40 dp circle centred in it, plus a press dip that respects motion settings. The target
+ * used to be the visible 40 dp square, too easy to miss with a thumb on a narrow phone.
+ */
+@Composable
+private fun ComposerCircleButton(
+    container: Color,
+    contentColor: Color,
+    onClickLabel: String,
+    onClick: () -> Unit,
+    enabled: Boolean = true,
+    border: BorderStroke? = null,
+    content: @Composable () -> Unit,
+) {
     val animations = LocalAnimationsEnabled.current
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val scale by animateFloatAsState(
-        if (animations && pressed && enabled) 0.9f else 1f,
+        targetValue = if (animations && pressed && enabled) 0.9f else 1f,
         animationSpec = if (animations) spring(stiffness = Spring.StiffnessMediumLow) else snap(),
-        label = "sendScale",
+        label = "composerButtonScale",
     )
-    val color by androidx.compose.animation.animateColorAsState(
-        targetValue = if (enabled) {
-            MaterialTheme.colorScheme.primary
-        } else {
-            MaterialTheme.colorScheme.surfaceVariant
-        },
-        animationSpec = if (animations) tween(160) else snap(),
-        label = "sendColor",
-    )
-
-    Surface(
-        // 40 dp with a 12 dp radius: a rounded square, not a circle, and small enough to
-        // leave a visible gap inside the 56 dp field instead of touching its outline.
-        shape = RoundedCornerShape(12.dp),
-        color = color,
+    Box(
         modifier = Modifier
-            .padding(end = 4.dp)
-            .size(40.dp)
-            .scale(scale)
-            .clip(RoundedCornerShape(12.dp))
+            .size(48.dp)
+            .clip(CircleShape)
             .clickable(
                 interactionSource = interaction,
                 indication = null,
                 enabled = enabled,
-                onClickLabel = sendLabel,
+                onClickLabel = onClickLabel,
                 onClick = onClick,
             ),
+        contentAlignment = Alignment.Center,
     ) {
-        Box(contentAlignment = Alignment.Center) {
-            Icon(
-                painter = painterResource(R.drawable.ic_koan_mark),
-                contentDescription = null,
-                tint = if (enabled) {
-                    MaterialTheme.colorScheme.onPrimary
-                } else {
-                    MaterialTheme.colorScheme.onSurfaceVariant
-                },
-                modifier = Modifier.size(22.dp),
-            )
-        }
-    }
-}
-
-@Composable
-private fun StopButton(onClick: () -> Unit) {
-    val stopLabel = stringResource(R.string.chat_stop)
-    Surface(
-        shape = RoundedCornerShape(12.dp),
-        color = MaterialTheme.colorScheme.surfaceVariant,
-        modifier = Modifier
-            .padding(end = 4.dp)
-            .size(40.dp)
-            .clip(RoundedCornerShape(12.dp))
-            .clickable(onClickLabel = stopLabel, onClick = onClick),
-    ) {
-        Box(contentAlignment = Alignment.Center) {
-            Box(
-                modifier = Modifier
-                    .size(12.dp)
-                    .clip(RoundedCornerShape(2.dp))
-                    .background(MaterialTheme.colorScheme.onSurface),
-            )
+        Surface(
+            shape = CircleShape,
+            color = container,
+            contentColor = contentColor,
+            border = border,
+            modifier = Modifier
+                .size(40.dp)
+                .scale(scale),
+        ) {
+            Box(contentAlignment = Alignment.Center) { content() }
         }
     }
 }

@@ -298,4 +298,32 @@ class BackupsTest {
 
         assertThat(marker.exists()).isFalse()
     }
+
+    @Test
+    fun undoOfACreatedFileReportsThatItDeletedItNotRestoredIt() {
+        val file = File(root, "new.md").apply { writeText("fresh") }
+        Backups.markCreated(root, file)
+
+        assertThat(Backups.undoDeletesCreated(root, "new.md")).isTrue()
+        assertThat(Backups.restoreOutcome(root, "new.md"))
+            .isEqualTo(RestoreOutcome.DELETED_CREATED)
+        assertThat(file.exists()).isFalse()
+    }
+
+    @Test
+    fun undoOfAnOverwriteReportsARestore() {
+        val file = File(root, "a.txt").apply { writeText("old") }
+        Backups.snapshot(root, file)
+        file.writeText("new")
+
+        assertThat(Backups.undoDeletesCreated(root, "a.txt")).isFalse()
+        assertThat(Backups.restoreOutcome(root, "a.txt")).isEqualTo(RestoreOutcome.RESTORED)
+        assertThat(file.readText()).isEqualTo("old")
+    }
+
+    @Test
+    fun undoWithNothingToRestoreReportsNothing() {
+        assertThat(Backups.undoDeletesCreated(root, "missing.txt")).isFalse()
+        assertThat(Backups.restoreOutcome(root, "missing.txt")).isEqualTo(RestoreOutcome.NOTHING)
+    }
 }

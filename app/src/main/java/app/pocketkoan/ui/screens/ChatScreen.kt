@@ -109,6 +109,7 @@ import app.pocketkoan.ui.chat.MessageBubble
 import app.pocketkoan.ui.chat.ModeDock
 import app.pocketkoan.ui.chat.ModelNoticeRow
 import app.pocketkoan.ui.chat.OrphanedRow
+import app.pocketkoan.ui.chat.modeDockMaxWidth
 import app.pocketkoan.ui.chat.QueuedRow
 import app.pocketkoan.ui.chat.SkillsSheet
 import app.pocketkoan.ui.chat.StoppedRow
@@ -1414,7 +1415,16 @@ private suspend fun androidx.compose.foundation.lazy.LazyListState.scrollToEnd()
     if (last >= 0) scrollToItem(last)
 }
 
-/** The model chip and the mode dock: the only selectors left in the chat. */
+/**
+ * The model chip and the mode capsules: the only selectors left in the chat.
+ *
+ * Always one row: the model chip on the left takes what is left and ellipsizes, the mode
+ * capsules stay on the right (Chat | Work, followed by the contextual Plan | Build while
+ * in Work). Capsules are compact and never stretched across the row; if large fonts make
+ * both too wide to share one line, the second one wraps to a right-aligned line under the
+ * first while the chip keeps its column on the left. Plan/Build is shown only in Work:
+ * there is no agent to plan or build in Chat.
+ */
 @Composable
 private fun SelectorsRow(
     model: String,
@@ -1425,57 +1435,37 @@ private fun SelectorsRow(
     onOpenModels: () -> Unit,
     animate: Boolean,
 ) {
-    val fontScale = LocalDensity.current.fontScale
     BoxWithConstraints(
         modifier = Modifier
             .fillMaxWidth()
             .background(MaterialTheme.colorScheme.background)
-            .padding(horizontal = 12.dp, vertical = 4.dp),
+            // No bottom padding: the mode row sits right above the field. The 48 dp
+            // touch areas still include the strip under the visible pills, which is
+            // what keeps the gap below them to a few dp instead of a floating row.
+            .padding(start = 12.dp, end = 12.dp, top = 4.dp, bottom = 0.dp),
     ) {
-        // Four pills plus a model chip do not fit one line on a 360 dp phone in Russian,
-        // nor at large font scales. Stack the chip and a full-width dock there rather than
-        // letting the last pills run off the right edge.
-        val stacked = fontScale > 1.3f || maxWidth < 372.dp
-        if (stacked) {
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        // maxWidth excludes the 12 dp side paddings: 336 dp on a 360 dp phone, 387 dp on
+        // a 411 dp phone. The dock may use all but the chip's guaranteed width.
+        val dockMaxWidth = modeDockMaxWidth(maxWidth.value).dp
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Box(modifier = Modifier.weight(1f)) {
                 SelectorChip(
                     text = model.ifBlank { stringResource(R.string.settings_no_model) },
                     onClick = onOpenModels,
-                )
-                ModeDock(
-                    interaction = interaction,
-                    agentMode = agentMode,
-                    onInteractionChange = onInteractionChange,
-                    onAgentModeChange = onAgentModeChange,
-                    animate = animate,
-                    modifier = Modifier.fillMaxWidth(),
-                    fillWidth = true,
+                    modifier = Modifier.align(Alignment.CenterStart),
                 )
             }
-        } else {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                // The left slot takes the leftover width and the model chip stays at its
-                // start: the mode dock is anchored to the right edge and keeps its place
-                // when the secondary Plan/Build capsule appears, instead of the whole row
-                // jumping left.
-                Box(modifier = Modifier.weight(1f)) {
-                    SelectorChip(
-                        text = model.ifBlank { stringResource(R.string.settings_no_model) },
-                        onClick = onOpenModels,
-                        modifier = Modifier.align(Alignment.CenterStart),
-                    )
-                }
-                ModeDock(
-                    interaction = interaction,
-                    agentMode = agentMode,
-                    onInteractionChange = onInteractionChange,
-                    onAgentModeChange = onAgentModeChange,
-                    animate = animate,
-                )
-            }
+            ModeDock(
+                interaction = interaction,
+                agentMode = agentMode,
+                onInteractionChange = onInteractionChange,
+                onAgentModeChange = onAgentModeChange,
+                animate = animate,
+                modifier = Modifier.widthIn(max = dockMaxWidth),
+            )
         }
     }
 }

@@ -236,6 +236,7 @@
     <string name="search_nothing">Nothing found</string>
     <string name="search_in_project">in %1$s</string>
     <string name="chat_info_model">Model</string>
+    <string name="chat_open_info">Chat info</string>
     <string name="chat_info_none">Not selected</string>
     <string name="chat_info_context">Context</string>
     <string name="chat_info_messages">Messages</string>
@@ -346,7 +347,15 @@
     <string name="change_undo_title">Restore the previous version?</string>
     <string name="change_undo_text">The file %1$s goes back to its state before the tool ran. The current version is saved first, so this can be undone too.</string>
     <string name="change_undo_done">File restored</string>
+    <string name="change_undo_move_done">Source restored; the copy stays at the new place</string>
+    <string name="change_undo_deleted">Created file deleted</string>
     <string name="change_undo_failed">Could not restore the file</string>
+    <string name="change_undo_move_text">The source goes back to its old path %1$s. The moved copy stays at the new place.</string>
+    <string name="change_undo_delete_title">Delete the created file?</string>
+    <string name="change_undo_delete_text">The file %1$s was created by the tool and has no earlier version. Undo will delete it, and this cannot itself be undone.</string>
+    <string name="change_diff_created">No snapshot: the tool created this file, there is nothing to compare with</string>
+    <string name="change_diff_too_large">The file is too large to compare</string>
+    <string name="change_diff_unchanged">The file did not change</string>
     <string name="common_close">Close</string>
     <string name="files_changed">Changed: %1$d</string>
     <string name="table_copy">Copy as Markdown</string>

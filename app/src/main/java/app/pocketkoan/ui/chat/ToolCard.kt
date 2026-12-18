@@ -232,6 +232,7 @@ internal fun ToolRunCard(
                                 root = projectRoot!!,
                                 canUndo = target in snapshotted,
                                 modifier = Modifier.padding(top = 2.dp),
+                                movesSource = call.name == "move_file",
                             )
                         }
                         val details = buildToolDetails(call)

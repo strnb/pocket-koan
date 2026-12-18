@@ -504,15 +504,17 @@ private fun QueuedChip(turn: QueuedTurn, onRemove: (Int) -> Unit) {
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f),
             )
+            // Full 48 dp target: the 32 dp button was a tiny cross that was easy to miss
+            // on a phone. The chip grows to the button's height, nothing else changes.
             IconButton(
                 onClick = { onRemove(turn.id) },
-                modifier = Modifier.size(32.dp),
+                modifier = Modifier.size(48.dp),
             ) {
                 Icon(
                     imageVector = Icons.Filled.Close,
                     contentDescription = stringResource(R.string.chat_queue_remove),
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(15.dp),
+                    modifier = Modifier.size(16.dp),
                 )
             }
         }

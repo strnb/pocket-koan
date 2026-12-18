@@ -3,6 +3,49 @@
 All notable changes are documented here. Format follows Keep a Changelog; versions follow
 Semantic Versioning.
 
+## [0.7.1] — 2026-12-18
+
+A small follow-up to 0.7.0: the mode switch stays to the right of the model chip on
+every phone, the send button reads as the one primary action, the chat header opens the
+info sheet from anywhere, and touch targets grew to 48 dp.
+
+### Changed
+
+- **Mode capsules always on the right of the model chip.** On a 360 dp phone the old
+  "narrow" fallback compared the padded content width (336 dp) with a 372 dp threshold,
+  so it always stretched three capsules across the whole width and filled half the
+  screen. Capsules now keep their compact width; only when large fonts leave too little
+  room does the second capsule wrap to a right-aligned line, still beside the chip and
+  never under it. The chip keeps at least 88 dp on the left.
+- **Send button redesigned.** The dark rounded square with the ring logo read as a
+  second attach icon and blended with the field border. It is now a round 40 dp accent
+  circle with an up arrow (new `res/drawable/ic_send.xml`). Active send is an accent
+  fill with the arrow in `onPrimary`; an empty field with no dictation shows only the
+  microphone; when a run is active, Send steps back to a neutral circle for the queue
+  while Stop keeps the accent. Stop is the same circle with a rounded square.
+- **Selectors sit right above the composer.** The mode row no longer adds bottom padding
+  and the field's top gap went from 6 dp to 2 dp, so the visible capsules end about
+  6 dp from the field outline instead of floating 14 dp above it. The 48 dp touch areas
+  of the capsules still reach down to the field.
+- **Header opens the chat info sheet from anywhere.** With a chat open, any free part of
+  the header - title, subtitle line and the empty space up to the icons - is a 48 dp
+  tall tap target; menu, search and files still handle their own taps. The label is
+  "Chat info" / "Информация о чате".
+
+### Fixed
+
+- **48 dp touch targets**: Send, Stop and the microphone are 48 dp hit areas around a
+  40 dp visual circle, mode segments are 48 dp tall around a 36 dp pill, and the queue
+  remove cross is a 48 dp `IconButton`.
+- **Honest undo wording.** "File restored" was wrong for an overwritten move (only the
+  source comes back; the copy stays) and for created files (they are deleted). The
+  dialog and toast now say which of the three happened, `Backups.restoreOutcome` reports
+  `RESTORED` / `DELETED_CREATED` / `NOTHING`, and the diff notes toasts are localized
+  (RU/EN) instead of hard-coded English.
+- **Run notifications**: `notificationClock` / `formatRunningTitle` unit-tested; undo
+  outcome and `undoDeletesCreated` covered by `BackupsTest`; dock width rule covered by
+  `ModeDockLayoutTest`.
+
 ## [0.7.0] — 2026-12-18
 
 ### Added

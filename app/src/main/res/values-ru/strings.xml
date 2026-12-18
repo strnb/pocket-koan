@@ -240,6 +240,7 @@
     <string name="search_nothing">Ничего не найдено</string>
     <string name="search_in_project">в «%1$s»</string>
     <string name="chat_info_model">Модель</string>
+    <string name="chat_open_info">Информация о чате</string>
     <string name="chat_info_none">Не выбрана</string>
     <string name="chat_info_context">Контекст</string>
     <string name="chat_info_messages">Сообщений</string>
@@ -350,7 +351,15 @@
     <string name="change_undo_title">Вернуть прежнюю версию?</string>
     <string name="change_undo_text">Файл %1$s вернётся к состоянию до вызова инструмента. Текущая версия сначала сохраняется, так что это тоже можно отменить.</string>
     <string name="change_undo_done">Файл восстановлен</string>
+    <string name="change_undo_move_done">Источник восстановлен, копия осталась на новом месте</string>
+    <string name="change_undo_deleted">Созданный файл удалён</string>
     <string name="change_undo_failed">Не удалось восстановить файл</string>
+    <string name="change_undo_move_text">Источник вернётся по прежнему пути %1$s. Копия на новом месте останется.</string>
+    <string name="change_undo_delete_title">Удалить созданный файл?</string>
+    <string name="change_undo_delete_text">Файл %1$s создан инструментом, прежней версии у него нет. Возврат удалит его — отменить это действие будет нельзя.</string>
+    <string name="change_diff_created">Снимка нет: файл создан инструментом, сравнивать не с чем</string>
+    <string name="change_diff_too_large">Файл слишком большой для сравнения</string>
+    <string name="change_diff_unchanged">Файл не изменился</string>
     <string name="common_close">Закрыть</string>
     <string name="files_changed">Изменено: %1$d</string>
     <string name="table_copy">Копировать как Markdown</string>

@@ -31,6 +31,7 @@ import app.pocketkoan.R
 import app.pocketkoan.files.Backups
 import app.pocketkoan.files.DiffLine
 import app.pocketkoan.files.LineDiff
+import app.pocketkoan.files.RestoreOutcome
 import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -46,6 +47,11 @@ private const val MAX_DIFF_BYTES = 1L * 1024 * 1024
  * composable does no filesystem work while measuring. The path comes from the call's
  * arguments, never from the tool's output text: a model could print a path of its choosing,
  * and undo would then copy a file from outside the project.
+ *
+ * [movesSource] is true for `move_file`: its undo restores the source at its old path and
+ * leaves the moved copy at the new one, so the wording must not promise a full restore.
+ * Newly created files have no older version: their undo deletes them, and the confirmation
+ * says that instead of claiming a previous version comes back.
  */
 @Composable
 fun FileChangeActions(
@@ -53,6 +59,7 @@ fun FileChangeActions(
     root: File,
     canUndo: Boolean,
     modifier: Modifier = Modifier,
+    movesSource: Boolean = false,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -60,7 +67,14 @@ fun FileChangeActions(
     var diff by remember { mutableStateOf<List<DiffLine>?>(null) }
     var loading by remember { mutableStateOf(false) }
     var confirmUndo by remember { mutableStateOf(false) }
+    var undoDeletesCreated by remember { mutableStateOf(false) }
     var undoAvailable by remember(canUndo) { mutableStateOf(canUndo) }
+    // Notes inside the diff list were hard-coded English; use the app's own language.
+    val notes = DiffNotes(
+        created = stringResource(R.string.change_diff_created),
+        tooLarge = stringResource(R.string.change_diff_too_large),
+        unchanged = stringResource(R.string.change_diff_unchanged),
+    )
 
     Row(
         modifier = modifier,
@@ -72,7 +86,7 @@ fun FileChangeActions(
             onClick = {
                 loading = true
                 scope.launch {
-                    val result = withContext(Dispatchers.IO) { loadDiff(root, relativePath) }
+                    val result = withContext(Dispatchers.IO) { loadDiff(root, relativePath, notes) }
                     diff = result
                     loading = false
                 }
@@ -81,7 +95,18 @@ fun FileChangeActions(
             Text(stringResource(R.string.change_show))
         }
         if (undoAvailable) {
-            TextButton(onClick = { confirmUndo = true }) {
+            TextButton(
+                onClick = {
+                    // Learn whether this is a deletion before wording the question:
+                    // a window is only shown, so the check is fast and off the main thread.
+                    scope.launch {
+                        undoDeletesCreated = withContext(Dispatchers.IO) {
+                            !movesSource && Backups.undoDeletesCreated(root, relativePath)
+                        }
+                        confirmUndo = true
+                    }
+                },
+            ) {
                 Text(stringResource(R.string.change_undo))
             }
         }
@@ -92,28 +117,49 @@ fun FileChangeActions(
     }
 
     if (confirmUndo) {
+        val question = when {
+            movesSource -> stringResource(R.string.change_undo_move_text, relativePath)
+            undoDeletesCreated -> stringResource(R.string.change_undo_delete_text, relativePath)
+            else -> stringResource(R.string.change_undo_text, relativePath)
+        }
         AlertDialog(
             onDismissRequest = { confirmUndo = false },
-            title = { Text(stringResource(R.string.change_undo_title)) },
-            text = { Text(stringResource(R.string.change_undo_text, relativePath)) },
+            title = {
+                Text(
+                    stringResource(
+                        if (undoDeletesCreated) {
+                            R.string.change_undo_delete_title
+                        } else {
+                            R.string.change_undo_title
+                        },
+                    ),
+                )
+            },
+            text = { Text(question) },
             confirmButton = {
                 TextButton(
                     onClick = {
                         confirmUndo = false
                         scope.launch {
-                            val ok = withContext(Dispatchers.IO) {
-                                Backups.restore(root, relativePath)
+                            val outcome = withContext(Dispatchers.IO) {
+                                Backups.restoreOutcome(root, relativePath)
                             }
                             undoAvailable = withContext(Dispatchers.IO) {
                                 Backups.canRestore(root, relativePath)
                             }
-                            Toast.makeText(
-                                context,
-                                context.getString(
-                                    if (ok) R.string.change_undo_done else R.string.change_undo_failed,
-                                ),
-                                Toast.LENGTH_SHORT,
-                            ).show()
+                            // The toast names what happened: restored, source only, or
+                            // the created file deleted. "File restored" was a lie for the
+                            // last two, which is what most write/copy calls actually do.
+                            val message = when (outcome) {
+                                RestoreOutcome.RESTORED -> if (movesSource) {
+                                    R.string.change_undo_move_done
+                                } else {
+                                    R.string.change_undo_done
+                                }
+                                RestoreOutcome.DELETED_CREATED -> R.string.change_undo_deleted
+                                RestoreOutcome.NOTHING -> R.string.change_undo_failed
+                            }
+                            Toast.makeText(context, context.getString(message), Toast.LENGTH_SHORT).show()
                         }
                     },
                 ) { Text(stringResource(R.string.change_undo)) }
@@ -186,12 +232,15 @@ private fun DiffRow(line: DiffLine) {
     }
 }
 
+/** Localized notes, the only lines in a diff that are words rather than file content. */
+internal data class DiffNotes(val created: String, val tooLarge: String, val unchanged: String)
+
 /** Compares the newest snapshot with the file as it is now. */
-private fun loadDiff(root: File, relative: String): List<DiffLine> {
+internal fun loadDiff(root: File, relative: String, notes: DiffNotes): List<DiffLine> {
     val before = Backups.latest(root, relative)
-        ?: return listOf(DiffLine(DiffLine.Kind.NOTE, "no snapshot: the file was created, not changed"))
+        ?: return listOf(DiffLine(DiffLine.Kind.NOTE, notes.created))
     if (before.length() > MAX_DIFF_BYTES) {
-        return listOf(DiffLine(DiffLine.Kind.NOTE, "the file is too large to compare"))
+        return listOf(DiffLine(DiffLine.Kind.NOTE, notes.tooLarge))
     }
     val target = File(root, relative)
     val after = if (target.isFile && target.length() <= MAX_DIFF_BYTES) {
@@ -202,7 +251,7 @@ private fun loadDiff(root: File, relative: String): List<DiffLine> {
     val lines = LineDiff.diff(runCatching { before.readText() }.getOrDefault(""), after)
     // A write with identical content is not an error, but an empty diff would look broken.
     return if (lines.all { it.kind == DiffLine.Kind.SAME }) {
-        listOf(DiffLine(DiffLine.Kind.NOTE, "the file did not change")) + lines
+        listOf(DiffLine(DiffLine.Kind.NOTE, notes.unchanged)) + lines
     } else {
         lines
     }

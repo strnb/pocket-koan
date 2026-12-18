@@ -41,15 +41,31 @@ fun ScreenHeader(
     onBack: (() -> Unit)? = null,
     /** Shown instead of the back arrow: opens a navigation drawer. */
     onMenu: (() -> Unit)? = null,
-    /** Makes the title itself a button, for a chat's info sheet. */
+    /** Makes the whole header a button, for a chat's info sheet. */
     onTitleClick: (() -> Unit)? = null,
     subtitle: String? = null,
     actions: @Composable RowScope.() -> Unit = {},
 ) {
+    val headerShape = androidx.compose.foundation.shape.RoundedCornerShape(14.dp)
+    val infoLabel = if (onTitleClick != null) stringResource(R.string.chat_open_info) else null
     Column(
         modifier = modifier
             .fillMaxWidth()
             .heightIn(min = 72.dp)
+            // The tap area covers the full free part of the header: the title, the
+            // subtitle line and the empty space on both sides up to the icons, not just
+            // the letters of the title. Icon buttons are children with their own click,
+            // so menu, search and files keep working. Padding stays after the click so
+            // the hit area reaches the true edges, symmetrically around the content.
+            .then(
+                if (onTitleClick != null) {
+                    Modifier
+                        .clip(headerShape)
+                        .clickable(onClickLabel = infoLabel, onClick = onTitleClick)
+                } else {
+                    Modifier
+                },
+            )
             .padding(top = 4.dp, bottom = 4.dp, end = 4.dp),
         verticalArrangement = Arrangement.Center,
     ) {
@@ -84,10 +100,9 @@ fun ScreenHeader(
                 }
             }
 
-            val titleShape = androidx.compose.foundation.shape.RoundedCornerShape(14.dp)
-            // The weight keeps the actions pinned to the right edge; the hit area hugs the
-            // text. No permanent background: a tinted pill behind a short title reads as a
-            // tag, not as the screen title. The ripple appears only while pressed.
+            // The weight keeps the actions pinned to the right edge. The click itself is
+            // handled by the header column above; keep only the visual inset so a titled
+            // header lines up exactly as it did when just the title text was the button.
             Box(
                 modifier = Modifier.weight(1f),
                 contentAlignment = Alignment.CenterStart,
@@ -100,10 +115,7 @@ fun ScreenHeader(
                     modifier = Modifier
                         .then(
                             if (onTitleClick != null) {
-                                Modifier
-                                    .clip(titleShape)
-                                    .clickable(onClick = onTitleClick)
-                                    .padding(horizontal = 8.dp, vertical = 5.dp)
+                                Modifier.padding(horizontal = 8.dp)
                             } else {
                                 Modifier
                             },

@@ -6,6 +6,21 @@ import java.util.Date
 import java.util.Locale
 
 /**
+ * What an undo actually did, so the confirmation can name it instead of claiming that a
+ * previous version was restored when the file was in fact a new creation being removed.
+ */
+enum class RestoreOutcome {
+    /** A snapshot was put back (and the state before this undo was saved in turn). */
+    RESTORED,
+
+    /** The file was created by the agent and has just been deleted. */
+    DELETED_CREATED,
+
+    /** Nothing to undo, or the filesystem refused. */
+    NOTHING,
+}
+
+/**
  * Snapshots of files a tool is about to overwrite or delete.
  *
  * Each snapshot lives in its own timestamped folder and keeps the file's relative path, so
@@ -176,9 +191,13 @@ object Backups {
      * the file the agent created instead. The caller resolves and validates [relativePath];
      * this function only touches files under the project root and its backup folder.
      */
-    fun restore(root: File, relativePath: String): Boolean = runCatching {
+    fun restore(root: File, relativePath: String): Boolean =
+        restoreOutcome(root, relativePath) != RestoreOutcome.NOTHING
+
+    /** Like [restore], but says whether a snapshot was restored or a new file was removed. */
+    fun restoreOutcome(root: File, relativePath: String): RestoreOutcome = runCatching {
         val base = root.canonicalFile
-        val target = projectTarget(root, relativePath) ?: return false
+        val target = projectTarget(root, relativePath) ?: return RestoreOutcome.NOTHING
 
         val saved = latest(root, relativePath)
         if (saved != null) {
@@ -188,21 +207,30 @@ object Backups {
             // Copy, not move: an undo that can be undone is worth a few kilobytes.
             saved.copyTo(target, overwrite = true)
             clearCreatedMarker(root, relativePath)
-            return true
+            return RestoreOutcome.RESTORED
         }
 
         // No snapshot: the agent created this file, so undo removes it.
-        if (createdMarker(root, relativePath) == null) return false
+        if (createdMarker(root, relativePath) == null) return RestoreOutcome.NOTHING
         if (!target.isFile) {
             // The created file is already gone; drop the stale marker.
             clearCreatedMarker(root, relativePath)
-            return false
+            return RestoreOutcome.NOTHING
         }
-        if (!target.delete()) return false
+        if (!target.delete()) return RestoreOutcome.NOTHING
         clearCreatedMarker(root, relativePath)
         pruneEmptyDirs(target.parentFile, base)
-        true
-    }.getOrDefault(false)
+        return RestoreOutcome.DELETED_CREATED
+    }.getOrDefault(RestoreOutcome.NOTHING)
+
+    /**
+     * True when undo will delete the file rather than bring an older version back: it was
+     * created by the agent and has no earlier snapshot. Used to word the confirmation.
+     */
+    fun undoDeletesCreated(root: File, relativePath: String): Boolean =
+        latest(root, relativePath) == null &&
+            createdMarker(root, relativePath) != null &&
+            projectTarget(root, relativePath)?.isFile == true
 
     /** True when undo can act: a readable snapshot exists, or a created file is still there. */
     fun canRestore(root: File, relativePath: String): Boolean {
