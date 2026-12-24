@@ -144,7 +144,6 @@
     <string name="settings_license">MIT license. Not affiliated with OpenCode.</string>
     <string name="chat_attach">Attach files</string>
     <string name="share_saving">Opening the shared text…</string>
-    <string name="share_project">Saved to %1$s</string>
     <string name="attachment_remove">Remove %1$s</string>
     <string name="attachment_failed">Could not add %1$s</string>
     <string name="attachment_too_big">%1$s is larger than 20 MB</string>
@@ -163,7 +162,7 @@
     <string name="settings_language">Language</string>
     <string name="language_system">System</string>
     <string name="settings_background_runs">Keep running in background</string>
-    <string name="settings_background_runs_hint">Keeps the answer coming if you leave the app. Android shows a silent notification for this; without it, a run stops when the app goes to the background.</string>
+    <string name="settings_background_runs_hint">When on, a silent notification keeps the answer coming if you leave the app. When off, no foreground service is started: the run keeps going while the app stays open, but Android may interrupt it if the app goes to the background.</string>
     <string name="settings_notifications_blocked">Notifications are blocked in Android settings, so background runs cannot show progress.</string>    <string name="chat_export">Export chat</string>
     <string name="chat_export_done">Saved %1$s</string>
     <string name="chat_import">Import chat</string>
@@ -278,12 +277,9 @@
     <string name="voice_permission">Microphone access is needed for dictation. Allow it in Android settings.</string>
     <string name="voice_unavailable">No speech was recognised. Check that dictation works on this device.</string>    <string name="mode_chat">Chat</string>
     <string name="mode_work">Work</string>
-    <string name="mode_plan">Plan</string>
-    <string name="mode_build">Build</string>
     <string name="chat_info_rules_active">Project rules: AGENTS.md is active</string>
     <string name="queued_mode_chat">Chat</string>
-    <string name="queued_mode_plan">Work · Plan</string>
-    <string name="queued_mode_build">Work · Build</string>
+    <string name="queued_mode_work">Work</string>
     <string name="queued_more">+%1$d more</string>
     <string name="chat_queue_remove">Remove from queue</string>
     <string name="chat_model_changed">Model: %1$s</string>
@@ -298,7 +294,7 @@
     <string name="tool_access_project">Project files</string>
     <string name="tool_access_full">Full access</string>
     <string name="tool_access_read_hint">Lists and reads project files, shows image details. No writing, no Python.</string>
-    <string name="tool_access_project_hint">Writes and edits files inside the project, runs Python, creates Word and PDF. Files outside the project are still unreachable.</string>
+    <string name="tool_access_project_hint">Writes and edits files inside the project, creates Word and PDF. Files outside the project are still unreachable. Python is a separate switch on the Chat tab, off by default.</string>
     <string name="tool_access_full_hint">Adds deleting and moving files inside the project. The only level that can lose data.</string>
     <string name="tool_access_work_only_hint">Applies in Work. Chat has no tools: it answers from the model’s knowledge and attachments only.</string>
     <string name="chat_run_interrupted">No answer was saved for this question. The run stopped before it could reply.</string>
@@ -339,7 +335,6 @@
     <string name="memory_changed">The file changed since you opened it. Reopen the sheet to see the latest notes.</string>
 
     <string name="save_failed">Could not save the file</string>
-    <string name="share_failed">Could not prepare the chat. Go back and try again.</string>
 
     <string name="change_show">Changes</string>
     <string name="change_title">What changed</string>
@@ -407,33 +402,15 @@
     <string name="attachment_image_generic">Image</string>
     <string name="settings_tab_main">Main</string>
     <string name="settings_tab_chat">Chat</string>
-    <string name="settings_tab_media">Media</string>
     <string name="settings_tab_files">Files</string>
     <string name="settings_tab_about">About</string>
     <string name="settings_background">Background</string>
     <string name="settings_drafts">Drafts</string>
-    <string name="settings_draft_autosave">Save drafts automatically</string>
-    <string name="settings_draft_autosave_hint">Keeps unsent text and attachments when you leave a chat or the app. Off means a draft is lost when the chat closes.</string>
     <string name="settings_draft_clear">Delete all drafts</string>
     <plurals name="draft_saved_count">
         <item quantity="one">%1$d draft saved</item>
         <item quantity="other">%1$d drafts saved</item>
     </plurals>
-    <string name="settings_images">Images</string>
-    <string name="settings_image_max_side">Longest side when sending, px</string>
-    <string name="settings_image_max_side_hint">Smaller images use fewer tokens and upload faster. 1536 is a good balance for documents and photos.</string>
-    <string name="settings_image_quality">JPEG quality</string>
-    <string name="settings_image_quality_hint">Higher quality keeps more detail and costs more tokens. 85 works for most photos.</string>
-    <string name="settings_camera">Camera</string>
-    <string name="settings_open_editor">Open the editor after the camera</string>
-    <string name="settings_open_editor_hint">Crop or rotate a shot before it is attached. Off sends the camera photo as is.</string>
-    <string name="settings_keep_original">Keep the original camera shot</string>
-    <string name="settings_keep_original_hint">Saves the unedited photo next to the edited copy, so you can go back.</string>
-    <string name="settings_animations">Animations</string>
-    <string name="settings_extra_animations">Extra animations</string>
-    <string name="settings_extra_animations_hint">Adds gentle transitions to the app. The system animation setting still wins.</string>
-    <string name="settings_files_sort">File sorting</string>
-    <string name="settings_files_sort_hint">Sorting is chosen in the Files screen and remembered here. The setting applies to every project.</string>
     <string name="files_sort_title">Sort and group</string>
     <string name="files_sort_by">Sort by</string>
     <string name="files_sort_name">Name</string>
@@ -476,4 +453,29 @@
     <string name="camera_failed">The camera is unavailable or the shot could not be saved.</string>
 
     <string name="attachment_limit_reached">%1$d file(s) were not added: a message holds at most 12 attachments.</string>
+    <string name="chat_step_of">Step %1$d of %2$d</string>
+    <string name="chat_edit_stop_title">Stop the answer and edit?</string>
+    <string name="chat_edit_stop_text">The current answer will be stopped and the queued messages cleared. Then the message is saved and sent to the model with your new text.</string>
+    <string name="chat_edit_stop_confirm">Stop and edit</string>
+    <string name="chat_edit_failed">Could not save the edited message. Nothing was changed.</string>
+    <string name="settings_step_limit_title">Agent step limit</string>
+    <string name="settings_step_limit_hint">How many model steps one answer may take. “No limit” runs until it finishes, fails or you press Stop.</string>
+    <string name="settings_step_limit_unlimited">No limit</string>
+    <string name="notif_done_generic">Answer is ready</string>
+    <string name="chat_retry_busy">Another chat is still answering. Wait for it to finish or stop it first.</string>
+    <string name="search_message_not_loaded">This message is older than the loaded history.</string>
+    <string name="chat_info_rules_add">Set project rules (AGENTS.md)</string>
+    <string name="rules_editor_title">Project rules (AGENTS.md)</string>
+    <string name="rules_editor_hint">Rules the agent follows in every Work chat of this project. The model can read them but never change them. Leave empty to remove the file.</string>
+    <string name="rules_editor_placeholder">For example: answer briefly. Show every step of a proof. Use metric units.</string>
+    <string name="rules_editor_save">Save</string>
+    <string name="share_confirm_title">Send to Pocket Koan?</string>
+    <string name="share_confirm_hint">The text will be stored and sent to the model only after you tap Send, in the mode selected now.</string>
+    <string name="share_send">Send</string>
+    <string name="share_cancel">Cancel</string>
+    <string name="share_send_failed">Could not send. Check that an API key and a model are selected.</string>
+    <string name="settings_python">Python code</string>
+    <string name="settings_python_on">Python is allowed (unsafe)</string>
+    <string name="settings_python_off">Python is off</string>
+    <string name="settings_python_hint">Lets the model run Python (SymPy, mpmath) in Work. It runs inside the app process, not a sandbox: code can reach app data and try to read the API key. Turn on only for code you trust.</string>
 </resources>

@@ -51,7 +51,6 @@ class AgentLoop(
         modelInfo: ModelInfo? = null,
         contextTokens: Long? = null,
         reasoningEffort: String? = null,
-        mode: AgentMode = AgentMode.BUILD,
         projectRules: String? = null,
         /** Tail of the project's MEMORY.md, already trimmed by the caller. */
         memory: String? = null,
@@ -75,7 +74,43 @@ class AgentLoop(
          * vision support. It must actually attach the images, not only change the note.
          */
         forceVision: Boolean = false,
+        /**
+         * How many model steps one answer may take. 0 means no limit (stops only on Done,
+         * an error or Stop). Defaults to 128 so a runaway loop cannot burn tokens forever.
+         */
+        maxSteps: Int = DEFAULT_MAX_STEPS,
+        /** Whether the memory tool is offered: it writes MEMORY.md only, and only when on. */
+        memoryEnabled: Boolean = false,
+        /**
+         * The access level as it is right now. Checked on every step instead of trusting
+         * the value captured when the run started: lowering the level during a long run
+         * must stop write, delete and Python tools immediately, not only next time.
+         */
+        toolAccessNow: () -> ToolAccess = { toolAccess },
+        /**
+         * Whether the network is on right now. Combined with the run's snapshot: turning
+         * the switch off mid-run stops offering and accepting web tools at once, while a
+         * turn queued with the network off never gains it from a later toggle.
+         */
+        networkNow: () -> Boolean = { true },
+        /**
+         * Whether Python is allowed right now. Off unless the user turned it on in
+         * Settings; disabled immediately mid-run, enabled only for a new run.
+         */
+        pythonNow: () -> Boolean = { false },
     ): Flow<AgentEvent> = flow {
+        // The single gate for both the offers sent to the model and the calls that come
+        // back: chat has no tools, the live access level decides the rest, network tools
+        // need both the run snapshot and the current switch, and the memory tool is
+        // present only while memory is enabled for this chat.
+        fun offeredNow(name: String): Boolean =
+            isToolPermitted(
+                name = name,
+                access = toolAccessNow(),
+                networkEnabled = networkToolsEnabled && networkNow(),
+                interaction = interaction,
+                pythonEnabled = pythonNow(),
+            ) && (name != MEMORY_TOOL || memoryEnabled)
         // A Chat request built after Work turns must not carry old tool rows or tool calls:
         // providers reject tool messages without tool definitions, and the model would try
         // to continue calling tools it does not have in this mode.
@@ -170,9 +205,11 @@ class AgentLoop(
         val unsaved = StringBuilder()
 
         try {
-        repeat(MAX_STEPS) { index ->
+        var stepIndex = 0
+        // 0 = unlimited: the user's "no limit" setting stops only on Done, an error or Stop.
+        while (maxSteps <= 0 || stepIndex < maxSteps) {
             currentCoroutineContext().ensureActive()
-            emit(AgentEvent.StepStarted(index + 1))
+            emit(AgentEvent.StepStarted(stepIndex + 1, maxSteps))
             val text = StringBuilder()
             val toolCalls = ToolCallAccumulator()
             var failure: RunError? = null
@@ -188,13 +225,14 @@ class AgentLoop(
                             role = "system",
                             content = buildSystemPrompt(
                                 now = java.time.ZonedDateTime.now(),
-                                networkTools = networkToolsEnabled,
-                                mode = mode,
+                                networkTools = networkToolsEnabled && networkNow(),
                                 rules = projectRules,
                                 memory = memory,
                                 memoryTruncated = memoryTruncated,
                                 memoryUpdated = memoryUpdated,
                                 interaction = interaction,
+                                memoryEnabled = memoryEnabled,
+                                pythonEnabled = pythonNow(),
                             ),
                         ),
                     ) + conversation,
@@ -202,13 +240,7 @@ class AgentLoop(
                     // tells the model what exists, and an entry that is absent is stronger
                     // than any instruction to ignore it. Chat gets an empty list.
                     tools = tools.specs.filter { spec ->
-                        isToolPermitted(
-                            name = spec.function.name,
-                            access = toolAccess,
-                            mode = mode,
-                            networkEnabled = networkToolsEnabled,
-                            interaction = interaction,
-                        )
+                        offeredNow(spec.function.name)
                     },
                     reasoningEffort = reasoningEffort,
                 ),
@@ -294,13 +326,7 @@ class AgentLoop(
                 // Second lock: the tool list already hides what is not allowed, but a model
                 // can still name a tool it was not offered. Refuse it here rather than
                 // trusting the list alone.
-                val permitted = isToolPermitted(
-                    name = call.function.name,
-                    access = toolAccess,
-                    mode = mode,
-                    networkEnabled = networkToolsEnabled,
-                    interaction = interaction,
-                )
+                val permitted = offeredNow(call.function.name)
                 val result = if (permitted) {
                     executeTool(call, projectRoot) { emit(it) }
                 } else {
@@ -329,6 +355,7 @@ class AgentLoop(
                     ),
                 )
             }
+            stepIndex++
         }
         } finally {
             // The flow owns saving its partial answer. A Stop or a cancelled collector
@@ -396,8 +423,9 @@ class AgentLoop(
         }
     }
 
-    private companion object {
-        const val MAX_STEPS = 16
+    companion object {
+        /** Default step budget for one answer; the user can pick another value in Settings. */
+        const val DEFAULT_MAX_STEPS = 128
         const val PYTHON_TOOL = "run_python"
         const val PROGRESS_POLL_MS = 300L
     }

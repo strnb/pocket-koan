@@ -77,9 +77,9 @@ class SettingsStore(context: Context) {
         }
 
     /**
-     * Keep the agent running while the app is in the background. Android requires a
-     * visible notification for that, so turning this off means the run stops when the
-     * screen leaves the foreground.
+     * Keep a foreground service while the agent works in the background. Turning this
+     * off does not stop a run in flight: it keeps going while the process lives, but
+     * without the service and notification Android may kill it in the background.
      */
     var keepRunningInBackground: Boolean
         get() = prefs.getBoolean(KEY_BACKGROUND_RUNS, true)
@@ -106,6 +106,16 @@ class SettingsStore(context: Context) {
         get() = prefs.getBoolean(KEY_HIDE_RECENTS, true)
         set(value) {
             prefs.edit { putBoolean(KEY_HIDE_RECENTS, value) }
+        }
+
+    /**
+     * Explicit opt-in to the Python tool. Off by default: Python runs inside the app
+     * process and is not a sandbox, so code can reach app data and try to read the key.
+     */
+    var pythonEnabled: Boolean
+        get() = prefs.getBoolean(KEY_PYTHON_ENABLED, false)
+        set(value) {
+            prefs.edit { putBoolean(KEY_PYTHON_ENABLED, value) }
         }
 
     /** 0 = follow the system, 1 = dark, 2 = light. */
@@ -201,11 +211,16 @@ class SettingsStore(context: Context) {
             prefs.edit { putString(KEY_TOOL_ACCESS, value.storageValue) }
         }
 
-    /** Plan or build. Defaults to build: most requests want the work done. */
-    var agentMode: app.pocketkoan.agent.AgentMode
-        get() = app.pocketkoan.agent.AgentMode.from(prefs.getString(KEY_AGENT_MODE, null))
+    /**
+     * How many model steps one answer of the agent may take. Defaults to 128; 0 means
+     * no limit (stops only on Done, an error or the user's Stop). The old Plan/Build key
+     * `agent_mode` is ignored: Work has no Plan any more.
+     */
+    var agentStepLimit: Int
+        get() = prefs.getInt(KEY_STEP_LIMIT, app.pocketkoan.agent.AgentLoop.DEFAULT_MAX_STEPS)
+            .coerceIn(0, MAX_STEP_LIMIT)
         set(value) {
-            prefs.edit { putString(KEY_AGENT_MODE, value.storageValue) }
+            prefs.edit { putInt(KEY_STEP_LIMIT, value.coerceIn(0, MAX_STEP_LIMIT)) }
         }
 
     /**
@@ -270,53 +285,6 @@ class SettingsStore(context: Context) {
         prefs.edit { putString(modelSlot(preset), modelId) }
     }
 
-    /**
-     * Keeps unsent text and attachments in the chat. On by default: losing a half-written
-     * question to a process death is worse than a few kilobytes on disk.
-     */
-    var draftAutoSave: Boolean
-        get() = prefs.getBoolean(KEY_DRAFT_AUTOSAVE, true)
-        set(value) {
-            prefs.edit { putBoolean(KEY_DRAFT_AUTOSAVE, value) }
-        }
-
-    /** Longest side of an image sent to a vision model, in pixels. */
-    var imageMaxSide: Int
-        get() = prefs.getInt(KEY_IMAGE_MAX_SIDE, DEFAULT_IMAGE_MAX_SIDE)
-            .coerceIn(MIN_IMAGE_MAX_SIDE, MAX_IMAGE_MAX_SIDE)
-        set(value) {
-            prefs.edit { putInt(KEY_IMAGE_MAX_SIDE, value.coerceIn(MIN_IMAGE_MAX_SIDE, MAX_IMAGE_MAX_SIDE)) }
-        }
-
-    /** JPEG quality for images sent to a vision model. */
-    var imageQuality: Int
-        get() = prefs.getInt(KEY_IMAGE_QUALITY, DEFAULT_IMAGE_QUALITY)
-            .coerceIn(MIN_IMAGE_QUALITY, MAX_IMAGE_QUALITY)
-        set(value) {
-            prefs.edit { putInt(KEY_IMAGE_QUALITY, value.coerceIn(MIN_IMAGE_QUALITY, MAX_IMAGE_QUALITY)) }
-        }
-
-    /** Opens the crop/rotate editor right after a camera shot. */
-    var openEditorAfterCamera: Boolean
-        get() = prefs.getBoolean(KEY_OPEN_EDITOR_AFTER_CAMERA, true)
-        set(value) {
-            prefs.edit { putBoolean(KEY_OPEN_EDITOR_AFTER_CAMERA, value) }
-        }
-
-    /** Keeps the untouched camera file when the editor saves an edited copy. */
-    var keepCameraOriginal: Boolean
-        get() = prefs.getBoolean(KEY_KEEP_CAMERA_ORIGINAL, false)
-        set(value) {
-            prefs.edit { putBoolean(KEY_KEEP_CAMERA_ORIGINAL, value) }
-        }
-
-    /** Extra transitions on top of the system animation scale. */
-    var extraAnimations: Boolean
-        get() = prefs.getBoolean(KEY_EXTRA_ANIMATIONS, true)
-        set(value) {
-            prefs.edit { putBoolean(KEY_EXTRA_ANIMATIONS, value) }
-        }
-
     /** Stored as a string so the store stays free of UI enums; see files/FileSort.kt. */
     var fileSortField: String
         get() = prefs.getString(KEY_FILE_SORT_FIELD, "date").orEmpty().ifBlank { "date" }
@@ -344,11 +312,13 @@ class SettingsStore(context: Context) {
         const val KEY_MODELS = "models_json"
         const val KEY_MODELS_AT = "models_fetched_at"
         const val KEY_FAVORITES = "favorite_models"
-        const val KEY_AGENT_MODE = "agent_mode"
+        const val KEY_STEP_LIMIT = "agent_step_limit"
+        const val MAX_STEP_LIMIT = 1024
         const val KEY_INTERACTION_MODE = "interaction_mode"
         const val KEY_TOOL_ACCESS = "tool_access"
         const val KEY_MODELS_VERSION = "models_cache_version"
         const val KEY_NETWORK_TOOLS = "network_tools_enabled"
+        const val KEY_PYTHON_ENABLED = "python_tool_enabled"
         const val KEY_EFFORT_PREFIX = "effort:"
         const val KEY_EXPORT_TREE = "export_tree_uri"
         const val KEY_NOTIFICATION_ASKED = "notification_asked"
@@ -362,21 +332,9 @@ class SettingsStore(context: Context) {
         const val KEY_PRESET = "provider_preset"
         const val KEY_PROVIDER_LEGACY = "provider_kind"
         const val KEY_CUSTOM_BASE = "custom_base_url"
-        const val KEY_DRAFT_AUTOSAVE = "draft_auto_save"
-        const val KEY_IMAGE_MAX_SIDE = "image_max_side"
-        const val KEY_IMAGE_QUALITY = "image_quality"
-        const val KEY_OPEN_EDITOR_AFTER_CAMERA = "open_editor_after_camera"
-        const val KEY_KEEP_CAMERA_ORIGINAL = "keep_camera_original"
-        const val KEY_EXTRA_ANIMATIONS = "extra_animations"
         const val KEY_FILE_SORT_FIELD = "file_sort_field"
         const val KEY_FILE_SORT_ASCENDING = "file_sort_ascending"
         const val KEY_FILE_GROUPING = "file_grouping"
-        const val DEFAULT_IMAGE_MAX_SIDE = 1536
-        const val MIN_IMAGE_MAX_SIDE = 768
-        const val MAX_IMAGE_MAX_SIDE = 2048
-        const val DEFAULT_IMAGE_QUALITY = 85
-        const val MIN_IMAGE_QUALITY = 70
-        const val MAX_IMAGE_QUALITY = 95
         const val MAX_RECENT = 5
         const val SEPARATOR = "\u0001"
 

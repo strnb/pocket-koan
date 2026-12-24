@@ -16,6 +16,8 @@ coroutines = "1.10.2"
 serialization = "1.9.0"
 okhttp = "5.2.3"
 pdfbox-android = "2.0.27.0"
+# JLatexMath Android port: direct dependency now that Markwon is gone.
+jlatexmath-android = "0.2.0"
 
 junit = "4.13.2"
 truth = "1.4.4"
@@ -57,14 +59,12 @@ okhttp-mockwebserver = { group = "com.squareup.okhttp3", name = "mockwebserver3"
 okhttp-logging = { group = "com.squareup.okhttp3", name = "logging-interceptor", version.ref = "okhttp" }
 
 pdfbox-android = { group = "com.tom-roush", name = "pdfbox-android", version.ref = "pdfbox-android" }
+jlatexmath-android = { group = "ru.noties", name = "jlatexmath-android", version.ref = "jlatexmath-android" }
 
 jsoup = { group = "org.jsoup", name = "jsoup", version = "1.24.1" }
 
 androidx-documentfile = { group = "androidx.documentfile", name = "documentfile", version = "1.1.0" }
 
-markwon-core = { group = "io.noties.markwon", name = "core", version = "4.6.2" }
-markwon-latex = { group = "io.noties.markwon", name = "ext-latex", version = "4.6.2" }
-markwon-tables = { group = "io.noties.markwon", name = "ext-tables", version = "4.6.2" }
 
 junit = { group = "junit", name = "junit", version.ref = "junit" }
 truth = { group = "com.google.truth", name = "truth", version.ref = "truth" }

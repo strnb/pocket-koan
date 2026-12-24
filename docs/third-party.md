@@ -19,8 +19,8 @@
 | Compose Material Icons Core | BOM | Apache-2.0 | иконки |
 | AndroidX Room | 2.8.3 | Apache-2.0 | SQLite-обёртка |
 | OkHttp | 5.2.3 | Apache-2.0 | HTTP/SSE |
-| AndroidX DocumentFile | 1.1.0 | Apache-2.0 | SAF-доступ к выбранной папке |
-| Markwon (core, ext-latex, ext-tables) | 4.6.2 | Apache-2.0 | Markdown и LaTeX в чате |
+| AndroidX DocumentFile | 1.1.0 | Apache-2.0 | запись в выбранную пользователем папку экспорта |
+| jlatexmath-android | 0.2.0 | Apache-2.0 | отрисовка формул LaTeX в Compose-рендере |
 
 ## Bundle
 
@@ -62,8 +62,6 @@ JUnit 4 (EPL-1.0) используется только в тестах и не 
 | CPython | PSF-2.0 | 0.2 | через Chaquopy |
 | SymPy | BSD-3-Clause | 0.2 | математика |
 | mpmath | BSD-3-Clause | 0.2 | численные методы |
-| Markwon | Apache-2.0 | 0.2 | Markdown |
-| jlatexmath-android | Apache-2.0 | 0.2 | LaTeX |
 | PdfBox-Android | Apache-2.0 | 0.3 | чтение PDF (спайк) |
 | ML Kit Text Recognition | Условия Google ML Kit | 0.2.0 | OCR с фото |
 

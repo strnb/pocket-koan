@@ -325,9 +325,9 @@ fun ProjectsScreen(
                     onClick = {
                         pendingDelete = null
                         scope.launch {
-                            // Files first: if the folder cannot be removed the project row
-                            // stays, so a failed delete does not leave a listed project
-                            // pointing at nothing.
+                            // Stop every run of the project first: otherwise a tool could
+                            // recreate the folder just deleted and keep burning tokens.
+                            runCatching { container.sessions.idsInProject(project.id) }.getOrDefault(emptyList()).forEach { container.runs.stop(it) }
                             container.deleteProjectFiles(project)
                             container.projects.delete(project.id)
                         }

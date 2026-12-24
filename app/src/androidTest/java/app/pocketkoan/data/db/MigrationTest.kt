@@ -30,6 +30,7 @@ class MigrationTest {
         MIGRATION_4_5,
         MIGRATION_5_6,
         MIGRATION_6_7,
+        MIGRATION_7_8,
     )
 
     @Test
@@ -51,7 +52,7 @@ class MigrationTest {
             close()
         }
 
-        val migrated = helper.runMigrationsAndValidate(TEST_DB, 7, true, *migrations)
+        val migrated = helper.runMigrationsAndValidate(TEST_DB, 8, false, *migrations)
 
         val cursor = migrated.query("SELECT content, attachmentsJson FROM messages WHERE id = 'm'")
         cursor.use {
@@ -66,7 +67,7 @@ class MigrationTest {
     @Test
     fun theDraftsTableCascadesWithItsSession() {
         helper.createDatabase(TEST_DB, 6).apply { close() }
-        val migrated = helper.runMigrationsAndValidate(TEST_DB, 7, true, *migrations)
+        val migrated = helper.runMigrationsAndValidate(TEST_DB, 8, false, *migrations)
         migrated.apply {
             execSQL("PRAGMA foreign_keys = ON")
             execSQL(
@@ -95,5 +96,36 @@ class MigrationTest {
 
     private companion object {
         const val TEST_DB = "migration-test.db"
+    }
+
+    @Test
+    fun searchFindsCyrillicWordsAfterTheUpgrade() {
+        // Version 7 used the simple tokenizer, which only folds Latin case: "теорема"
+        // never matched "Теорема". The 7→8 migration rebuilds the index with unicode61.
+        helper.createDatabase(TEST_DB, 7).apply { close() }
+        val migrated = helper.runMigrationsAndValidate(TEST_DB, 8, false, *migrations)
+        migrated.apply {
+            execSQL(
+                "INSERT INTO projects (id, name, dirName, createdAt, lastOpenedAt, pinnedAt) " +
+                    "VALUES ('p', 'P', 'p', 1, 1, 0)",
+            )
+            execSQL(
+                "INSERT INTO sessions (id, projectId, title, createdAt, updatedAt, pinnedAt) " +
+                    "VALUES ('s', 'p', 'S', 1, 1, 0)",
+            )
+            execSQL(
+                "INSERT INTO messages (id, sessionId, role, content, createdAt, model, promptTokens, completionTokens) " +
+                    "VALUES ('m', 's', 'user', 'Теорема Ферма', 1, NULL, 0, 0)",
+            )
+            val cursor = query(
+                "SELECT m.id FROM messages_fts f JOIN messages m ON m.rowid = f.docid " +
+                    "WHERE messages_fts MATCH 'теорема*' AND m.sessionId = 's'",
+            )
+            cursor.use {
+                assertThat(it.moveToFirst()).isTrue()
+                assertThat(it.getString(0)).isEqualTo("m")
+            }
+        }
+        migrated.close()
     }
 }

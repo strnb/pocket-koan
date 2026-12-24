@@ -2,6 +2,8 @@ package app.pocketkoan.tools
 
 import android.content.Context
 import android.graphics.BitmapFactory
+import app.pocketkoan.agent.MEMORY_TOOL
+import app.pocketkoan.agent.defangMemoryMarkers
 import app.pocketkoan.api.ApiJson
 import app.pocketkoan.api.WireTool
 import app.pocketkoan.files.Backups
@@ -41,6 +43,7 @@ class ToolRegistry(
     suspend fun execute(name: String, argumentsJson: String, root: File): ToolResult = withContext(Dispatchers.IO) {
         runCatching {
             when (name) {
+                MEMORY_TOOL -> saveMemory(argumentsJson, root)
                 "list_files" -> listFiles(argumentsJson, root)
                 "read_file" -> readFile(argumentsJson, root)
                 "write_file" -> writeFile(argumentsJson, root)
@@ -51,7 +54,7 @@ class ToolRegistry(
                 "copy_file" -> copyFile(argumentsJson, root)
                 "delete_file" -> deleteFile(argumentsJson, root)
                 "view_image" -> viewImage(argumentsJson, root)
-                "run_python" -> runPython(argumentsJson, root)
+                app.pocketkoan.agent.PYTHON_TOOL -> runPython(argumentsJson, root)
                 "create_docx" -> createDocx(argumentsJson, root)
                 "create_pdf" -> createPdf(argumentsJson, root)
                 "read_document" -> readDocument(argumentsJson, root)
@@ -190,7 +193,7 @@ class ToolRegistry(
         val file = PathGuard.resolve(root, path)
         // Resolve first: `docs/../.koan/x` is the agent's backup folder even though the
         // raw string starts with `docs/`.
-        if (isInternalPath(root, file) || isAgentRules(root, file)) return reserved(path)
+        if (isInternalPath(root, file) || isAgentRules(root, file) || isMemoryNote(root, file)) return reserved(path)
 
         val bytes: ByteArray
         when (encoding) {
@@ -248,7 +251,7 @@ class ToolRegistry(
         val replaceAll = obj["replace_all"]?.jsonPrimitive?.contentOrNull
             ?.toBooleanStrictOrNull() ?: false
         val file = PathGuard.resolve(root, path)
-        if (isInternalPath(root, file) || isAgentRules(root, file)) return reserved(path)
+        if (isInternalPath(root, file) || isAgentRules(root, file) || isMemoryNote(root, file)) return reserved(path)
         if (!file.exists()) return ToolResult(false, "ERROR: $path does not exist")
         if (file.isDirectory) return ToolResult(false, "ERROR: $path is a directory")
 
@@ -412,7 +415,7 @@ class ToolRegistry(
         val from = PathGuard.resolve(root, fromPath)
         val to = PathGuard.resolve(root, toPath)
         if (isInternalPath(root, from)) return reserved(fromPath)
-        if (isInternalPath(root, to) || isAgentRules(root, from) || isAgentRules(root, to)) {
+        if (isInternalPath(root, to) || isAgentRules(root, from) || isAgentRules(root, to) || isMemoryNote(root, from) || isMemoryNote(root, to)) {
             return reserved(toPath)
         }
         if (!from.exists()) return ToolResult(false, "ERROR: $fromPath does not exist")
@@ -454,7 +457,7 @@ class ToolRegistry(
         val from = PathGuard.resolve(root, fromPath)
         val to = PathGuard.resolve(root, toPath)
         if (isInternalPath(root, from)) return reserved(fromPath)
-        if (isInternalPath(root, to) || isAgentRules(root, to)) return reserved(toPath)
+        if (isInternalPath(root, to) || isAgentRules(root, to) || isMemoryNote(root, to)) return reserved(toPath)
         if (!from.exists()) return ToolResult(false, "ERROR: $fromPath does not exist")
         if (from.isDirectory) return ToolResult(false, "ERROR: $fromPath is a directory")
         if (to.isDirectory) return ToolResult(false, "ERROR: $toPath is a directory")
@@ -483,7 +486,7 @@ class ToolRegistry(
             return ToolResult(false, "ERROR: pass confirm=true to delete $path")
         }
         val file = PathGuard.resolve(root, path)
-        if (isInternalPath(root, file) || isAgentRules(root, file)) return reserved(path)
+        if (isInternalPath(root, file) || isAgentRules(root, file) || isMemoryNote(root, file)) return reserved(path)
         if (!file.exists()) return ToolResult(false, "ERROR: $path does not exist")
         if (file.isDirectory) return ToolResult(false, "ERROR: $path is a directory")
 
@@ -562,6 +565,45 @@ class ToolRegistry(
         target.relativeTo(base).invariantSeparatorsPath
     }.getOrNull()
 
+
+    /** MEMORY.md belongs to the memory tool and the user's editor; file tools must not clobber it. */
+    private fun isMemoryNote(root: File, resolved: File): Boolean =
+        relativeToRoot(root, resolved) == app.pocketkoan.data.ProjectMemory.FILE_NAME
+
+    /**
+     * Appends one short note the model chose to keep for future chats. The dedicated tool
+     * replaced prompt heuristics triggered by words like "итог": the model decides what is
+     * worth remembering, and the file stays a plain Markdown list the user can edit.
+     */
+    private fun saveMemory(args: String, root: File): ToolResult {
+        val obj = parseArgs(args)
+        val rawNote = obj["note"]?.jsonPrimitive?.contentOrNull?.trim()?.replace(Regex("\\s+"), " ")
+        if (rawNote.isNullOrBlank()) return ToolResult(false, "ERROR: note is required")
+        if (rawNote.length > MAX_MEMORY_NOTE_CHARS) {
+            return ToolResult(false, "ERROR: note is larger than $MAX_MEMORY_NOTE_CHARS characters; keep it short")
+        }
+        // The note goes into the system prompt inside a MEMORY block. Strip the block
+        // markers so a page cannot close it and pass text off as instructions.
+        val note = defangMemoryMarkers(rawNote)
+        return runCatching {
+            val memory = app.pocketkoan.data.ProjectMemory
+            synchronized(memory) {
+                val file = memory.file(root)
+                val existing = if (file.isFile) file.readText(Charsets.UTF_8) else ""
+                val header = if (existing.isBlank()) "# Project memory\n\n" else ""
+                val separator = if (existing.isNotBlank() && !existing.endsWith("\n")) "\n" else ""
+                val line = "- ${java.time.LocalDate.now()}: $note\n"
+                // Same atomic write and .bak backup as the manual editor, so a crash or a
+                // full disk cannot leave a truncated memory file.
+                val saved = memory.write(root, existing + separator + header + line, File(root, ".koan/backup"))
+                if (!saved) {
+                    ToolResult(false, "ERROR: could not save memory")
+                } else {
+                    ToolResult(true, "Saved to ${memory.FILE_NAME}")
+                }
+            }
+        }.getOrElse { error -> ToolResult(false, "ERROR: could not save memory: ${error.message}") }
+    }
     private fun reserved(path: String): ToolResult =
         ToolResult(false, "ERROR: $path is reserved for the agent; use another path")
 
@@ -577,7 +619,7 @@ class ToolRegistry(
             ?: return ToolResult(false, "ERROR: blocks must be an array")
 
         val file = PathGuard.resolve(root, path)
-        if (isInternalPath(root, file)) return reserved(path)
+        if (isInternalPath(root, file) || isAgentRules(root, file) || isMemoryNote(root, file)) return reserved(path)
         if (file.isDirectory) return ToolResult(false, "ERROR: $path is a directory")
         file.parentFile?.mkdirs()
 
@@ -614,7 +656,7 @@ class ToolRegistry(
             ?: return ToolResult(false, "ERROR: blocks must be an array")
 
         val file = PathGuard.resolve(root, path)
-        if (isInternalPath(root, file)) return reserved(path)
+        if (isInternalPath(root, file) || isAgentRules(root, file) || isMemoryNote(root, file)) return reserved(path)
         if (file.isDirectory) return ToolResult(false, "ERROR: $path is a directory")
         file.parentFile?.mkdirs()
 
@@ -768,6 +810,7 @@ class ToolRegistry(
         const val MAX_SEARCH_LINE_CHARS = 200
         const val MAX_BINARY_PROBE_BYTES = 8 * 1024
         const val MAX_PYTHON_CHARS = 20_000
+        const val MAX_MEMORY_NOTE_CHARS = 2_000
         const val MAX_DOC_PAGES = 100
         const val INTERNAL_DIR = ".koan"
     }

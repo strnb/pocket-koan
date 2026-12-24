@@ -76,8 +76,6 @@ import app.pocketkoan.BuildConfig
 import app.pocketkoan.R
 import app.pocketkoan.agent.ToolAccess
 import app.pocketkoan.api.UsageReport
-import app.pocketkoan.files.FileGrouping
-import app.pocketkoan.files.FileSortField
 import app.pocketkoan.files.ProjectFiles
 import app.pocketkoan.ui.chat.ProviderSection
 import app.pocketkoan.ui.components.ScreenHeader
@@ -86,11 +84,10 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-/** The five settings pages. Order is the tab order. */
+/** The settings pages. Order is the tab order. */
 enum class SettingsTab(@StringRes val label: Int) {
     MAIN(R.string.settings_tab_main),
     CHAT(R.string.settings_tab_chat),
-    MEDIA(R.string.settings_tab_media),
     FILES(R.string.settings_tab_files),
     ABOUT(R.string.settings_tab_about),
 }
@@ -119,6 +116,7 @@ fun SettingsScreen(
     var usage by remember { mutableStateOf<UsageReport?>(null) }
     var loadingUsage by remember { mutableStateOf(false) }
     var webTools by remember { mutableStateOf(container.settings.networkToolsEnabled) }
+    var pythonOn by remember { mutableStateOf(container.settings.pythonEnabled) }
     var themeMode by remember { mutableStateOf(ThemeMode.from(container.settings.themeMode)) }
     var languageTag by remember { mutableStateOf(container.settings.languageTag) }
     var keepInBackground by remember {
@@ -127,23 +125,8 @@ fun SettingsScreen(
     var memoryOn by remember { mutableStateOf(container.settings.memoryAcrossChats) }
     var appLock by remember { mutableStateOf(container.settings.appLock) }
     var hideInRecents by remember { mutableStateOf(container.settings.hideInRecents) }
-    var draftAutoSave by remember { mutableStateOf(container.settings.draftAutoSave) }
     var draftCount by remember { mutableStateOf(0) }
     var confirmClearDrafts by remember { mutableStateOf(false) }
-    var imageMaxSide by remember { mutableStateOf(container.settings.imageMaxSide) }
-    var imageQuality by remember { mutableStateOf(container.settings.imageQuality) }
-    var openEditorAfterCamera by remember {
-        mutableStateOf(container.settings.openEditorAfterCamera)
-    }
-    var keepCameraOriginal by remember { mutableStateOf(container.settings.keepCameraOriginal) }
-    var extraAnimations by remember { mutableStateOf(container.settings.extraAnimations) }
-    var fileSortField by remember {
-        mutableStateOf(FileSortField.from(container.settings.fileSortField))
-    }
-    var fileSortAscending by remember { mutableStateOf(container.settings.fileSortAscending) }
-    var fileGrouping by remember {
-        mutableStateOf(FileGrouping.from(container.settings.fileGrouping))
-    }
     val notificationsAllowed = remember {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
             true
@@ -204,16 +187,8 @@ fun SettingsScreen(
     val tabAnimationAllowed = app.pocketkoan.ui.LocalAnimationsEnabled.current
 
     LaunchedEffect(tab) {
-        // A tab is a new page: it starts at the top (its state is created fresh there).
-        when (tab) {
-            SettingsTab.CHAT -> draftCount = container.drafts.count()
-            SettingsTab.FILES -> {
-                fileSortField = FileSortField.from(container.settings.fileSortField)
-                fileSortAscending = container.settings.fileSortAscending
-                fileGrouping = FileGrouping.from(container.settings.fileGrouping)
-            }
-            else -> Unit
-        }
+        // Another screen may have changed the drafts while this one sat in the back stack.
+        if (tab == SettingsTab.CHAT) draftCount = container.drafts.count()
     }
 
     LaunchedEffect(Unit) {
@@ -291,8 +266,10 @@ fun SettingsScreen(
         ) {
             when (current) {
                 SettingsTab.MAIN -> {
+                    // Hoisted state keeps the chosen level selected without re-reading preferences.
+                    var toolAccess by remember { mutableStateOf(container.settings.toolAccess) }
                     SettingsSection(title = stringResource(R.string.tool_access_title)) {
-                        var access by remember { mutableStateOf(container.settings.toolAccess) }
+                        val access = toolAccess
                         // The access level governs the agent's tools in Work only; Chat has
                         // none, so say so before the radio list instead of letting the user
                         // wonder why "Full access" changes nothing there.
@@ -330,7 +307,7 @@ fun SettingsScreen(
                                 // Only the level that can lose data is marked as risky.
                                 risky = level == ToolAccess.FULL,
                                 onSelect = {
-                                    access = level
+                                    toolAccess = level
                                     container.settings.toolAccess = level
                                 },
                             )
@@ -341,6 +318,37 @@ fun SettingsScreen(
                                 )
                             }
                         }
+                    }
+
+                    SettingsSection(title = stringResource(R.string.settings_step_limit_title)) {
+                        var stepLimit by remember { mutableStateOf(container.settings.agentStepLimit) }
+                        Text(
+                            text = stringResource(R.string.settings_step_limit_hint),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(
+                                start = 4.dp,
+                                end = 4.dp,
+                                top = 2.dp,
+                                bottom = 8.dp,
+                            ),
+                        )
+                        // Presets up to 128 plus an explicit "No limit" (0): the agent keeps
+                        // taking steps until it finishes, fails or the user presses Stop.
+                        InlineChips(
+                            options = listOf(
+                                16 to "16",
+                                32 to "32",
+                                64 to "64",
+                                128 to "128",
+                                0 to stringResource(R.string.settings_step_limit_unlimited),
+                            ),
+                            selected = stepLimit,
+                            onSelect = {
+                                stepLimit = it
+                                container.settings.agentStepLimit = it
+                            },
+                        )
                     }
 
                     SettingsSection(title = stringResource(R.string.settings_provider)) {
@@ -620,6 +628,28 @@ fun SettingsScreen(
                         )
                     }
 
+                    SettingsSection(title = stringResource(R.string.settings_python)) {
+                        SettingsRow(
+                            title = stringResource(
+                                if (pythonOn) R.string.settings_python_on else R.string.settings_python_off,
+                            ),
+                            subtitle = stringResource(R.string.settings_python_hint),
+                            onClick = {
+                                container.settings.pythonEnabled = !container.settings.pythonEnabled
+                                pythonOn = container.settings.pythonEnabled
+                            },
+                            trailing = {
+                                androidx.compose.material3.Switch(
+                                    checked = pythonOn,
+                                    onCheckedChange = { enabled ->
+                                        container.settings.pythonEnabled = enabled
+                                        pythonOn = enabled
+                                    },
+                                )
+                            },
+                        )
+                    }
+
                     SettingsSection(title = stringResource(R.string.settings_web_tools)) {
                         SettingsRow(
                             title = stringResource(
@@ -670,23 +700,6 @@ fun SettingsScreen(
                     }
 
                     SettingsSection(title = stringResource(R.string.settings_drafts)) {
-                        SettingsRow(
-                            title = stringResource(R.string.settings_draft_autosave),
-                            subtitle = stringResource(R.string.settings_draft_autosave_hint),
-                            onClick = {
-                                container.settings.draftAutoSave = !container.settings.draftAutoSave
-                                draftAutoSave = container.settings.draftAutoSave
-                            },
-                            trailing = {
-                                androidx.compose.material3.Switch(
-                                    checked = draftAutoSave,
-                                    onCheckedChange = { on ->
-                                        container.settings.draftAutoSave = on
-                                        draftAutoSave = on
-                                    },
-                                )
-                            },
-                        )
                         Text(
                             text = pluralStringResource(
                                 R.plurals.draft_saved_count,
@@ -707,114 +720,6 @@ fun SettingsScreen(
                         }
                     }
                 }
-
-                SettingsTab.MEDIA -> {
-                    SettingsSection(title = stringResource(R.string.settings_images)) {
-                        Column(Modifier.padding(vertical = 6.dp)) {
-                            Text(
-                                text = stringResource(R.string.settings_image_max_side),
-                                style = MaterialTheme.typography.bodyLarge,
-                            )
-                            Spacer(Modifier.height(8.dp))
-                            InlineChips(
-                                options = listOf(1024, 1536, 2048).map { it to it.toString() },
-                                selected = imageMaxSide,
-                                onSelect = { side ->
-                                    container.settings.imageMaxSide = side
-                                    imageMaxSide = container.settings.imageMaxSide
-                                },
-                            )
-                            Spacer(Modifier.height(6.dp))
-                            Text(
-                                text = stringResource(R.string.settings_image_max_side_hint),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                        Divider()
-                        Column(Modifier.padding(vertical = 6.dp)) {
-                            Text(
-                                text = stringResource(R.string.settings_image_quality),
-                                style = MaterialTheme.typography.bodyLarge,
-                            )
-                            Spacer(Modifier.height(8.dp))
-                            InlineChips(
-                                options = listOf(75, 85, 95).map { it to it.toString() },
-                                selected = imageQuality,
-                                onSelect = { quality ->
-                                    container.settings.imageQuality = quality
-                                    imageQuality = container.settings.imageQuality
-                                },
-                            )
-                            Spacer(Modifier.height(6.dp))
-                            Text(
-                                text = stringResource(R.string.settings_image_quality_hint),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                    }
-
-                    SettingsSection(title = stringResource(R.string.settings_camera)) {
-                        SettingsRow(
-                            title = stringResource(R.string.settings_open_editor),
-                            subtitle = stringResource(R.string.settings_open_editor_hint),
-                            onClick = {
-                                container.settings.openEditorAfterCamera =
-                                    !container.settings.openEditorAfterCamera
-                                openEditorAfterCamera = container.settings.openEditorAfterCamera
-                            },
-                            trailing = {
-                                androidx.compose.material3.Switch(
-                                    checked = openEditorAfterCamera,
-                                    onCheckedChange = { on ->
-                                        container.settings.openEditorAfterCamera = on
-                                        openEditorAfterCamera = on
-                                    },
-                                )
-                            },
-                        )
-                        SettingsRow(
-                            title = stringResource(R.string.settings_keep_original),
-                            subtitle = stringResource(R.string.settings_keep_original_hint),
-                            onClick = {
-                                container.settings.keepCameraOriginal =
-                                    !container.settings.keepCameraOriginal
-                                keepCameraOriginal = container.settings.keepCameraOriginal
-                            },
-                            trailing = {
-                                androidx.compose.material3.Switch(
-                                    checked = keepCameraOriginal,
-                                    onCheckedChange = { on ->
-                                        container.settings.keepCameraOriginal = on
-                                        keepCameraOriginal = on
-                                    },
-                                )
-                            },
-                        )
-                    }
-
-                    SettingsSection(title = stringResource(R.string.settings_animations)) {
-                        SettingsRow(
-                            title = stringResource(R.string.settings_extra_animations),
-                            subtitle = stringResource(R.string.settings_extra_animations_hint),
-                            onClick = {
-                                container.settings.extraAnimations = !container.settings.extraAnimations
-                                extraAnimations = container.settings.extraAnimations
-                            },
-                            trailing = {
-                                androidx.compose.material3.Switch(
-                                    checked = extraAnimations,
-                                    onCheckedChange = { on ->
-                                        container.settings.extraAnimations = on
-                                        extraAnimations = on
-                                    },
-                                )
-                            },
-                        )
-                    }
-                }
-
                 SettingsTab.FILES -> {
                     SettingsSection(title = stringResource(R.string.settings_export)) {
                         Text(
@@ -877,29 +782,7 @@ fun SettingsScreen(
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.padding(top = 4.dp, bottom = 8.dp),
                         )
-                    }
-
-                    SettingsSection(title = stringResource(R.string.settings_files_sort)) {
-                        Text(
-                            text = stringResource(R.string.settings_files_sort_hint),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(top = 8.dp),
-                        )
-                        Spacer(Modifier.height(8.dp))
-                        InfoRow(
-                            title = stringResource(sortFieldLabel(fileSortField)),
-                            detail = stringResource(
-                                if (fileSortAscending) {
-                                    R.string.files_sort_ascending
-                                } else {
-                                    R.string.files_sort_descending
-                                },
-                            ) + " · " + stringResource(groupingLabel(fileGrouping)),
-                        )
-                        Spacer(Modifier.height(8.dp))
-                    }
-                }
+                    }                }
 
                 SettingsTab.ABOUT -> {
                     SettingsSection(title = stringResource(R.string.settings_about_title)) {
@@ -971,18 +854,6 @@ fun SettingsScreen(
     }
 }
 
-private fun sortFieldLabel(field: FileSortField): Int = when (field) {
-    FileSortField.NAME -> R.string.files_sort_name
-    FileSortField.DATE -> R.string.files_sort_date
-    FileSortField.SIZE -> R.string.files_sort_size
-    FileSortField.TYPE -> R.string.files_sort_type
-}
-
-private fun groupingLabel(grouping: FileGrouping): Int = when (grouping) {
-    FileGrouping.SECTIONS -> R.string.files_group_sections
-    FileGrouping.TYPE -> R.string.files_group_type
-    FileGrouping.NONE -> R.string.files_group_none
-}
 
 /**
  * One permission level: a radio, a title, and what the level allows in plain words.

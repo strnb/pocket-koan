@@ -36,3 +36,7 @@ Thumbs.db
 # Python bytecode
 __pycache__/
 *.pyc
+
+# Personal working notes (not tracked)
+*.local.md
+ROADMAP.local.md

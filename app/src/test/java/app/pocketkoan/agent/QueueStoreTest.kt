@@ -31,7 +31,7 @@ class QueueStoreTest {
                         id = 1,
                         text = "second question",
                         attachments = listOf(attachment("a.jpg")),
-                        mode = AgentMode.PLAN,
+                        stepLimit = 64,
                         rules = "be short",
                     ),
                 ),
@@ -43,7 +43,7 @@ class QueueStoreTest {
         val turn = restored["chat-1"]!!.single()
         assertThat(turn.text).isEqualTo("second question")
         assertThat(turn.attachments.single().relativePath).isEqualTo("uploads/a.jpg")
-        assertThat(turn.mode).isEqualTo(AgentMode.PLAN)
+        assertThat(turn.stepLimit).isEqualTo(64)
         assertThat(turn.rules).isEqualTo("be short")
     }
 
@@ -136,10 +136,10 @@ class QueueStoreTest {
                     QueuedTurn(
                         id = 1,
                         text = "look at this",
-                        mode = AgentMode.BUILD,
                         rules = "be kind",
                         forceVision = true,
                         interaction = InteractionMode.CHAT,
+                        stepLimit = 0,
                     ),
                 ),
             ),
@@ -150,6 +150,8 @@ class QueueStoreTest {
         assertThat(restored.forceVision).isTrue()
         assertThat(restored.interaction).isEqualTo(InteractionMode.CHAT)
         assertThat(restored.rules).isEqualTo("be kind")
+        // 0 is a real choice (no limit), not a missing value.
+        assertThat(restored.stepLimit).isEqualTo(0)
     }
 
     @Test
@@ -162,7 +164,8 @@ class QueueStoreTest {
         val restored = QueueStore(file).load()["chat-1"]!!.single()
 
         assertThat(restored.text).isEqualTo("legacy")
-        assertThat(restored.mode).isEqualTo(AgentMode.PLAN)
+        // The old Plan/Build value is ignored: Work is the only agent mode now.
+        assertThat(restored.stepLimit).isEqualTo(AgentLoop.DEFAULT_MAX_STEPS)
         assertThat(restored.forceVision).isFalse()
         assertThat(restored.interaction).isEqualTo(InteractionMode.WORK)
         assertThat(restored.sentAt).isEqualTo(0L)
@@ -182,5 +185,38 @@ class QueueStoreTest {
         val restored = QueueStore(file).load()["chat-1"]!!.single()
 
         assertThat(restored.sentAt).isEqualTo(1_766_000_000_000L)
+    }
+
+    @Test
+    fun theModelNetworkAndAccessLevelAtSendTimeSurviveTheDisk() {
+        val store = QueueStore(file)
+        store.save(
+            mapOf(
+                "chat-1" to listOf(
+                    QueuedTurn(
+                        1, "ответь той же моделью", model = "mock-1",
+                        networkEnabled = false, toolAccess = ToolAccess.READ_ONLY,
+                    ),
+                ),
+            ),
+        )
+
+        val restored = QueueStore(file).load()["chat-1"]!!.single()
+
+        assertThat(restored.model).isEqualTo("mock-1")
+        assertThat(restored.networkEnabled).isFalse()
+        assertThat(restored.toolAccess).isEqualTo(ToolAccess.READ_ONLY)
+    }
+
+    @Test
+    fun oldQueueFilesWithoutSnapshotsUseCurrentSettings() {
+        val store = QueueStore(file)
+        store.save(mapOf("chat-1" to listOf(QueuedTurn(1, "hi"))))
+
+        val restored = QueueStore(file).load()["chat-1"]!!.single()
+
+        assertThat(restored.model).isNull()
+        assertThat(restored.networkEnabled).isNull()
+        assertThat(restored.toolAccess).isNull()
     }
 }

@@ -71,28 +71,21 @@ class SystemPromptTest {
     }
 
     @Test
-    fun buildModeAddsBuildInstructionsOnly() {
-        val prompt = buildSystemPrompt(december, networkTools = true, mode = AgentMode.BUILD)
+    fun workAddsWorkInstructionsAndNeverMentionsPlan() {
+        val prompt = buildSystemPrompt(december, networkTools = true, interaction = InteractionMode.WORK)
 
-        assertThat(prompt).contains("Build mode is on")
-        assertThat(prompt).doesNotContain("Plan mode is on")
+        assertThat(prompt).contains("Work mode is on")
+        assertThat(prompt).doesNotContain("Plan mode")
+        assertThat(prompt).doesNotContain("run_python in Plan")
     }
 
     @Test
-    fun planModeAddsPlanInstructionsOnly() {
-        val prompt = buildSystemPrompt(december, networkTools = true, mode = AgentMode.PLAN)
+    fun chatAndWorkCarryThePassedDate() {
+        val work = buildSystemPrompt(december, networkTools = true, interaction = InteractionMode.WORK)
+        val chat = buildSystemPrompt(december, networkTools = true, interaction = InteractionMode.CHAT)
 
-        assertThat(prompt).contains("Plan mode is on")
-        assertThat(prompt).doesNotContain("Build mode is on")
-    }
-
-    @Test
-    fun bothModesCarryThePassedDate() {
-        val built = buildSystemPrompt(december, networkTools = true, mode = AgentMode.BUILD)
-        val planned = buildSystemPrompt(december, networkTools = true, mode = AgentMode.PLAN)
-
-        assertThat(built).contains("2026-12-07")
-        assertThat(planned).contains("2026-12-07")
+        assertThat(work).contains("2026-12-07")
+        assertThat(chat).contains("2026-12-07")
     }
 
     @Test
@@ -115,20 +108,11 @@ class SystemPromptTest {
     }
 
     @Test
-    fun agentModeParsesStoredValueAndFallsBackToBuild() {
-        assertThat(AgentMode.from("plan")).isEqualTo(AgentMode.PLAN)
-        assertThat(AgentMode.from("build")).isEqualTo(AgentMode.BUILD)
-        assertThat(AgentMode.from(null)).isEqualTo(AgentMode.BUILD)
-        assertThat(AgentMode.from("garbage")).isEqualTo(AgentMode.BUILD)
-    }
-
-    @Test
     fun chatPromptOffersNoTools() {
         listOf(true, false).forEach { network ->
             val prompt = buildSystemPrompt(
                 december,
                 networkTools = network,
-                mode = AgentMode.BUILD,
                 interaction = InteractionMode.CHAT,
             )
             assertThat(prompt).contains("Chat mode is on")
@@ -138,8 +122,8 @@ class SystemPromptTest {
             assertThat(prompt).doesNotContain("web_search")
             assertThat(prompt).doesNotContain("Tools:")
             assertThat(prompt).doesNotContain("call run_python")
-            assertThat(prompt).doesNotContain("Build mode is on")
-            assertThat(prompt).doesNotContain("Plan mode is on")
+            assertThat(prompt).doesNotContain("Work mode is on")
+            assertThat(prompt).doesNotContain("Plan mode")
             assertThat(prompt).doesNotContain("disabled by the user")
         }
     }
@@ -169,6 +153,44 @@ class SystemPromptTest {
     fun workPromptDoesNotPretendToBeChat() {
         val prompt = buildSystemPrompt(december, networkTools = true)
         assertThat(prompt).doesNotContain("Chat mode is on")
-        assertThat(prompt).contains("Build mode is on")
+        assertThat(prompt).contains("Work mode is on")
+    }
+
+    @Test
+    fun memoryToolRuleAppearsOnlyWhenMemoryIsEnabledInWork() {
+        val off = buildSystemPrompt(december, networkTools = true, interaction = InteractionMode.WORK)
+        val on = buildSystemPrompt(
+            december, networkTools = true, interaction = InteractionMode.WORK, memoryEnabled = true,
+        )
+        val chat = buildSystemPrompt(
+            december, networkTools = true, interaction = InteractionMode.CHAT, memoryEnabled = true,
+        )
+
+        assertThat(on).contains("save_memory")
+        assertThat(off).doesNotContain("save_memory")
+        assertThat(chat).doesNotContain("save_memory")
+        // The old word-triggered instruction is gone everywhere: the model decides itself.
+        assertThat(on).doesNotContain("итог")
+        assertThat(on).doesNotContain("запомни")
+    }
+
+    @Test
+    fun pythonRulesAppearOnlyWhenExplicitlyEnabledInWork() {
+        val off = buildSystemPrompt(december, networkTools = true, interaction = InteractionMode.WORK)
+        val on = buildSystemPrompt(
+            december, networkTools = true, interaction = InteractionMode.WORK, pythonEnabled = true,
+        )
+        val chat = buildSystemPrompt(
+            december, networkTools = true, interaction = InteractionMode.CHAT, pythonEnabled = true,
+        )
+
+        assertThat(on).contains("run_python")
+        assertThat(on).contains("Python discipline:")
+        assertThat(on).doesNotContain("save_memory")
+        assertThat(off).doesNotContain("run_python")
+        assertThat(off).doesNotContain("Python discipline:")
+        assertThat(off).contains("Python execution is disabled in Settings")
+        assertThat(chat).doesNotContain("run_python")
+        assertThat(chat).doesNotContain("Python discipline:")
     }
 }

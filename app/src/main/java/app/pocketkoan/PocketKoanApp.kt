@@ -43,6 +43,7 @@ class AppContainer(context: Context) {
             app.pocketkoan.data.db.MIGRATION_4_5,
             app.pocketkoan.data.db.MIGRATION_5_6,
             app.pocketkoan.data.db.MIGRATION_6_7,
+      app.pocketkoan.data.db.MIGRATION_7_8,
         )
         // A fresh install never runs a migration, so the search index is built here too.
         .addCallback(
@@ -69,6 +70,7 @@ class AppContainer(context: Context) {
         web = WebTools(fetcher = WebFetcher(), search = WebSearch(), context = appContext),
         context = appContext,
     )
+
     val client = OpenCodeClient(provider = { settings.providerConfig() })
     val agent = AgentLoop(client, tools, sessions)
     val exports = ExportStore(appContext)

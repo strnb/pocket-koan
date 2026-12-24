@@ -1,5 +1,6 @@
 package app.pocketkoan.ui.chat
 
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.tween
@@ -7,6 +8,7 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
@@ -30,7 +32,6 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -46,18 +47,15 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.pocketkoan.R
-import app.pocketkoan.agent.AgentMode
 import app.pocketkoan.agent.InteractionMode
 import app.pocketkoan.agent.QueuedTurn
 import app.pocketkoan.data.db.MessageEntity
 import app.pocketkoan.ui.MarkdownText
-import io.noties.markwon.Markwon
 import java.io.File
 
 @Composable
 internal fun MessageBubble(
     message: MessageEntity,
-    markwon: Markwon,
     toolArgs: String?,
     /** Resolved once by the screen: a lookup per bubble was a query per message. */
     projectRoot: File?,
@@ -115,52 +113,18 @@ internal fun MessageBubble(
                     // line breaks and turn "$5 and $10" into a formula.
                     Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)) {
                         if (visibleText.isNotBlank()) {
-                            var expandedText by remember(message.id, visibleText) {
-                                mutableStateOf(false)
-                            }
-                            var textOverflowed by remember(message.id, visibleText) {
-                                mutableStateOf(false)
-                            }
-                            // Only the user's messages can be shortened; model answers are
-                            // always shown in full. The decision is made after layout, not
-                            // by counting "\n": a wrapped paragraph fills the screen just
-                            // like a list of short lines.
-                            Text(
-                                text = visibleText,
-                                style = MaterialTheme.typography.bodyLarge,
-                                modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp),
-                                maxLines = if (expandedText) {
-                                    Int.MAX_VALUE
-                                } else {
-                                    USER_COLLAPSE_LINES
-                                },
-                                overflow = TextOverflow.Ellipsis,
-                                onTextLayout = { layout ->
-                                    val overflowed = if (expandedText) {
-                                        layout.lineCount > USER_COLLAPSE_LINES
-                                    } else {
-                                        layout.hasVisualOverflow
-                                    }
-                                    if (textOverflowed != overflowed) textOverflowed = overflowed
-                                },
-                            )
-                            if (textOverflowed) {
-                                TextButton(
-                                    onClick = { expandedText = !expandedText },
-                                    contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp),
-                                    modifier = Modifier.padding(bottom = 2.dp),
-                                ) {
-                                    Text(
-                                        text = stringResource(
-                                            if (expandedText) {
-                                                R.string.chat_collapse
-                                            } else {
-                                                R.string.chat_expand
-                                            },
-                                        ),
-                                        style = MaterialTheme.typography.labelMedium,
-                                    )
+                            // Edited text crossfades into the new version. The first
+                            // composition (opening a chat) is not an edit and does not animate.
+                            if (animations) {
+                                AnimatedContent(
+                                    targetState = visibleText,
+                                    transitionSpec = { fadeIn(tween(160)) togetherWith fadeOut(tween(120)) },
+                                    label = "userMessageText",
+                                ) { targetText ->
+                                    UserMessageText(text = targetText, messageId = message.id, animations = true)
                                 }
+                            } else {
+                                UserMessageText(text = visibleText, messageId = message.id, animations = false)
                             }
                         }
                         if (stored.isNotEmpty() && root != null) {
@@ -183,10 +147,10 @@ internal fun MessageBubble(
                 // Only the user's own messages above may be shortened.
                 MarkdownText(
                     markdown = visibleText,
-                    markwon = markwon,
-                    modifier = Modifier
-                        .widthIn(max = 360.dp)
-                        .then(if (animations) Modifier.animateContentSize() else Modifier),
+                    // No animateContentSize here: animating the answer's height made the
+                    // text shake while a new answer appeared. Same cap as StreamingAnswer,
+                    // so finishing a stream never changes the wrap width.
+                    modifier = Modifier.widthIn(max = 360.dp),
                 )
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     IconButton(
@@ -240,8 +204,65 @@ internal fun MessageBubble(
     if (showFormulas) {
         FormulaSheet(
             markdown = message.content,
-            markwon = markwon,
             onDismiss = { showFormulas = false },
+        )
+    }
+}
+
+/**
+ * One version of a user's plain-text bubble. Collapse state is remembered per text:
+ * during the edit crossfade the old and the new text each keep their own expanded and
+ * overflow flags, so a layout callback from the outgoing version cannot collapse the new one.
+ */
+@Composable
+private fun UserMessageText(text: String, messageId: String, animations: Boolean) {
+    var expandedText by remember(messageId, text) { mutableStateOf(false) }
+    var textOverflowed by remember(messageId, text) { mutableStateOf(false) }
+    Column {
+        // Only the user's messages can be shortened; model answers are always shown in
+        // full. The decision is made after layout, not by counting "\n": a wrapped
+        // paragraph fills the screen just like a list of short lines.
+        Text(
+            text = text,
+            style = MaterialTheme.typography.bodyLarge,
+            modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp),
+            maxLines = if (expandedText) Int.MAX_VALUE else USER_COLLAPSE_LINES,
+            overflow = TextOverflow.Ellipsis,
+            onTextLayout = { layout ->
+                val overflowed = if (expandedText) {
+                    layout.lineCount > USER_COLLAPSE_LINES
+                } else {
+                    layout.hasVisualOverflow
+                }
+                if (textOverflowed != overflowed) textOverflowed = overflowed
+            },
+        )
+        if (textOverflowed) {
+            if (animations) {
+                AnimatedContent(
+                    targetState = expandedText,
+                    transitionSpec = { fadeIn(tween(200)) togetherWith fadeOut(tween(120)) },
+                    label = "userMessageToggle",
+                ) { expanded ->
+                    ExpandCollapseButton(expanded = expanded, onClick = { expandedText = !expandedText })
+                }
+            } else {
+                ExpandCollapseButton(expanded = expandedText, onClick = { expandedText = !expandedText })
+            }
+        }
+    }
+}
+
+@Composable
+private fun ExpandCollapseButton(expanded: Boolean, onClick: () -> Unit) {
+    TextButton(
+        onClick = onClick,
+        contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp),
+        modifier = Modifier.padding(bottom = 2.dp),
+    ) {
+        Text(
+            text = stringResource(if (expanded) R.string.chat_collapse else R.string.chat_expand),
+            style = MaterialTheme.typography.labelMedium,
         )
     }
 }
@@ -385,25 +406,17 @@ internal fun ModelNoticeRow(model: String) {
     }
 }
 
-/** The answer while it streams: plain text, no card, no size animation. */
+/** The answer while it streams: same renderer and width as a stored answer, math as raw TeX. */
 @Composable
-internal fun StreamingAnswer(text: String, markwon: io.noties.markwon.Markwon) {
-    // Re-parsing Markdown on every token is what made formulas flicker. The text is
-    // throttled to a few frames per second; the final text replaces it on completion.
-    var shown by remember { mutableStateOf(text) }
-    LaunchedEffect(text) {
-        if (text.length - shown.length > 24 || !text.startsWith(shown)) {
-            shown = text
-        }
-    }
+internal fun StreamingAnswer(text: String) {
+    // No local throttle: AgentRuns already batches emissions, and holding back text here
+    // made the preview lag and jump when it caught up. MarkdownText keeps block identity.
     MarkdownText(
-        markdown = shown,
-        markwon = markwon,
-        // The same cap as a stored answer, or the text visibly jumps narrower when the
-        // stream ends and the real bubble appears.
-        modifier = Modifier.widthIn(max = 360.dp),
-        // Formulas render once the answer is complete; parsing them on every token is what
-        // made the block jump.
+        markdown = text,
+        // The same cap and fill as a stored answer, or the text visibly jumps narrower
+        // when the stream ends and the real bubble appears.
+        modifier = Modifier.widthIn(max = 360.dp).fillMaxWidth(),
+        // Formulas show as raw TeX until the answer is complete, then swap in place.
         streaming = true,
     )
 }
@@ -522,8 +535,9 @@ private fun QueuedChip(turn: QueuedTurn, onRemove: (Int) -> Unit) {
 }
 
 @Composable
-private fun queuedModeLabel(turn: QueuedTurn): String = when {
-    turn.interaction == InteractionMode.CHAT -> stringResource(R.string.queued_mode_chat)
-    turn.mode == AgentMode.PLAN -> stringResource(R.string.queued_mode_plan)
-    else -> stringResource(R.string.queued_mode_build)
-}
+private fun queuedModeLabel(turn: QueuedTurn): String =
+    if (turn.interaction == InteractionMode.CHAT) {
+        stringResource(R.string.queued_mode_chat)
+    } else {
+        stringResource(R.string.queued_mode_work)
+    }

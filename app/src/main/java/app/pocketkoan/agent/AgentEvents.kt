@@ -20,8 +20,11 @@ sealed interface AgentEvent {
         val outputPreview: String,
     ) : AgentEvent
     data class Failed(val error: RunError) : AgentEvent
-    /** A new model step began; the notification shows its number before any tool runs. */
-    data class StepStarted(val step: Int) : AgentEvent
+    /**
+     * A new model step began; the notification shows its number before any tool runs.
+     * [maxSteps] is the configured step budget, 0 when unlimited.
+     */
+    data class StepStarted(val step: Int, val maxSteps: Int = 0) : AgentEvent
     /**
      * Live progress for the tool [id]: its human name when it starts, then any output
      * the tool produces while it runs (currently Python's printed lines).

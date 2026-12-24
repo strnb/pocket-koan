@@ -44,4 +44,19 @@ class RunServiceTest {
         assertThat(seen).containsExactly("1:02:05")
         assertThat(title).isEqualTo("web_search (1:02:05)")
     }
+
+    @Test
+    fun aLateFinishFromTheOldRunCannotStopTheNewRunInTheSameChat() {
+        // The new run in the same chat has a newer token; the old FINISH is ignored.
+        assertThat(serviceLeaseMatches("chat-1", 2L, "chat-1", 1L)).isFalse()
+        assertThat(serviceLeaseMatches("chat-1", 2L, "chat-1", 2L)).isTrue()
+        assertThat(serviceLeaseMatches("chat-1", 1L, "chat-2", 1L)).isFalse()
+        assertThat(serviceLeaseMatches(null, 0L, "chat-1", 1L)).isFalse()
+    }
+
+    @Test
+    fun aFinishHandlerDoesNothingAfterANewerRunReplacedIt() {
+        assertThat(finishGenerationIsCurrent(3, 3)).isTrue()
+        assertThat(finishGenerationIsCurrent(3, 4)).isFalse()
+    }
 }

@@ -52,4 +52,64 @@ class FormulaExtractTest {
         assertThat(formulas).hasSize(1)
         assertThat(formulas.first()).hasLength(2_000)
     }
+
+    @Test
+    fun includesSingleDollarInlineFormulas() {
+        assertThat(extractFormulas("Energy \$E = mc^2\$ and \$\\pi r^2\$."))
+            .containsExactly("E = mc^2", "\\pi r^2")
+            .inOrder()
+    }
+
+    @Test
+    fun includesParenAndBracketDelimiters() {
+        assertThat(extractFormulas("Inline \\(a_i\\) then \\[\\int_0^1 x\\,dx\\]."))
+            .containsExactly("a_i", "\\int_0^1 x\\,dx")
+            .inOrder()
+    }
+
+    @Test
+    fun includesMultilineDisplayAndBracketBlocks() {
+        val md = "\$\$\n\\frac{a}{b}\n= c\n\$\$\n\n\\[\nE = mc^2\n\\]"
+        assertThat(extractFormulas(md)).containsExactly("\\frac{a}{b}\n= c", "E = mc^2").inOrder()
+    }
+
+    @Test
+    fun ignoresCurrencyAndEscapedDollars() {
+        assertThat(extractFormulas("Costs \$5 and \$10, or \\\$20 for \$x\$."))
+            .containsExactly("x")
+    }
+
+    @Test
+    fun doesNotListTheSameFormulaTwice() {
+        assertThat(extractFormulas("\$x\$ and \$\$x\$\$ and \$y\$ and \$x\$"))
+            .containsExactly("x", "y")
+            .inOrder()
+    }
+
+    @Test
+    fun ignoresUnclosedMath() {
+        assertThat(extractFormulas("broken \$\$x^2 + 1\n\nnext \$y")).isEmpty()
+    }
+
+    @Test
+    fun findsFormulasInListsQuotesAndTables() {
+        val md = """
+            - item ${'$'}a_1${'$'}
+              - nested ${'$'}a_2${'$'}
+            > quote ${'$'}q${'$'}
+
+            | col | formula |
+            | --- | --- |
+            | x | ${'$'}f(x) = x^2${'$'} |
+        """.trimIndent()
+        assertThat(extractFormulas(md))
+            .containsExactly("a_1", "a_2", "q", "f(x) = x^2")
+            .inOrder()
+    }
+
+    @Test
+    fun handlesCrlfAndUnclosedFence() {
+        val crlf = "Intro\r\n\r\n\$\$z = 0\$\$\r\n\r\n\$\$dangling"
+        assertThat(extractFormulas(crlf)).containsExactly("z = 0")
+    }
 }

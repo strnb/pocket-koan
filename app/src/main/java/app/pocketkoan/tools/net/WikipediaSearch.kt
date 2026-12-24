@@ -10,13 +10,13 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
+import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
 import okhttp3.Request
-import org.jsoup.Jsoup
 
 /**
  * Wikipedia's search endpoint, the one provider here that is a documented API. It is
- * narrow — an encyclopedia, not the web — so it is the fallback, not the primary.
+ * narrow — an encyclopedia, not the web — so it is the final fallback.
  */
 class WikipediaSearch(
     private val client: OkHttpClient = defaultClient(),
@@ -24,32 +24,40 @@ class WikipediaSearch(
 
     override val name: String = "wikipedia"
 
-    override suspend fun search(query: String, limit: Int): List<SearchResult> =
+    override suspend fun search(query: String, limit: Int): ProviderResult =
         withContext(Dispatchers.IO) {
-            if (limit <= 0) return@withContext emptyList()
+            if (limit <= 0) return@withContext ProviderResult.Success(emptyList())
             val lang = languageFor(query)
+            val url = "https://$lang.wikipedia.org/w/api.php".toHttpUrl().newBuilder()
+                .addQueryParameter("action", "query")
+                .addQueryParameter("list", "search")
+                .addQueryParameter("srsearch", query)
+                .addQueryParameter("format", "json")
+                .addQueryParameter("srlimit", limit.toString())
+                .addQueryParameter("utf8", "1")
+                .build()
+            val request = Request.Builder()
+                .url(url)
+                .header("User-Agent", USER_AGENT)
+                .header("Accept", "application/json")
+                .header("Accept-Language", ACCEPT_LANGUAGE)
+                .get()
+                .build()
             try {
-                val encoded = URLEncoder.encode(query, "UTF-8")
-                val url = "https://$lang.wikipedia.org/w/api.php" +
-                    "?action=query&list=search&srsearch=$encoded&format=json" +
-                    "&srlimit=$limit&utf8=1"
-                val request = Request.Builder()
-                    .url(url)
-                    .header("User-Agent", USER_AGENT)
-                    .header("Accept", "application/json")
-                    .get()
-                    .build()
-                client.newCall(request).execute().use { response ->
-                    if (response.isSuccessful) {
-                        parse(response.body.string(), lang, limit)
+                client.newCall(request).awaitResponse().use { response ->
+                    if (!response.isSuccessful) return@use searchHttpFailure(response.code)
+                    val body = response.body.string()
+                    val results = parse(body, lang, limit)
+                    if (results.isNotEmpty()) {
+                        ProviderResult.Success(results)
                     } else {
-                        emptyList()
+                        ProviderResult.Failure(wikipediaError(body) ?: "no results")
                     }
                 }
             } catch (e: CancellationException) {
                 throw e
-            } catch (_: Exception) {
-                emptyList()
+            } catch (e: Exception) {
+                searchExceptionFailure(e)
             }
         }
 
@@ -75,6 +83,15 @@ class WikipediaSearch(
             .toList()
     }
 
+    private fun wikipediaError(json: String): String? {
+        val root = runCatching { Json.parseToJsonElement(json) as? JsonObject }.getOrNull()
+            ?: return null
+        val error = root["error"] as? JsonObject ?: return null
+        val info = (error["info"] as? JsonPrimitive)?.contentOrNull
+            ?: (error["code"] as? JsonPrimitive)?.contentOrNull
+        return info?.takeIf { it.isNotBlank() }?.let { "API error: $it" }
+    }
+
     /** Cyrillic queries go to the Russian Wikipedia; everything else to English. */
     internal fun languageFor(query: String): String =
         if (query.any { it in '\u0400'..'\u04FF' }) "ru" else "en"
@@ -82,17 +99,17 @@ class WikipediaSearch(
     private fun encodeTitle(title: String): String =
         URLEncoder.encode(title.replace(' ', '_'), "UTF-8")
 
-    private fun clean(text: String): String =
-        Jsoup.parse(text).text().replace(Regex("\\s+"), " ").trim()
+    // MediaWiki snippets are raw HTML (for example <span class="searchmatch">).
+    private fun clean(text: String): String = HtmlText.plain(text)
 
     companion object {
         private const val USER_AGENT =
-            "pocket-koan/0.1 (+https://github.com/strnb/pocket-koan)"
+            "PocketKoan/0.7 (+https://github.com/strnb/pocket-koan)"
 
         fun defaultClient(): OkHttpClient = OkHttpClient.Builder()
-            .connectTimeout(10, TimeUnit.SECONDS)
-            .readTimeout(15, TimeUnit.SECONDS)
-            .callTimeout(20, TimeUnit.SECONDS)
+            .connectTimeout(WebSearch.PROVIDER_CONNECT_TIMEOUT_S, TimeUnit.SECONDS)
+            .readTimeout(WebSearch.PROVIDER_READ_TIMEOUT_S, TimeUnit.SECONDS)
+            .callTimeout(WebSearch.PROVIDER_CALL_TIMEOUT_S, TimeUnit.SECONDS)
             .build()
     }
 }

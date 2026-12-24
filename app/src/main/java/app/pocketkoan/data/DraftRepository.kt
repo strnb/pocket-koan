@@ -31,9 +31,9 @@ data class Draft(
  *
  * Every read and write goes through one FIFO writer on an application-wide scope, so a
  * snapshot handed over just before a ViewModel died still lands, and an older snapshot can
- * never overwrite a newer one. Two things guard the user's later input: saves carry the
- * [epoch] the caller last saw (a clear-all drops older ones), and a sent draft is cleared
- * only when no newer draft was submitted after the send's [ticket].
+ * never overwrite a newer one. Saves carry the [epoch] the caller last saw and a clear-all
+ * bumps it, so stale saves are dropped; a sent draft is cleared only when no newer draft
+ * was submitted after the send's [ticket].
  */
 class DraftRepository(
     private val drafts: DraftDao,
@@ -43,10 +43,6 @@ class DraftRepository(
     private val sync = Any()
     private val ops = Channel<DraftOp>(Channel.UNLIMITED)
     private var nextTicket = 0L
-
-    /** Saves with a ticket at or below this one were invalidated by [clearAll]. */
-    @Volatile
-    private var clearedThrough = 0L
 
     /** Bumped by [clearAll]; saves submitted under an older epoch are dropped. */
     @Volatile
@@ -164,7 +160,6 @@ class DraftRepository(
         val done = CompletableDeferred<Unit>()
         synchronized(sync) {
             val ticket = ++nextTicket
-            clearedThrough = ticket
             generation++
             ops.trySend(DraftOp.ClearAll(ticket, done))
         }
@@ -184,7 +179,9 @@ class DraftRepository(
     private suspend fun execute(op: DraftOp) {
         when (op) {
             is DraftOp.Save -> {
-                if (op.ticket <= clearedThrough || op.epoch < generation) return
+                // The epoch covers both saves already queued before clear-all and a live
+                // screen flushing after it: both carry the generation from before the bump.
+                if (op.epoch < generation) return
                 if (op.text.isBlank() && op.attachments.isEmpty()) {
                     // An empty draft is not a draft; keeping it would make "clear all" report
                     // work it does not have.
@@ -201,17 +198,29 @@ class DraftRepository(
                 }
                 latestSave[op.sessionId] = op.ticket
             }
-            is DraftOp.Clear -> drafts.delete(op.sessionId)
+            is DraftOp.Clear -> {
+                drafts.delete(op.sessionId)
+                latestSave.remove(op.sessionId)
+            }
             is DraftOp.ClearIfNotSavedSince -> {
-                if ((latestSave[op.sessionId] ?: 0L) <= op.sentAt) drafts.delete(op.sessionId)
+                if ((latestSave[op.sessionId] ?: 0L) <= op.sentAt) {
+                    drafts.delete(op.sessionId)
+                    latestSave.remove(op.sessionId)
+                }
             }
             is DraftOp.ClearIfNotNewerThan -> {
                 val stored = drafts.get(op.sessionId)
                 // Only an older copy is spent. A draft saved after that instant belongs
                 // to the user's next message and must survive.
-                if (stored != null && stored.updatedAt <= op.timestamp) drafts.delete(op.sessionId)
+                if (stored != null && stored.updatedAt <= op.timestamp) {
+                    drafts.delete(op.sessionId)
+                    latestSave.remove(op.sessionId)
+                }
             }
-            is DraftOp.ClearAll -> drafts.deleteAll()
+            is DraftOp.ClearAll -> {
+                drafts.deleteAll()
+                latestSave.clear()
+            }
             is DraftOp.Get -> {
                 val entity = drafts.get(op.sessionId)
                 op.result.complete(

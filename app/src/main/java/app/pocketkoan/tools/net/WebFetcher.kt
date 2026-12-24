@@ -10,9 +10,14 @@ import java.net.SocketTimeoutException
 import java.net.URI
 import java.net.UnknownHostException
 import java.util.concurrent.TimeUnit
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
+import okhttp3.Call
+import okhttp3.Callback
 import okhttp3.CookieJar
 import okhttp3.Dns
 import okhttp3.HttpUrl
@@ -20,6 +25,35 @@ import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
+
+/**
+ * Awaits an OkHttp call without occupying a thread; cancelling the coroutine cancels the
+ * call. The caller owns the returned response and must close it.
+ */
+internal suspend fun Call.awaitResponse(): Response = suspendCancellableCoroutine { continuation ->
+    continuation.invokeOnCancellation {
+        runCatching { cancel() }
+    }
+    val callback = object : Callback {
+        override fun onFailure(call: Call, e: IOException) {
+            if (continuation.isActive) continuation.resumeWithException(e)
+        }
+
+        override fun onResponse(call: Call, response: Response) {
+            if (continuation.isActive) {
+                continuation.resume(response)
+            } else {
+                // The coroutine was cancelled while the response was in flight.
+                runCatching { response.close() }
+            }
+        }
+    }
+    try {
+        enqueue(callback)
+    } catch (e: Throwable) {
+        if (continuation.isActive) continuation.resumeWithException(e)
+    }
+}
 
 /** Address policy, separate from the fetcher so tests can allow a local mock server. */
 fun interface AddressPolicy {
@@ -65,6 +99,9 @@ sealed class FetchError(val message: String) {
     class Timeout(message: String) : FetchError(message)
     class NoNetwork(message: String) : FetchError(message)
     class RedirectLimit(message: String) : FetchError(message)
+
+    /** The response arrived, but it is a bot check / captcha or a JS-only shell. */
+    class Unreadable(message: String) : FetchError(message)
 }
 
 /**
@@ -156,7 +193,7 @@ class WebFetcher(
             }
         }
 
-    private fun fetchBlocking(rawUrl: String, maxChars: Int): FetchOutcome {
+    private suspend fun fetchBlocking(rawUrl: String, maxChars: Int): FetchOutcome {
         val checked = when (val guard = check(rawUrl)) {
             is GuardResult.Allowed -> guard
             is GuardResult.Rejected -> return FetchOutcome.failure(
@@ -171,14 +208,17 @@ class WebFetcher(
         var redirects = 0
 
         while (true) {
+            // OkHttp adds Accept-Encoding: gzip itself and transparently decodes it, so the
+            // bytes checked below are the decompressed response body.
             val request = Request.Builder()
                 .url(current)
-                .header("User-Agent", USER_AGENT)
+                .header("User-Agent", BROWSER_USER_AGENT)
                 .header("Accept", ACCEPT)
+                .header("Accept-Language", ACCEPT_LANGUAGE)
                 .get()
                 .build()
 
-            val response = http.newCall(request).execute()
+            val response = http.newCall(request).awaitResponse()
             try {
                 val code = response.code
 
@@ -261,12 +301,13 @@ class WebFetcher(
                         binary = bytes,
                     )
                 }
-                if (mime !in ALLOWED_TYPES) {
+                if (!isReadableType(mime)) {
                     return failed(
                         rawUrl,
                         FetchError.UnsupportedType(
                             mime.ifBlank { "unknown" },
-                            "this link is not text; ask the user to attach the file instead",
+                            "this link is ${mime.ifBlank { "a binary file" }}, not readable text; " +
+                                "ask the user to attach the file instead",
                         ),
                         current,
                         upgraded,
@@ -284,14 +325,29 @@ class WebFetcher(
 
                 val charset = response.body.contentType()?.charset()
                 val page = if (mime in HTML_TYPES) {
-                    HtmlText.extract(
-                        stream = bytes.inputStream(),
-                        charset = charset,
-                        baseUri = current.toString(),
-                        maxChars = maxChars,
-                    )
+                    HtmlText.extractBytes(bytes, charset, current.toString(), maxChars)
                 } else {
-                    HtmlText.extractRaw(String(bytes, charset ?: Charsets.UTF_8), maxChars)
+                    HtmlText.extractRaw(bytes, charset, maxChars)
+                }
+
+                val blocked = page.blocked
+                if (blocked != null) {
+                    val message = when (blocked) {
+                        PageBlock.BOT_CHECK -> "page is a bot check / captcha; cannot be read as text"
+                        PageBlock.JAVASCRIPT_ONLY -> "page is JS-only; cannot be read as text"
+                    }
+                    return FetchOutcome(
+                        ok = false,
+                        requestedUrl = rawUrl,
+                        finalUrl = current.toString(),
+                        title = page.title,
+                        contentType = mime,
+                        bytes = bytes.size,
+                        truncated = false,
+                        upgradedToHttps = upgraded,
+                        text = "",
+                        error = FetchError.Unreadable(message),
+                    )
                 }
 
                 return FetchOutcome(
@@ -309,12 +365,6 @@ class WebFetcher(
                 response.close()
             }
         }
-
-        @Suppress("UNREACHABLE_CODE")
-        return FetchOutcome.failure(
-            rawUrl,
-            FetchError.InvalidUrl("the request ended without a result"),
-        )
     }
 
     private fun tooLarge(
@@ -349,7 +399,7 @@ class WebFetcher(
         text = "",
     )
 
-    /** Reads at most [maxBytes] + 1 bytes; null means the body crossed the limit. */
+    /** Reads at most [cap] bytes; null means the body crossed the limit. */
     private fun readCapped(stream: InputStream, cap: Int = maxBytes): ByteArray? {
         val limit = if (cap >= Int.MAX_VALUE) Int.MAX_VALUE else cap + 1
         val out = ByteArrayOutputStream(limit.coerceIn(0, 8 * 1024))
@@ -365,7 +415,14 @@ class WebFetcher(
     }
 
     private fun mimeOf(response: Response): String =
-        response.body.contentType()?.let { "${it.type}/${it.subtype}" }.orEmpty()
+        response.body.contentType()?.let { "${it.type}/${it.subtype}".lowercase() }.orEmpty()
+
+    private fun isReadableType(mime: String): Boolean =
+        mime in ALLOWED_TYPES ||
+            (mime.startsWith("application/") && mime.endsWith("+json")) ||
+            mime == "text/json" ||
+            mime == "application/rss+xml" ||
+            mime == "application/atom+xml"
 
     private fun rejectionError(reason: GuardResult.Reason): FetchError = when (reason) {
         GuardResult.Reason.BLOCKED_HOST ->
@@ -381,22 +438,18 @@ class WebFetcher(
     }
 
     companion object {
-        const val DEFAULT_CHARS = 20_000
+        const val DEFAULT_CHARS = 12_000
         const val MAX_CHARS = 32_000
 
-        private const val USER_AGENT =
-            "pocket-koan/0.1 (+https://github.com/strnb/pocket-koan)"
         private const val ACCEPT =
-            "text/html,application/xhtml+xml,text/plain;q=0.8,*/*;q=0.1"
+            "text/html,application/xhtml+xml,application/xml;q=0.9," +
+                "application/json;q=0.8,text/plain;q=0.8,*/*;q=0.1"
 
         private val REDIRECT_CODES = setOf(301, 302, 303, 307, 308)
 
+        private const val PDF_TYPE = "application/pdf"
+
         private val HTML_TYPES = setOf("text/html", "application/xhtml+xml")
-
-    private val PDF_TYPE = "application/pdf"
-
-    /** PDFBox is fed untrusted bytes here, so a document from a link stays small. */
-    private val MAX_PDF_BYTES = 16 * 1024 * 1024
 
         private val ALLOWED_TYPES = HTML_TYPES + setOf(
             "text/plain",
@@ -407,6 +460,9 @@ class WebFetcher(
             "text/csv",
         )
 
+        /** PDFBox is fed untrusted bytes here, so a document from a link stays small. */
+        private const val MAX_PDF_BYTES = 16 * 1024 * 1024
+
         fun defaultClient(): OkHttpClient = OkHttpClient.Builder()
             .connectTimeout(10, TimeUnit.SECONDS)
             .readTimeout(20, TimeUnit.SECONDS)
@@ -414,11 +470,13 @@ class WebFetcher(
             .build()
 
         fun httpSentence(code: Int): String = when (code) {
-            404 -> "not found"
-            403 -> "the site blocks automated requests"
-            429 -> "rate limited; try again later"
-            in 500..599 -> "the site is unavailable"
-            else -> "HTTP $code"
+            401 -> "the site requires a login"
+            403 -> "the site refused access and blocks automated requests"
+            404 -> "the page was not found"
+            408 -> "the site timed out waiting for the request"
+            429 -> "rate limited by the site; try again later"
+            in 500..599 -> "the site is unavailable (server error)"
+            else -> "the request was rejected"
         }
     }
 }

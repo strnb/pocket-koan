@@ -4,7 +4,11 @@ import androidx.room.Dao
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
+import androidx.room.Transaction
 import kotlinx.coroutines.flow.Flow
+
+/** Session and role of a stored message, the minimal facts an edit has to validate. */
+data class MessageOwner(val sessionId: String, val role: String)
 
 @Dao
 interface ProjectDao {
@@ -57,12 +61,15 @@ interface SessionDao {
     @Query("UPDATE sessions SET pinnedAt = :pinnedAt WHERE id = :id")
     suspend fun setPinned(id: String, pinnedAt: Long)
 
+    @Query("SELECT id FROM sessions WHERE projectId = :projectId")
+    suspend fun idsByProject(projectId: String): List<String>
+
     @Query("DELETE FROM sessions WHERE id = :id")
     suspend fun delete(id: String)
 }
 
 @Dao
-interface MessageDao {
+abstract class MessageDao {
     /** Last message text per session, for the drawer preview. One query, not N. */
     @Query(
         """
@@ -77,7 +84,7 @@ interface MessageDao {
         ON m.sessionId = latest.sessionId AND m.createdAt = latest.ts
         """,
     )
-    suspend fun lastMessages(sessionIds: List<String>): List<SessionPreview>
+    abstract suspend fun lastMessages(sessionIds: List<String>): List<SessionPreview>
 
     @Query(
         """
@@ -87,7 +94,7 @@ interface MessageDao {
         ) ORDER BY createdAt ASC, _row ASC
         """,
     )
-    fun observeRecent(sessionId: String, limit: Int): Flow<List<MessageEntity>>
+    abstract fun observeRecent(sessionId: String, limit: Int): Flow<List<MessageEntity>>
 
     /** Newest rows for the model, before the character budget trims them. */
     @Query(
@@ -98,14 +105,14 @@ interface MessageDao {
         ) ORDER BY createdAt ASC, _row ASC
         """,
     )
-    suspend fun recent(sessionId: String, limit: Int): List<MessageEntity>
+    abstract suspend fun recent(sessionId: String, limit: Int): List<MessageEntity>
 
     /** Everything, for exports and backup. The chat screen and the agent use the paged ones. */
     @Query("SELECT * FROM messages WHERE sessionId = :sessionId ORDER BY createdAt ASC, rowid ASC")
-    suspend fun list(sessionId: String): List<MessageEntity>
+    abstract suspend fun list(sessionId: String): List<MessageEntity>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
-    suspend fun insert(message: MessageEntity)
+    abstract suspend fun insert(message: MessageEntity)
 
     @Query(
         """
@@ -120,16 +127,32 @@ interface MessageDao {
           )
         """,
     )
-    suspend fun deleteAfter(sessionId: String, messageId: String)
+    abstract suspend fun deleteAfter(sessionId: String, messageId: String)
 
     @Query("UPDATE messages SET content = :content WHERE id = :id")
-    suspend fun updateContent(id: String, content: String)
+    abstract suspend fun updateContent(id: String, content: String)
+
+    @Query("SELECT sessionId, role FROM messages WHERE id = :id")
+    abstract suspend fun ownerOf(id: String): MessageOwner?
 
     @Query(
         "SELECT id FROM messages WHERE sessionId = :sessionId AND role = 'user' " +
             "ORDER BY createdAt DESC, rowid DESC LIMIT 1",
     )
-    suspend fun lastUserMessageId(sessionId: String): String?
+    abstract suspend fun lastUserMessageId(sessionId: String): String?
+    /**
+     * Rewrites one user message of this session and drops everything after it in a single
+     * transaction, so a failure can never leave the new text answered by the old reply.
+     * Returns false when the id is not a user message of this session.
+     */
+    @Transaction
+    open suspend fun editUserMessage(sessionId: String, messageId: String, newContent: String): Boolean {
+        val owner = ownerOf(messageId) ?: return false
+        if (owner.sessionId != sessionId || owner.role != "user") return false
+        updateContent(messageId, newContent)
+        deleteAfter(sessionId, messageId)
+        return true
+    }
 }
 
 @Dao

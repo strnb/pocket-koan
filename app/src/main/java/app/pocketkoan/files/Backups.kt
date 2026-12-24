@@ -152,7 +152,9 @@ object Backups {
 
     /** Copies [file] into a new timestamped snapshot folder. Returns the copy, if any. */
     fun snapshot(root: File, file: File): File? = runCatching {
-        if (!file.isFile) return null
+        // Too large to keep a copy: no snapshot is taken at all, so no Undo button is
+        // offered for a file that could not be restored.
+        if (!file.isFile || file.length() > MAX_UNDO_BYTES) return null
         val base = root.canonicalFile
         val relative = relativeInside(base, file.canonicalFile) ?: return null
 
@@ -257,7 +259,9 @@ object Backups {
         dir.listFiles()?.forEach { child ->
             if (child.isDirectory) {
                 collectFiles(base, child, into)
-            } else {
+            } else if (child.length() <= MAX_UNDO_BYTES) {
+                // Same limit as latest(): a file whose snapshot is too large to offer
+                // must not light up an Undo button that can only fail.
                 into += child.relativeTo(base).path
             }
         }

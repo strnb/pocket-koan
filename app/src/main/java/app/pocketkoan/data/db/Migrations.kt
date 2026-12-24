@@ -113,6 +113,7 @@ fun createSearchIndex(db: SupportSQLiteDatabase) {
         CREATE VIRTUAL TABLE IF NOT EXISTS messages_fts USING fts4(
             content,
             sessionId,
+            tokenize=unicode61,
             notindexed=sessionId
         )
         """.trimIndent(),
@@ -141,4 +142,23 @@ fun createSearchIndex(db: SupportSQLiteDatabase) {
         END
         """.trimIndent(),
     )
+}
+
+/**
+ * Search learns about Cyrillic case. FTS4 `simple` folds case for ASCII only, so a query
+ * for "теорема" never found "Теорема"; `unicode61` folds both. The virtual table is
+ * rebuilt and refilled from `messages`, and Room's schema (table definitions) is unchanged.
+ */
+val MIGRATION_7_8 = object : Migration(7, 8) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("DROP TRIGGER IF EXISTS messages_fts_insert")
+        db.execSQL("DROP TRIGGER IF EXISTS messages_fts_delete")
+        db.execSQL("DROP TRIGGER IF EXISTS messages_fts_update")
+        db.execSQL("DROP TABLE IF EXISTS messages_fts")
+        createSearchIndex(db)
+        db.execSQL(
+            "INSERT INTO messages_fts(docid, content, sessionId) " +
+                "SELECT rowid, content, sessionId FROM messages",
+        )
+    }
 }

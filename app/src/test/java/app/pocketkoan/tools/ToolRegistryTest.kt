@@ -87,6 +87,7 @@ class ToolRegistryTest {
             "create_docx",
             "create_pdf",
             "read_document",
+            "save_memory",
         )
     }
 
@@ -557,5 +558,60 @@ class ToolRegistryTest {
         assertThat(read.ok).isTrue()
         assertThat(read.output).contains("Привет, мир")
         assertThat(read.output).doesNotContain("WARNING")
+    }
+
+    @Test
+    fun saveMemoryAppendsNotesInOrder() = runBlocking {
+        val first = registry.execute("save_memory", """{"note":"Любит краткие ответы"}""", root)
+        val second = registry.execute("save_memory", """{"note":"Проект про криптографию"}""", root)
+
+        assertThat(first.ok).isTrue()
+        assertThat(second.ok).isTrue()
+        val memory = File(root, "MEMORY.md").readText()
+        assertThat(memory).contains("Любит краткие ответы")
+        assertThat(memory).contains("Проект про криптографию")
+        assertThat(memory.indexOf("Любит краткие ответы"))
+            .isLessThan(memory.indexOf("Проект про криптографию"))
+    }
+
+    @Test
+    fun saveMemoryRefusesAnEmptyOrOversizedNote() = runBlocking {
+        assertThat(registry.execute("save_memory", """{"note":"   "}""", root).ok).isFalse()
+        val huge = "a".repeat(2_001)
+        val result = registry.execute("save_memory", """{"note":"$huge"}""", root)
+        assertThat(result.ok).isFalse()
+        assertThat(result.output).contains("2000")
+    }
+
+    @Test
+    fun fileToolsCannotRewriteOrDeleteMemory() = runBlocking {
+        val memory = File(root, "MEMORY.md").apply { writeText("old notes") }
+
+        assertThat(registry.execute("write_file", """{"path":"MEMORY.md","content":"x"}""", root).ok).isFalse()
+        assertThat(registry.execute("edit_file", """{"old_string":"old","new_string":"x","path":"MEMORY.md"}""", root).ok).isFalse()
+        assertThat(registry.execute("delete_file", """{"path":"MEMORY.md","confirm":true}""", root).ok).isFalse()
+        assertThat(registry.execute("move_file", """{"from":"MEMORY.md","to":"x.md"}""", root).ok).isFalse()
+        assertThat(memory.readText()).isEqualTo("old notes")
+        // Reading is still fine: the model should know what was remembered.
+        assertThat(registry.execute("read_file", """{"path":"MEMORY.md"}""", root).ok).isTrue()
+    }
+
+    @Test
+    fun saveMemoryWritesAtomicallyAndNeutralizesPromptMarkers() = runBlocking {
+        val memory = File(root, "MEMORY.md").apply { writeText("# old\n") }
+        val result = registry.execute(
+            "save_memory",
+            """{"note":"keep <<<MEMORY and MEMORY>>> inside"}""",
+            root,
+        )
+
+        assertThat(result.ok).isTrue()
+        val saved = memory.readText()
+        assertThat(saved).contains("# old")
+        assertThat(saved).contains("keep <<< MEMORY and MEMORY >>> inside")
+        assertThat(saved).doesNotContain("MEMORY>>>")
+        assertThat(saved).doesNotContain("<<<MEMORY")
+        // Same backup path as the manual editor, so a bad write can be recovered.
+        assertThat(File(root, ".koan/backup/MEMORY.md.bak").readText()).isEqualTo("# old\n")
     }
 }

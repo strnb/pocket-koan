@@ -415,12 +415,14 @@ fun rememberSessionTransfer(
                         )
                         project = created
                         val root = container.projectDir(created)
+                        val rootPrefix = root.canonicalPath + File.separator
                         withContext(Dispatchers.IO) {
                             result.archive.files.forEach { (path, bytes) ->
                                 val target = File(root, path)
                                 // The archive codec already refused traversal; the canonical
-                                // check here is the second lock on the same door.
-                                if (target.canonicalPath.startsWith(root.canonicalPath)) {
+                                // check here is the second lock on the same door. The trailing
+                                // separator stops a sibling folder like projects/foo2 passing.
+                                if (target.canonicalPath.startsWith(rootPrefix)) {
                                     target.parentFile?.mkdirs()
                                     target.writeBytes(bytes)
                                 } else {

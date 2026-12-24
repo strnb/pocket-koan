@@ -7,7 +7,10 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
@@ -85,7 +88,6 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
 import app.pocketkoan.AppContainer
 import app.pocketkoan.R
-import app.pocketkoan.agent.AgentMode
 import app.pocketkoan.agent.InteractionMode
 import app.pocketkoan.agent.RunFailure
 import app.pocketkoan.agent.ToolRun
@@ -129,7 +131,6 @@ import app.pocketkoan.ui.files.FilePreviewDialog
 import app.pocketkoan.ui.files.SaveOutcome
 import app.pocketkoan.ui.files.rememberSaveToPhone
 import app.pocketkoan.ui.photos.PhotoPickerScreen
-import app.pocketkoan.ui.rememberMarkwon
 import app.pocketkoan.ui.animationsEnabled
 import app.pocketkoan.ui.viewModelFactoryFor
 import java.io.File
@@ -159,7 +160,6 @@ fun ChatScreen(
     val messages by vm.messages.collectAsState(initial = emptyList())
     val run by vm.run.collectAsState()
     val queued by vm.queued.collectAsState()
-    val markwon = rememberMarkwon()
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
@@ -190,6 +190,9 @@ fun ChatScreen(
     var showSkills by remember { mutableStateOf(false) }
     var showMemory by remember { mutableStateOf(false) }
     var showSearch by remember { mutableStateOf(false) }
+    // AGENTS.md editor, opened from the chat info sheet: the model can only read the rules.
+    var showRulesEditor by remember { mutableStateOf(false) }
+    var rulesDraft by remember { mutableStateOf("") }
     // Recomputed when the sheet closes or the chat changes, so the badge is honest.
     var memoryReload by remember { mutableStateOf(0) }
     var projectRoot by remember(projectId) { mutableStateOf<File?>(null) }
@@ -215,13 +218,15 @@ fun ChatScreen(
     }
     var editingId by remember { mutableStateOf<String?>(null) }
     var editingText by remember { mutableStateOf("") }
+    // Set when an edit is confirmed while an answer is still running: the dialog asks
+    // whether to stop the run (which clears the queue) before the edit is applied.
+    var confirmStopEdit by remember { mutableStateOf<Pair<String, String>?>(null) }
     // Only the newest answer offers "retry"; older ones would confuse the history.
     val lastAssistantId = messages.lastOrNull { it.role == "assistant" }?.id
     var cameraTarget by remember { mutableStateOf<app.pocketkoan.files.CameraTarget?>(null) }
     // The system camera can recreate the activity; the path survives, so the photo is not
     // dropped and the temp file is not leaked.
     var cameraPath by rememberSaveable { mutableStateOf<String?>(null) }
-    var mode by remember { mutableStateOf(container.settings.agentMode) }
     var interaction by remember { mutableStateOf(container.settings.interactionMode) }
     // Provided by MainActivity from the saved setting, so flipping "extra animations"
     // applies to the chat immediately and system animator scale is read live.
@@ -230,55 +235,43 @@ fun ChatScreen(
     var projectRules by remember(projectId) { mutableStateOf<String?>(null) }
     var ocrText by remember { mutableStateOf<String?>(null) }
     var visionChoice by remember { mutableStateOf<app.pocketkoan.ui.chat.VisionChoice?>(null) }
-    // A capture waiting for the crop screen; null when the editor is not open.
-    var editingShot by remember { mutableStateOf<File?>(null) }
+    // A capture waiting for the crop screen, as a path: rememberSaveable keeps the editor
+    // open across a rotation instead of dropping the shot when the activity is recreated.
+    var editingShotPath by rememberSaveable { mutableStateOf<String?>(null) }
 
     val cameraStore = remember { app.pocketkoan.files.CameraStore(context) }
-    /** Copies a capture (or an edited copy) into the project and stages it. */
-    fun importCapture(target: app.pocketkoan.files.CameraTarget, projectIdForImport: String) {
-        scope.launch {
-            val root = container.projectDirById(projectIdForImport)
-            val added = withContext(Dispatchers.IO) {
-                runCatching { container.attachments.import(target.uri, root) }.getOrNull()
-            }
-            // The original is kept only when the user asked for it; otherwise the temp copy
-            // goes as soon as it is imported.
-            if (!container.settings.keepCameraOriginal) cameraStore.discard(target)
-            if (added == null) {
-                Toast.makeText(
-                    context,
-                    context.getString(R.string.camera_failed),
-                    Toast.LENGTH_LONG,
-                ).show()
-            } else if (!vm.addAttachment(added)) {
-                Toast.makeText(
-                    context,
-                    context.getString(R.string.attachment_limit_reached, 1),
-                    Toast.LENGTH_LONG,
-                ).show()
-            }
-        }
-    }
+    // Imports run inside the ViewModel (see vm.importCapture): rotation right after
+    // "Apply" or a late project load no longer loses the shot. The screen only reports
+    // failures from vm.captureError below.
     val cameraLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.TakePicture(),
     ) { saved ->
         val target = cameraTarget ?: cameraPath?.let(cameraStore::restore)
         cameraTarget = null
         cameraPath = null
-        val currentProject = projectId
-        if (!saved || target == null || currentProject == null) {
-            // A cancelled shot is not a failure; the temp file must still go, or it sits in
-            // the cache forever.
+        // Only a cancelled/failed shot discards here. A valid capture is imported by the
+        // ViewModel, which resolves the project from the session itself: the screen's
+        // projectId may still be null right after an activity recreation.
+        if (!saved || target == null) {
             target?.let(cameraStore::discard)
             return@rememberLauncherForActivityResult
         }
-        if (container.settings.openEditorAfterCamera) {
-            // Crop, rotate and mirror before it becomes an attachment. Cancelling here asks
-            // whether to keep the shot or drop it.
-            editingShot = target.file
-        } else {
-            importCapture(target, currentProject)
+        // Crop, rotate and mirror before it becomes an attachment. Cancelling here asks
+        // whether to keep the shot or drop it.
+        editingShotPath = target.file.absolutePath
+    }
+
+    // Import failures used to be swallowed; show them next to the composer and as a toast.
+    LaunchedEffect(vm.captureError) {
+        val error = vm.captureError ?: return@LaunchedEffect
+        val message = when (error) {
+            ChatViewModel.CaptureError.IMPORT_FAILED -> context.getString(R.string.camera_failed)
+            ChatViewModel.CaptureError.LIMIT_REACHED ->
+                context.getString(R.string.attachment_limit_reached, 1)
         }
+        attachmentError = message
+        Toast.makeText(context, message, Toast.LENGTH_LONG).show()
+        vm.consumeCaptureError()
     }
 
 
@@ -357,12 +350,57 @@ fun ChatScreen(
         }
     }
 
-    val visible = messages.filter { message ->
-        when (message.role) {
-            "user" -> true
-            "assistant" -> message.content.isNotBlank()
-            "tool" -> true
-            else -> false
+    // Optimistic edit: the user's bubble shows the new text the instant the edit dialog
+    // closes, before Room emits the rewritten row. The model's new run reads the same
+    // committed text from the database.
+    val pendingEdit = vm.pendingEdit
+    val visible = remember(messages, pendingEdit) {
+        messages.filter { message ->
+            when (message.role) {
+                "user" -> true
+                "assistant" -> message.content.isNotBlank()
+                "tool" -> true
+                else -> false
+            }
+        }.map { message ->
+            if (pendingEdit != null && message.id == pendingEdit.first) {
+                message.copy(content = pendingEdit.second)
+            } else {
+                message
+            }
+        }
+    }
+    // A question that arrives while the chat is open pops in; history shown on open and
+    // on scroll does not animate. Only the newest fresh user row is flagged.
+    val knownUserIds = remember { mutableSetOf<String>() }
+    var appearedUserId by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(visible) {
+        val userIds = visible.filter { it.role == "user" }.map { it.id }
+        if (knownUserIds.isNotEmpty()) {
+            userIds.lastOrNull { it !in knownUserIds }?.let { appearedUserId = it }
+        }
+        knownUserIds += userIds
+    }
+    // Edit failures used to be invisible; a toast tells the user the text was not saved.
+    LaunchedEffect(vm.editError) {
+        if (vm.editError) {
+            Toast.makeText(
+                context,
+                context.getString(R.string.chat_edit_failed),
+                Toast.LENGTH_LONG,
+            ).show()
+            vm.consumeEditError()
+        }
+    }
+    // Retry / edit-resend refused because another chat is still answering.
+    LaunchedEffect(vm.retryBlocked) {
+        if (vm.retryBlocked) {
+            Toast.makeText(
+                context,
+                context.getString(R.string.chat_retry_busy),
+                Toast.LENGTH_SHORT,
+            ).show()
+            vm.consumeRetryBlocked()
         }
     }
     // Tool arguments live in the assistant message that requested them, so the
@@ -501,8 +539,17 @@ fun ChatScreen(
         }
         if (index >= 0) {
             listState.scrollToItem(index)
-            pendingScroll = null
+        } else if (messages.isNotEmpty()) {
+            // The found message is older than the loaded window (or no longer shown): say
+            // so and clear the destination. Leaving it set used to switch auto-follow off
+            // for the rest of the visit.
+            Toast.makeText(
+                context,
+                context.getString(R.string.search_message_not_loaded),
+                Toast.LENGTH_SHORT,
+            ).show()
         }
+        pendingScroll = null
     }
 
     // Follow the tail until the reader deliberately scrolls back into history; then stop
@@ -595,7 +642,9 @@ fun ChatScreen(
                 isOpen = drawerState.isOpen,
                 onDeleteSelected = { ids ->
                     scope.launch {
-                        ids.forEach { id -> container.sessions.delete(id); container.settings.forgetChat(id) }
+                        // Stop any run of the deleted chats before their rows go away.
+                ids.forEach { id -> container.runs.stop(id) }
+                ids.forEach { id -> container.sessions.delete(id); container.settings.forgetChat(id) }
                         if (sessionId in ids) {
                             drawerState.close()
                             onBack()
@@ -662,35 +711,43 @@ fun ChatScreen(
                     itemsIndexed(feed, key = { index, row -> rowKey(row, index) }) { _, row ->
                         Box(if (animationsAllowed) Modifier.animateItem() else Modifier) {
                             when (row) {
-                                is FeedRow.Message -> MessageBubble(
-                                    message = row.message,
-                                    markwon = markwon,
-                                    toolArgs = row.toolArgs,
-                                    projectRoot = projectRoot,
-                                    onSaveFile = saveFile,
-                                    onPreviewFile = { file, path -> preview = file to path },
-                                    onCopy = {
-                                        clipboard.setText(AnnotatedString(row.message.content))
-                                        copied = true
+                                is FeedRow.Message -> AppearOnce(
+                                    enabled = animationsAllowed &&
+                                        row.message.role == "user" &&
+                                        row.message.id == appearedUserId,
+                                    onShown = {
+                                        if (appearedUserId == row.message.id) appearedUserId = null
                                     },
-                                    onEdit = if (row.message.role == "user") {
-                                        {
-                                            editingId = row.message.id
-                                            editingText = row.message.content
-                                        }
-                                    } else {
-                                        null
-                                    },
-                                    onRetry = if (
-                                        row.message.role == "assistant" &&
-                                        row.message.id == lastAssistantId &&
-                                        !run.running
-                                    ) {
-                                        { vm.retryLastAnswer(mode, projectRules, interaction) }
-                                    } else {
-                                        null
-                                    },
-                                )
+                                ) {
+                                    MessageBubble(
+                                        message = row.message,
+                                                            toolArgs = row.toolArgs,
+                                        projectRoot = projectRoot,
+                                        onSaveFile = saveFile,
+                                        onPreviewFile = { file, path -> preview = file to path },
+                                        onCopy = {
+                                            clipboard.setText(AnnotatedString(row.message.content))
+                                            copied = true
+                                        },
+                                        onEdit = if (row.message.role == "user") {
+                                            {
+                                                editingId = row.message.id
+                                                editingText = row.message.content
+                                            }
+                                        } else {
+                                            null
+                                        },
+                                        onRetry = if (
+                                            row.message.role == "assistant" &&
+                                            row.message.id == lastAssistantId &&
+                                            !run.running
+                                        ) {
+                                            { vm.retryLastAnswer(rules = projectRules, interaction = interaction) }
+                                        } else {
+                                            null
+                                        },
+                                    )
+                                }
                                 is FeedRow.Tools -> ToolRunCard(
                                     calls = row.calls,
                                     projectId = projectId,
@@ -706,7 +763,7 @@ fun ChatScreen(
                     }
                     if (run.streaming.isNotEmpty()) {
                         item(key = "streaming") {
-                            StreamingAnswer(run.streaming, markwon)
+                            StreamingAnswer(run.streaming)
                         }
                     }
                     // The status row lives inside the list, so it can never be pushed off
@@ -717,24 +774,26 @@ fun ChatScreen(
                                 startedAt = run.startedAt,
                                 stepLabel = run.stepLabel,
                                 progressLine = run.progressLine,
+                                step = run.step,
+                                stepLimit = run.stepLimit,
                             )
                         }
                     }
                     run.error?.let { error ->
                         item(key = "error") {
-                            ErrorCard(error = error, running = run.running, onRetry = { vm.retry(mode, projectRules, interaction) })
+                            ErrorCard(error = error, running = run.running, onRetry = { vm.retry(rules = projectRules, interaction = interaction) })
                         }
                     }
                     // A stored question with no answer and no live run means the process
                     // died mid-turn. Saying so is better than a chat that just stops.
                     if (interrupted) {
                         item(key = "interrupted") {
-                            InterruptedRow(onRetry = { vm.retry(mode, projectRules, interaction) })
+                            InterruptedRow(onRetry = { vm.retry(rules = projectRules, interaction = interaction) })
                         }
                     }
                     if (stopped) {
                         item(key = "stopped") {
-                            StoppedRow(onRetry = { vm.retry(mode, projectRules, interaction) })
+                            StoppedRow(onRetry = { vm.retry(rules = projectRules, interaction = interaction) })
                         }
                     }
                 }
@@ -854,14 +913,9 @@ fun ChatScreen(
         SelectorsRow(
             model = model,
             interaction = interaction,
-            agentMode = mode,
             onInteractionChange = {
                 interaction = it
                 container.settings.interactionMode = it
-            },
-            onAgentModeChange = {
-                mode = it
-                container.settings.agentMode = it
             },
             onOpenModels = onOpenModels,
             animate = animationsAllowed,
@@ -933,7 +987,7 @@ fun ChatScreen(
                 val info = container.cachedModels()?.firstOrNull { it.id == model }
                 when {
                     !hasImages || info?.supportsImages == true -> {
-                        if (vm.send(mode = mode, rules = projectRules, interaction = interaction)) attachmentError = null
+                        if (vm.send(rules = projectRules, interaction = interaction)) attachmentError = null
                     }
                     info == null -> visionChoice = app.pocketkoan.ui.chat.VisionChoice.Unknown
                     else -> visionChoice = app.pocketkoan.ui.chat.VisionChoice.Unsupported
@@ -1020,6 +1074,23 @@ fun ChatScreen(
             modelName = model.ifBlank { null },
             pinned = pinned,
             rulesActive = !projectRules.isNullOrBlank(),
+            onEditRules = {
+                // Load the whole file when opening, not the trimmed prompt snapshot.
+                scope.launch {
+                    val pid = projectId
+                    rulesDraft = withContext(Dispatchers.IO) {
+                        val dir = pid?.let { container.projectDirById(it) }
+                        val file = dir?.let { File(it, app.pocketkoan.data.ProjectRules.FILE_NAME) }
+                        if (file?.isFile == true) {
+                            runCatching { file.readText(Charsets.UTF_8) }.getOrDefault("")
+                        } else {
+                            ""
+                        }
+                    }
+                    showInfo = false
+                    showRulesEditor = true
+                }
+            },
             effort = effort,
             effortOptions = container.cachedModels()
                 ?.firstOrNull { it.id == model }
@@ -1064,49 +1135,42 @@ fun ChatScreen(
             },
             onDelete = {
                 showInfo = false
+                // A deleted chat must not keep spending tokens: stop its run and queue first.
+                container.runs.stop(sessionId)
                 scope.launch {
                     container.sessions.delete(sessionId)
-                                container.settings.forgetChat(sessionId)
+                    container.settings.forgetChat(sessionId)
                     onBack()
                 }
             },
         )
     }
 
-    editingShot?.let { shot ->
-        app.pocketkoan.ui.photos.PhotoEditorScreen(
-            source = shot,
-            freshCapture = true,
-            onResult = { result ->
-                editingShot = null
-                val project = projectId ?: return@PhotoEditorScreen
-                when (result) {
-                    is app.pocketkoan.ui.photos.PhotoEditorResult.Edited -> {
-                        // The editor wrote a fresh, metadata-free copy; import that copy
-                        // and delete it afterwards, whatever the "keep original" switch says
-                        // (that switch is about the camera shot, not this temp file).
-                        val edited = cameraStore.restore(result.file.absolutePath)
-                        if (edited != null) {
-                            importCapture(edited, project)
-                            // The import copies the bytes; the temp edited file is no longer
-                            // needed once the copy is done, and importCapture runs async, so
-                            // schedule the delete after it.
-                            scope.launch {
-                                kotlinx.coroutines.delay(5_000)
-                                result.file.delete()
-                            }
+        val editingShotFile = editingShotPath?.let(::File)
+        if (editingShotFile != null && editingShotFile.exists()) {
+            app.pocketkoan.ui.photos.PhotoEditorScreen(
+                source = editingShotFile,
+                freshCapture = true,
+                onResult = { result ->
+                    editingShotPath = null
+                    when (result) {
+                        is app.pocketkoan.ui.photos.PhotoEditorResult.Edited -> {
+                            // The editor wrote a fresh, metadata-free copy in cache/camera.
+                            // The ViewModel attaches it first, then handles the original:
+                            // with "keep original shot" on, the original is attached next to
+                            // the edited copy; nothing is deleted until the import succeeded.
+                            vm.importEditedCapture(original = editingShotFile, edited = result.file)
+                        }
+                        app.pocketkoan.ui.photos.PhotoEditorResult.Original -> {
+                            vm.importCapture(editingShotFile)
+                        }
+                        app.pocketkoan.ui.photos.PhotoEditorResult.Deleted -> {
+                            runCatching { editingShotFile.delete() }
                         }
                     }
-                    app.pocketkoan.ui.photos.PhotoEditorResult.Original -> {
-                        cameraStore.restore(shot.absolutePath)?.let { importCapture(it, project) }
-                    }
-                    app.pocketkoan.ui.photos.PhotoEditorResult.Deleted -> {
-                        cameraStore.restore(shot.absolutePath)?.let(cameraStore::discard)
-                    }
-                }
-            },
-        )
-    }
+                },
+            )
+        }
 
     visionChoice?.let { choice ->
         app.pocketkoan.ui.chat.VisionDialog(
@@ -1157,7 +1221,7 @@ fun ChatScreen(
             onTryAnyway = if (choice == app.pocketkoan.ui.chat.VisionChoice.Unknown) {
                 {
                     visionChoice = null
-                    if (vm.send(mode = mode, rules = projectRules, forceVision = true, interaction = interaction)) attachmentError = null
+                    if (vm.send(rules = projectRules, forceVision = true, interaction = interaction)) attachmentError = null
                 }
             } else {
                 null
@@ -1279,8 +1343,25 @@ fun ChatScreen(
                 TextButton(
                     onClick = {
                         val text = editingText.trim()
-                        editingId = null
-                        if (text.isNotEmpty()) vm.editUserMessage(id, text, mode, projectRules, interaction)
+                        if (text.isEmpty()) return@TextButton
+                        val original = visible.firstOrNull { it.id == id }?.content.orEmpty()
+                        if (text == original) {
+                            // Nothing changed: keep the answer, just close the dialog.
+                            editingId = null
+                        } else if (run.running) {
+                            // An answer is live: ask before stopping it (Stop also clears the
+                            // queue) and never silently ignore the edit.
+                            editingId = null
+                            confirmStopEdit = id to text
+                        } else {
+                            editingId = null
+                            vm.editUserMessage(
+                                id,
+                                text,
+                                rules = projectRules,
+                                interaction = interaction,
+                            )
+                        }
                     },
                 ) {
                     Text(stringResource(R.string.chat_edit_send))
@@ -1288,6 +1369,93 @@ fun ChatScreen(
             },
             dismissButton = {
                 TextButton(onClick = { editingId = null }) {
+                    Text(stringResource(R.string.common_cancel))
+                }
+            },
+        )
+    }
+
+    confirmStopEdit?.let { (id, text) ->
+        AlertDialog(
+            onDismissRequest = { confirmStopEdit = null },
+            containerColor = MaterialTheme.colorScheme.background,
+            tonalElevation = 0.dp,
+            shape = RoundedCornerShape(16.dp),
+            title = { Text(stringResource(R.string.chat_edit_stop_title)) },
+            text = { Text(stringResource(R.string.chat_edit_stop_text)) },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        confirmStopEdit = null
+                        vm.stopAndEditUserMessage(
+                            id,
+                            text,
+                            rules = projectRules,
+                            interaction = interaction,
+                        )
+                    },
+                ) {
+                    Text(stringResource(R.string.chat_edit_stop_confirm))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmStopEdit = null }) {
+                    Text(stringResource(R.string.common_cancel))
+                }
+            },
+        )
+    }
+
+    if (showRulesEditor) {
+        // The rules are the user's own file: the agent may read AGENTS.md but never write
+        // it. This dialog is the one place the text changes; an empty text deletes it.
+        AlertDialog(
+            onDismissRequest = { showRulesEditor = false },
+            containerColor = MaterialTheme.colorScheme.background,
+            tonalElevation = 0.dp,
+            shape = RoundedCornerShape(16.dp),
+            title = { Text(stringResource(R.string.rules_editor_title)) },
+            text = {
+                Column {
+                    Text(
+                        text = stringResource(R.string.rules_editor_hint),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(bottom = 8.dp),
+                    )
+                    OutlinedTextField(
+                        value = rulesDraft,
+                        onValueChange = { rulesDraft = it },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 140.dp, max = 280.dp),
+                        placeholder = { Text(stringResource(R.string.rules_editor_placeholder)) },
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        val text = rulesDraft
+                        showRulesEditor = false
+                        val pid = projectId
+                        if (pid != null) {
+                            scope.launch {
+                                val saved = withContext(Dispatchers.IO) {
+                                    runCatching {
+                                        val dir = container.projectDirById(pid)
+                                        container.projectRules.write(dir, text)
+                                        container.projectRules.read(dir)
+                                    }.getOrNull()
+                                }
+                                if (saved != null || text.isBlank()) projectRules = saved
+                            }
+                        }
+                    },
+                ) { Text(stringResource(R.string.rules_editor_save)) }
+            },
+            dismissButton = {
+                TextButton(onClick = { showRulesEditor = false }) {
                     Text(stringResource(R.string.common_cancel))
                 }
             },
@@ -1416,22 +1584,18 @@ private suspend fun androidx.compose.foundation.lazy.LazyListState.scrollToEnd()
 }
 
 /**
- * The model chip and the mode capsules: the only selectors left in the chat.
+ * The model chip and the mode capsule: the only selectors left in the chat.
  *
- * Always one row: the model chip on the left takes what is left and ellipsizes, the mode
- * capsules stay on the right (Chat | Work, followed by the contextual Plan | Build while
- * in Work). Capsules are compact and never stretched across the row; if large fonts make
- * both too wide to share one line, the second one wraps to a right-aligned line under the
- * first while the chip keeps its column on the left. Plan/Build is shown only in Work:
- * there is no agent to plan or build in Chat.
+ * Always one row: the model chip on the left takes what is left and ellipsizes, the
+ * Chat | Work capsule stays on the right. The capsule is compact and never stretched
+ * across the row; if a very large font makes it too wide, it wraps right-aligned onto a
+ * second line while the chip keeps its column on the left.
  */
 @Composable
 private fun SelectorsRow(
     model: String,
     interaction: InteractionMode,
-    agentMode: AgentMode,
     onInteractionChange: (InteractionMode) -> Unit,
-    onAgentModeChange: (AgentMode) -> Unit,
     onOpenModels: () -> Unit,
     animate: Boolean,
 ) {
@@ -1460,9 +1624,7 @@ private fun SelectorsRow(
             }
             ModeDock(
                 interaction = interaction,
-                agentMode = agentMode,
                 onInteractionChange = onInteractionChange,
-                onAgentModeChange = onAgentModeChange,
                 animate = animate,
                 modifier = Modifier.widthIn(max = dockMaxWidth),
             )
@@ -1546,5 +1708,32 @@ private fun ErrorCard(error: RunFailure, running: Boolean, onRetry: () -> Unit) 
                 }
             }
         }
+    }
+}
+
+/**
+ * Plays a short pop-in for a freshly sent user message: fade, a small rise and a scale
+ * from 0.92. Only the new bubble is wrapped, so history and scrolling stay still. Motion
+ * respects [app.pocketkoan.ui.LocalAnimationsEnabled] via the caller's `enabled` flag.
+ * [onShown] fires once the pop finished, so the caller can drop the "fresh" flag: without
+ * it a lazy item scrolled out and back in replayed the animation.
+ */
+@Composable
+private fun AppearOnce(enabled: Boolean, onShown: () -> Unit = {}, content: @Composable () -> Unit) {
+    if (!enabled) {
+        content()
+        return
+    }
+    val state = remember { MutableTransitionState(false).apply { targetState = true } }
+    LaunchedEffect(state.isIdle) {
+        if (state.isIdle) onShown()
+    }
+    AnimatedVisibility(
+        visibleState = state,
+        enter = fadeIn(tween(220)) +
+            slideInVertically(tween(260)) { it / 3 } +
+            scaleIn(initialScale = 0.92f, animationSpec = tween(220)),
+    ) {
+        content()
     }
 }

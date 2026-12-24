@@ -96,6 +96,8 @@ class SearchRepository(private val dao: SearchDao) {
             JOIN sessions s ON s.id = m.sessionId
             JOIN projects p ON p.id = s.projectId
             WHERE messages_fts MATCH ?
+              -- Tool results and prompts are not messages the chat feed can scroll to.
+              AND m.role IN ('user', 'assistant')
               AND (? = '' OR m.sessionId = ?)
             ORDER BY m.createdAt DESC
             LIMIT ?
@@ -115,6 +117,7 @@ class SearchRepository(private val dao: SearchDao) {
             JOIN sessions s ON s.id = m.sessionId
             JOIN projects p ON p.id = s.projectId
             WHERE m.content LIKE ? ESCAPE '\'
+              AND m.role IN ('user', 'assistant')
               AND (? = '' OR m.sessionId = ?)
             ORDER BY m.createdAt DESC
             LIMIT ?

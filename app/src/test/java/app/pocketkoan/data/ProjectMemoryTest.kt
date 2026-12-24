@@ -96,11 +96,14 @@ class ProjectMemoryTest {
     }
 
     @Test
-    fun templateHasTheSectionsThePromptAsksFor() {
+    fun templateIsAPlainHeaderWithoutMandatedSections() {
         val template = ProjectMemory.template()
-        assertThat(template).contains("## What is done")
-        assertThat(template).contains("## What is next")
-        assertThat(template).contains("## Open questions")
+        assertThat(template).startsWith("# Project memory")
+        assertThat(template).contains("short dated notes")
+        // The old skeleton promised sections the prompt never asks for.
+        assertThat(template).doesNotContain("## What is done")
+        assertThat(template).doesNotContain("## What is next")
+        assertThat(template).doesNotContain("## Open questions")
     }
 
     @Test

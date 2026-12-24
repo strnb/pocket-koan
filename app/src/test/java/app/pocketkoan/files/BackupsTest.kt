@@ -326,4 +326,15 @@ class BackupsTest {
         assertThat(Backups.undoDeletesCreated(root, "missing.txt")).isFalse()
         assertThat(Backups.restoreOutcome(root, "missing.txt")).isEqualTo(RestoreOutcome.NOTHING)
     }
+
+    @Test
+    fun aFileTooLargeForASnapshotOffersNoUndoInsteadOfFailingLater() {
+        val file = File(root, "big.bin")
+        // Larger than the snapshot limit: no copy is kept, and undo must not be offered.
+        file.writeBytes(ByteArray(1024 * 1024 + 1))
+
+        assertThat(Backups.snapshot(root, file)).isNull()
+        assertThat(Backups.canRestore(root, "big.bin")).isFalse()
+        assertThat(Backups.snapshottedPaths(root)).doesNotContain("big.bin")
+    }
 }

@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="render_formula_failed">Не удалось отобразить формулу</string>
+    <string name="render_copy_formula">Копировать формулу</string>
+    <string name="render_copy_code">Копировать код</string>
+    <string name="render_code_copied">Код скопирован</string>
+</resources>

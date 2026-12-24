@@ -43,15 +43,28 @@ val READ_ONLY_TOOLS = setOf(
     "read_document",
 )
 
-/** Tools that change the project folder. */
+/** Tools that change the project folder. Python is a separate, explicit opt-in. */
 val WRITE_TOOLS = setOf(
     "write_file",
     "edit_file",
     "create_docx",
     "create_pdf",
-    "run_python",
     "copy_file",
+    MEMORY_TOOL,
 )
+
+/**
+ * Optional code execution, off by default. Python runs inside the app process with its
+ * privileges and is not a sandbox: it can reach app data and try to decrypt the API key.
+ * Offered only in Work at PROJECT or FULL when the user turned it on in Settings.
+ */
+const val PYTHON_TOOL = "run_python"
+
+/**
+ * The one tool that appends to the project's MEMORY.md. Offered only in Work, at PROJECT or
+ * FULL access, and only while memory is enabled for the chat; see ToolRegistry.saveMemory.
+ */
+const val MEMORY_TOOL = "save_memory"
 
 /** Tools that can destroy data; only [ToolAccess.FULL] offers them. */
 val DESTRUCTIVE_TOOLS = setOf("delete_file", "move_file")
@@ -67,38 +80,34 @@ fun allowedTools(access: ToolAccess): Set<String> = when (access) {
 }
 
 /**
- * Plan mode gets read-only tools only. It used to include `run_python`, but Python runs
- * in the app process with the project folder as its working directory: it could write
- * and delete files no matter what `ToolAccess` allowed, so a "plan" could quietly edit
- * the project. A plan that needs an exact computed number says so and leaves the
- * calculation to Build.
- */
-val PLAN_TOOLS: Set<String> = READ_ONLY_TOOLS
-
-/**
  * The single rule for whether a tool may be offered and executed.
  *
  * It is used twice on purpose: once to build the tool list sent to the model, and once
  * again when a call comes back. A model can name a tool it was never offered, so trusting
  * the list alone is not enough.
  *
- * Access levels describe the phone: files, Python, deletion. The network has its own
- * switch, so `fetch_url` and `web_search` are allowed whenever it is on, at any level —
- * they neither read nor write the device.
+ * Access levels describe the project: READ_ONLY browses, PROJECT edits and writes
+ * documents, FULL adds deleting and moving files. Python is never part of a level: it
+ * needs [pythonEnabled] and at least PROJECT access. The network has its own switch, so
+ * `fetch_url` and `web_search` are allowed whenever it is on, at any level — they neither
+ * read nor write the device.
  *
  * [InteractionMode.CHAT] has no tools at all: not reads, not Python, not the network. The
  * check comes first so that no access level or network switch can leak a tool into a chat.
+ * Work always uses the full agent; the access level alone decides which tools exist.
  */
 fun isToolPermitted(
     name: String,
     access: ToolAccess,
-    mode: AgentMode,
     networkEnabled: Boolean,
     interaction: InteractionMode = InteractionMode.WORK,
+    pythonEnabled: Boolean = false,
 ): Boolean {
     if (interaction == InteractionMode.CHAT) return false
+    // Python is never part of the access level: it needs the user's explicit switch too,
+    // and still cannot run on READ_ONLY (no writes, no code).
+    if (name == PYTHON_TOOL) return pythonEnabled && access != ToolAccess.READ_ONLY
     if (name in NETWORK_TOOLS) return networkEnabled
-    if (mode == AgentMode.PLAN && name !in PLAN_TOOLS) return false
     return name in allowedTools(access)
 }
 

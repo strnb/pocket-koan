@@ -30,6 +30,10 @@ fun WorkingRow(
     modifier: Modifier = Modifier,
     stepLabel: String? = null,
     progressLine: String? = null,
+    /** Current model step, 0 before the first one starts. */
+    step: Int = 0,
+    /** Step budget of this run; 0 when unlimited. */
+    stepLimit: Int = 0,
 ) {
     // A zero anchor (state from before the run recorded its start) would print 57 years;
     // fall back to the first composition instead.
@@ -62,6 +66,12 @@ fun WorkingRow(
                     stringResource(
                         R.string.chat_working,
                         stringResource(R.string.notif_running, stepLabel, clock),
+                    )
+                } else if (step > 0 && stepLimit > 0) {
+                    // Finite budget chosen in Settings: show how far along the run is.
+                    stringResource(
+                        R.string.chat_working,
+                        stringResource(R.string.chat_step_of, step, stepLimit) + " · " + clock,
                     )
                 } else {
                     stringResource(R.string.chat_working, clock)

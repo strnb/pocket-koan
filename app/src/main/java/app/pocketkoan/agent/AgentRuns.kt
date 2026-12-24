@@ -60,7 +60,8 @@ class AgentRuns(
     /** Restored queue heads that failed before their user row was stored; wait for a user action. */
     private val stalledQueues = mutableMapOf<String, Int>()
 
-    private var activeRuns = 0
+    /** Monotonic lease for RunService: a late FINISH of an old run cannot match a new one. */
+    private var nextRunToken = 1L
 
     /** One writer drains this in call order, so an older snapshot can never win a race. */
     private val persistRequests = Channel<PersistRequest>(Channel.UNLIMITED)
@@ -76,11 +77,14 @@ class AgentRuns(
                     queue.add(
                         text = turn.text,
                         attachments = turn.attachments,
-                        mode = turn.mode,
                         rules = turn.rules,
                         forceVision = turn.forceVision,
                         interaction = turn.interaction,
                         sentAt = turn.sentAt,
+                        stepLimit = turn.stepLimit,
+                        model = turn.model,
+                        networkEnabled = turn.networkEnabled,
+                        toolAccess = turn.toolAccess,
                     )
                     // The queue entry is durable, so its draft is spent. A crash between
                     // the queue write and the draft delete used to bring the sent text
@@ -103,9 +107,7 @@ class AgentRuns(
             // key or model leaves it queued instead of dropping it.
             if (restored.isNotEmpty()) {
                 scope.launch {
-                    restored.keys.forEach { sessionId ->
-                        synchronized(lock) { pumpLocked(sessionId) }
-                    }
+                    synchronized(lock) { pumpNextLocked() }
                 }
             }
         }
@@ -146,7 +148,7 @@ class AgentRuns(
      * as soon as the session can run; a still-missing key just leaves it queued.
      */
     fun resumeQueued(sessionId: String) {
-        synchronized(lock) { pumpLocked(sessionId, retryStalled = true) }
+        synchronized(lock) { pumpNextLocked(retryStalled = true) }
     }
 
     fun removeQueued(sessionId: String, id: Int) {
@@ -155,7 +157,7 @@ class AgentRuns(
             queue.remove(id)
             persistQueues()
             // A queue left waiting by a failed start resumes on this explicit change.
-            if (queue.size > 0) pumpLocked(sessionId, retryStalled = true)
+            if (queue.size > 0) pumpNextLocked(retryStalled = true)
         }
     }
 
@@ -163,30 +165,41 @@ class AgentRuns(
         states.getOrPut(sessionId) { MutableStateFlow(RunState()) }
     }
 
-    /** Caller must hold [lock]. A live job counts even while its final state is unwinding. */
-    private fun isBusyLocked(sessionId: String): Boolean =
-        mutableState(sessionId).value.running || jobs[sessionId]?.isActive == true
+    /**
+     * One model run at a time for the whole app: a single user on one phone cannot watch
+     * two answers at once, and two runs in one project would edit the same files and undo
+     * snapshots concurrently. Messages sent while any run is active wait in their chat's
+     * queue; [pumpNextLocked] starts the oldest waiting chat once the run ends.
+     *
+     * Caller must hold [lock]. A live job counts even while its final state is unwinding.
+     */
+    private fun isBusyLocked(): Boolean = jobs.isNotEmpty()
 
     /**
-     * Starts the oldest queued turn if this chat is idle. Caller must hold [lock], so a
-     * concurrent `send` either sees the new run or appends behind the head, never jumps it.
-     * Returns false when nothing was started; the head stays queued then.
+     * Starts the head of the first waiting chat if nothing is running anywhere. Caller
+     * must hold [lock]. The queue that was filled first goes first (insertion order of
+     * [queues]); a head whose start fails (missing key/model) stays queued. Returns true
+     * when a run was actually started.
      */
-    private fun pumpLocked(sessionId: String, retryStalled: Boolean = false): Boolean {
-        if (isBusyLocked(sessionId)) return false
-        val next = queue(sessionId).peek() ?: return false
-        if (!retryStalled && stalledQueues[sessionId] == next.id) return false
+    private fun pumpNextLocked(retryStalled: Boolean = false): Boolean {
+        if (isBusyLocked()) return false
+        // Oldest waiting message first, across all chats, by the time it was sent. The map
+        // itself is only in first-touch order because the UI asks for each chat's queue.
+        val (sessionId, next) = nextQueuedTurn(queues, stalledQueues, retryStalled) ?: return false
         if (retryStalled) stalledQueues.remove(sessionId)
         return startLocked(
             sessionId = sessionId,
             userText = next.text,
             attachments = next.attachments,
-            mode = next.mode,
+            stepLimit = next.stepLimit,
             rules = next.rules,
             forceVision = next.forceVision,
             interaction = next.interaction,
             queuedId = next.id,
             sentAt = next.sentAt,
+            model = next.model,
+            networkEnabled = next.networkEnabled,
+            toolAccess = next.toolAccess,
         )
     }
 
@@ -194,7 +207,6 @@ class AgentRuns(
         sessionId: String,
         text: String,
         attachments: List<Attachment> = emptyList(),
-        mode: AgentMode = AgentMode.BUILD,
         rules: String? = null,
         /** The user chose "try sending images anyway" on a model with unknown vision. */
         forceVision: Boolean = false,
@@ -214,6 +226,8 @@ class AgentRuns(
         interaction: InteractionMode = InteractionMode.WORK,
         /** Wall-clock Send time, kept with a queued copy to clear a surviving stale draft. */
         sentAt: Long = System.currentTimeMillis(),
+        /** Step budget chosen at send time; 0 means unlimited. Snapshotted with the turn. */
+        stepLimit: Int = settings.agentStepLimit,
     ): Boolean {
         val trimmed = text.trim()
         if (trimmed.isEmpty() && attachments.isEmpty()) return false
@@ -222,13 +236,21 @@ class AgentRuns(
             // A run in flight (or still unwinding), or an older turn already waiting after
             // a restore or failed start: append so the order stays FIFO. The check, the add
             // and the pump share the lock with finishRun, so nothing can jump the queue.
-            // The turn carries the mode, rules and vision choice it was typed under; it
-            // must not overwrite lastRunOptions, though: Retry still belongs to the run on
-            // screen, not to the message waiting behind it.
-            if (isBusyLocked(sessionId) || queue.size > 0) {
-                queue.add(trimmed, attachments, mode, rules, forceVision, interaction, sentAt)
+            // The turn carries the mode, rules, vision choice and step budget it was typed
+            // under; it must not overwrite lastRunOptions, though: Retry still belongs to
+            // the run on screen, not to the message waiting behind it.
+            if (isBusyLocked() || queues.values.any { it.peek() != null }) {
+                queue.add(
+                    trimmed, attachments, rules, forceVision, interaction, sentAt, stepLimit,
+                    // Choices made at send time travel with the queued turn: the question is
+                    // answered by the model that was selected then, with the network switch
+                    // and access level the user had given it.
+                    model = settings.model,
+                    networkEnabled = settings.networkToolsEnabled,
+                    toolAccess = settings.toolAccess,
+                )
                 persistQueues(onSaved = onQueued)
-                if (!isBusyLocked(sessionId)) pumpLocked(sessionId, retryStalled = true)
+                if (!isBusyLocked()) pumpNextLocked(retryStalled = true)
                 // The turn is queued (or already started by the pump above); the screen may
                 // clear. A failed start of the older head does not lose this new turn.
                 return true
@@ -239,12 +261,12 @@ class AgentRuns(
                 sessionId = sessionId,
                 userText = trimmed,
                 attachments = attachments,
-                mode = mode,
                 rules = rules,
                 forceVision = forceVision,
                 onStored = onStored,
                 interaction = interaction,
                 sentAt = sentAt,
+                stepLimit = stepLimit,
             )
         }
     }
@@ -258,23 +280,26 @@ class AgentRuns(
     /**
      * Re-runs the stored history. The user's last message is already in the database.
      *
-     * [choice] is the mode, rules and interaction currently shown on the screen: Retry and
-     * Edit must follow what the user sees now, not a stale snapshot of the previous run
-     * (which could give tools to a Chat or hide them in Work after switching). Without a
-     * choice, e.g. a shared text starting a run, the previous turn's options are reused.
+     * [choice] is the mode, rules and step limit currently shown on the screen: Retry and
+     * Edit must follow what the user sees now, not a stale snapshot of the previous run.
+     * Without a choice (a shared text starting a run) the current settings are used. The
+     * vision choice ("try sending images anyway") is part of the previous run and reused
+     * here, so a retry after an error still sends the photos the user agreed to send.
+     *
+     * Returns false when nothing could start: another chat is still answering, or a key,
+     * model or queued file is missing.
      */
-    fun retry(sessionId: String, choice: TurnChoice? = null) {
+    fun retry(sessionId: String, choice: TurnChoice? = null): Boolean {
         synchronized(lock) {
+            if (isBusyLocked()) return false
             val options = lastRunOptions[sessionId]
-            // Without an explicit choice (a shared text, or a caller that did not pass the
-            // composer state) the current settings win over a stale previous run: a
-            // stored-history run must never fall back to Work/Build behind a Chat label.
-            startLocked(
+            return startLocked(
                 sessionId = sessionId,
                 userText = null,
-                mode = choice?.mode ?: settings.agentMode,
                 rules = if (choice != null) choice.rules else options?.rules,
                 interaction = choice?.interaction ?: settings.interactionMode,
+                stepLimit = choice?.stepLimit ?: options?.stepLimit ?: settings.agentStepLimit,
+                forceVision = options?.forceVision ?: false,
             )
         }
     }
@@ -316,28 +341,40 @@ class AgentRuns(
         sessionId: String,
         userText: String?,
         attachments: List<Attachment> = emptyList(),
-        mode: AgentMode = AgentMode.BUILD,
         rules: String? = null,
         forceVision: Boolean = false,
         onStored: (() -> Unit)? = null,
         queuedId: Int? = null,
         interaction: InteractionMode = InteractionMode.WORK,
         sentAt: Long = System.currentTimeMillis(),
+        stepLimit: Int = settings.agentStepLimit,
+        /** Model/network/access snapshots for a turn taken from the queue; null = current. */
+        model: String? = null,
+        networkEnabled: Boolean? = null,
+        toolAccess: ToolAccess? = null,
     ): Boolean {
-        if (isBusyLocked(sessionId)) {
-            // Racing with the end of a run: hold the text rather than lose it. A queued
-            // turn is already in the queue; it simply waits for the next pump.
+        if (isBusyLocked()) {
+            // Racing with the start of another run: hold the text rather than lose it. A
+            // queued turn is already in the queue; it simply waits for the next pump.
             if (userText != null && queuedId == null) {
                 queue(sessionId).add(
-                    userText, attachments, mode, rules, forceVision, interaction, sentAt,
+                    userText, attachments, rules, forceVision, interaction, sentAt, stepLimit,
+                    model = model ?: settings.model,
+                    networkEnabled = networkEnabled ?: settings.networkToolsEnabled,
+                    toolAccess = toolAccess ?: settings.toolAccess,
                 )
                 persistQueues()
             }
             return true
         }
-        val model = settings.model
+        val requestedModel: String? = model
+        val modelId: String = if (requestedModel != null && requestedModel.isNotBlank()) {
+            requestedModel
+        } else {
+            settings.model
+        }
         val state = mutableState(sessionId)
-        if (model.isBlank()) {
+        if (modelId.isBlank()) {
             state.value = RunState(error = RunFailure.Local(LocalReason.NO_MODEL), finished = true)
             return false
         }
@@ -351,26 +388,38 @@ class AgentRuns(
         }
 
         synchronized(lock) {
-            if (jobs[sessionId]?.isActive == true) {
-                // The previous turn is still unwinding; queue instead of dropping it.
+            if (isBusyLocked()) {
+                // Another run (possibly in another chat) started in the gap between the
+                // checks; queue instead of dropping the turn.
                 if (userText != null && queuedId == null) {
                     queue(sessionId).add(
-                        userText,
-                        attachments,
-                        mode,
-                        rules,
-                        forceVision,
-                        interaction,
-                        sentAt,
+                        userText, attachments, rules, forceVision, interaction, sentAt, stepLimit,
+                        model = model ?: settings.model,
+                        networkEnabled = networkEnabled ?: settings.networkToolsEnabled,
+                        toolAccess = toolAccess ?: settings.toolAccess,
                     )
                     persistQueues()
                 }
                 return true
             }
-            // Only a turn that really starts defines what Retry will replay.
-            lastRunOptions[sessionId] = RunOptions(mode, rules, interaction)
-            state.value = RunState(running = true, startedAt = System.currentTimeMillis())
-            activeRuns++
+            // Only a turn that really starts defines what Retry and Edit will replay.
+            lastRunOptions[sessionId] = RunOptions(rules, interaction, stepLimit, forceVision)
+            state.value = RunState(
+                running = true,
+                startedAt = System.currentTimeMillis(),
+                stepLimit = stepLimit,
+            )
+            // The settings this run works with. A turn taken from the queue carries the
+            // snapshot from the moment the user pressed Send; a fresh turn uses the
+            // current settings. Later tightenings still apply live (see toolAccessNow and
+            // networkNow passed to AgentLoop), so revoking is immediate and granting is
+            // limited to the next message.
+            val runNetwork = networkEnabled ?: settings.networkToolsEnabled
+            val runAccess = toolAccess ?: settings.toolAccess
+            // Python is captured when the run starts; disabling it in Settings takes
+            // effect on the next step, enabling it only with a new run.
+            val runPython = settings.pythonEnabled
+            val runToken = nextRunToken++
             // The switch in Settings is the user's choice: honour it instead of always
             // starting a foreground service. Android 12+ throws if the app is in the
             // background, and an exception here would leave the chat stuck on "Working…"
@@ -381,6 +430,7 @@ class AgentRuns(
                         context,
                         context.getString(app.pocketkoan.R.string.chat_thinking),
                         sessionId,
+                        runToken,
                     )
                 }
             }
@@ -416,9 +466,11 @@ class AgentRuns(
                     projects.touch(project.id)
 
                     // The memory switch is checked here, not at send time: turning it off
-                    // must take effect on the very next answer.
+                    // takes effect on the very next answer, and the same flag decides
+                    // whether the save_memory tool is offered to the model.
+                    val memoryOn = settings.isMemoryOn(sessionId)
                     val memory = withContext(Dispatchers.IO) {
-                        ProjectMemory.read(root, settings.isMemoryOn(sessionId))
+                        ProjectMemory.read(root, memoryOn)
                     }
                     val memoryUpdated = withContext(Dispatchers.IO) {
                         ProjectMemory.file(root)
@@ -431,7 +483,7 @@ class AgentRuns(
 
                     // The message stores only what the user sees; attachments are a
                     // reference list, and the wire text is rebuilt per model.
-                    val supportsImages = forceVision || modelSupportsImages(model)
+                    val supportsImages = forceVision || modelSupportsImages(modelId)
                     val stored = app.pocketkoan.files.StoredAttachments.fromAttachments(attachments)
                     if (userText != null) {
                         sessions.addUserMessage(
@@ -451,14 +503,13 @@ class AgentRuns(
                         sessionId = sessionId,
                         projectRoot = root,
                         apiKey = apiKey,
-                        model = model,
-                        modelInfo = modelInfo(model),
-                        contextTokens = contextTokens(model),
-                        reasoningEffort = settings.reasoningEffort(model),
-                        networkToolsEnabled = settings.networkToolsEnabled,
-                        imageMaxSide = settings.imageMaxSide,
-                        imageQuality = settings.imageQuality,
-                        mode = mode,
+                        model = modelId,
+                        modelInfo = modelInfo(modelId),
+                        contextTokens = contextTokens(modelId),
+                        reasoningEffort = settings.reasoningEffort(modelId),
+                        networkToolsEnabled = runNetwork,
+                        imageMaxSide = app.pocketkoan.files.AttachmentPolicy.IMAGE_MAX_SIDE,
+                        imageQuality = app.pocketkoan.files.AttachmentPolicy.IMAGE_QUALITY,
                         projectRules = rules,
                         attachmentNotes = { list ->
                             buildAttachmentNotes(list, root, supportsImages, interaction)
@@ -468,15 +519,23 @@ class AgentRuns(
                         memory = memory?.let { it as? Memory.Text }?.body,
                         memoryTruncated = (memory as? Memory.Text)?.truncated == true,
                         memoryUpdated = memoryUpdated,
-                        toolAccess = settings.toolAccess,
+                        toolAccess = runAccess,
                         interaction = interaction,
                         forceVision = forceVision,
+                        maxSteps = stepLimit,
+                        memoryEnabled = memoryOn,
+                        // Restrictions apply immediately: lowering the access level or turning
+                        // the network off mid-run removes those tools at the very next step.
+                        toolAccessNow = { minOf(runAccess, settings.toolAccess) },
+                        networkNow = { settings.networkToolsEnabled },
+                        pythonNow = { runPython && settings.pythonEnabled },
                     ).collect { event ->
                         when (event) {
                             // A new model step has no tool yet: fall back to the step number
                             // instead of leaving the previous tool in the notification.
                             is AgentEvent.StepStarted -> state.value = state.value.copy(
                                 step = event.step,
+                                stepLimit = event.maxSteps,
                                 stepLabel = null,
                                 progressLine = null,
                             )
@@ -582,7 +641,7 @@ class AgentRuns(
                 // from events whether the final answer made it to the database.
             }
             jobs[sessionId] = job
-            job.invokeOnCompletion { finishRun(sessionId, job) }
+            job.invokeOnCompletion { finishRun(sessionId, job, runToken) }
         }
         return true
     }
@@ -596,9 +655,9 @@ class AgentRuns(
      * and would keep listening to a dead flow; removing the entry is what made every run
      * after the first look like a fresh, never-started chat.
      */
-    private fun finishRun(sessionId: String, job: Job) {
+    private fun finishRun(sessionId: String, job: Job, runToken: Long) {
+        var nextStarted = false
         synchronized(lock) {
-            activeRuns = (activeRuns - 1).coerceAtLeast(0)
             val wasStopped = stopRequested.remove(sessionId)
             if (jobs[sessionId] === job) {
                 jobs.remove(sessionId)
@@ -610,6 +669,7 @@ class AgentRuns(
                     tools = emptyList(),
                     startedAt = 0L,
                     step = 0,
+                    stepLimit = 0,
                     stepLabel = null,
                     progressLine = null,
                     finished = true,
@@ -622,15 +682,16 @@ class AgentRuns(
                 // message typed in this exact moment is either already queued behind the
                 // head or starts as the new head; it can neither jump nor duplicate it.
                 // A missing key/model or a pre-commit failure leaves the head queued.
-                pumpLocked(sessionId)
+                nextStarted = pumpNextLocked()
             }
             persistQueues()
         }
-        // Every finished chat reports to RunService: it checks this session's start
-        // time for a completion notification and keeps the service up while other
-        // sessions still run. Sending only when the last run ended lost the earlier
-        // chat's notification when two chats ran at once.
-        RunService.stop(context, sessionId)
+        // RunService tracks the one active run. When the next queued turn started above, a
+        // fresh START intent was already sent for it and replaces the session; sending
+        // FINISH for the old chat here used to stop the service under the new run. Only
+        // when nothing follows is the service told that the work is over. The token
+        // keeps this late FINISH from stopping a newer run started in the same chat.
+        if (!nextStarted) RunService.stop(context, sessionId, runToken)
     }
 
     /** A queued turn's user row is committed: it leaves the queue for good. */
@@ -728,20 +789,36 @@ class AgentRuns(
         return notes
     }
 
-    /** The mode, project rules and interaction a run was started with. */
+    /** Rules, interaction, step budget and vision choice of the last started run in a chat. */
     private data class RunOptions(
-        val mode: AgentMode,
         val rules: String?,
         val interaction: InteractionMode = InteractionMode.WORK,
+        val stepLimit: Int = AgentLoop.DEFAULT_MAX_STEPS,
+        val forceVision: Boolean = false,
     )
 }
 
 /**
+ * The head turn that should run next: the earliest send time across chats, skipping a
+ * head that already failed to start until [retryStalled] is true. Pure so the ordering
+ * can be unit-tested without Android.
+ */
+internal fun nextQueuedTurn(
+    queues: Map<String, TurnQueue>,
+    stalledQueues: Map<String, Int>,
+    retryStalled: Boolean = false,
+): Pair<String, QueuedTurn>? =
+    queues.entries
+        .mapNotNull { (sessionId, turnQueue) -> turnQueue.peek()?.let { sessionId to it } }
+        .filter { (sessionId, next) -> retryStalled || stalledQueues[sessionId] != next.id }
+        .minByOrNull { (_, next) -> next.sentAt.takeIf { it > 0 } ?: 0L }
+
+/**
  * What the composer currently shows. Passed to Retry and Edit so a re-run follows the
- * visible Chat/Work and Plan/Build selection instead of the previous run's options.
+ * visible Chat/Work selection, rules and step limit instead of the previous run's options.
  */
 data class TurnChoice(
-    val mode: AgentMode,
     val rules: String?,
     val interaction: InteractionMode,
+    val stepLimit: Int = AgentLoop.DEFAULT_MAX_STEPS,
 )

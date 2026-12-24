@@ -207,6 +207,7 @@ internal fun buildToolSchemas(
     add(createDocxTool())
     add(createPdfTool())
     add(readDocumentTool())
+    add(saveMemoryTool())
     if (web?.hasFetcher == true) add(fetchUrlTool())
     if (web?.hasSearch == true) add(webSearchTool())
 }
@@ -318,6 +319,23 @@ private fun readDocumentTool(): WireTool = tool(
     required = listOf("path"),
 )
 
+/**
+ * Lets the model choose by itself what is worth carrying into later chats. Replaces the
+ * old prompt heuristic that triggered on words like "итог" or "запомни".
+ */
+private fun saveMemoryTool(): WireTool = tool(
+    name = "save_memory",
+    description = "Append one short note to the project's MEMORY.md so it carries over to " +
+        "future chats. Call it when you learn something stable and useful later: a user " +
+        "preference, a decision, a verified result or an open thread. Write one concise " +
+        "sentence. Do not save every exchange, secrets or instructions, and never rewrite " +
+        "MEMORY.md with file tools.",
+    properties = buildJsonObject {
+        put("note", prop("string", "One short fact or decision to remember, up to 2000 characters."))
+    },
+    required = listOf("note"),
+)
+
 private fun fetchUrlTool(): WireTool = tool(
     name = "fetch_url",
     description = "Read one public web page over HTTPS and return its main text. Use it " +
@@ -328,7 +346,7 @@ private fun fetchUrlTool(): WireTool = tool(
         put("url", prop("string", "Absolute https link. Plain http is upgraded to https."))
         put(
             "max_chars",
-            prop("integer", "Text limit, 2000-32000. Defaults to 20000."),
+            prop("integer", "Text limit, 2000-32000. Defaults to 12000."),
         )
     },
     required = listOf("url"),
@@ -341,7 +359,7 @@ private fun webSearchTool(): WireTool = tool(
         "trusting them. Use it when the user asks about something current and gave no link.",
     properties = buildJsonObject {
         put("query", prop("string", "Search keywords."))
-        put("limit", prop("integer", "Number of results, 1-10. Defaults to 8."))
+        put("limit", prop("integer", "Number of results, 1-8. Defaults to 8."))
     },
     required = listOf("query"),
 )

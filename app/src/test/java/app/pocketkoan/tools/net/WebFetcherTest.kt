@@ -202,6 +202,92 @@ class WebFetcherTest {
         assertThat(outcome.error).isInstanceOf(FetchError.BlockedAddress::class.java)
     }
 
+    @Test
+    fun returnsJsonAsText() {
+        val json = """{"ok":true,"items":[1,2],"title":"Привет"}"""
+        server.enqueue(
+            MockResponse.Builder()
+                .code(200)
+                .addHeader("Content-Type", "application/json; charset=utf-8")
+                .body(json)
+                .build(),
+        )
+
+        val outcome = runBlocking { fetcher().fetch(baseUrl) }
+
+        assertThat(outcome.ok).isTrue()
+        assertThat(outcome.contentType).isEqualTo("application/json")
+        assertThat(outcome.title).isEmpty()
+        assertThat(outcome.text).isEqualTo(json)
+    }
+
+    @Test
+    fun returnsTextPlainAsText() {
+        server.enqueue(
+            MockResponse.Builder()
+                .code(200)
+                .addHeader("Content-Type", "text/plain; charset=utf-8")
+                .body("  plain text body  ")
+                .build(),
+        )
+
+        val outcome = runBlocking { fetcher().fetch(baseUrl) }
+
+        assertThat(outcome.ok).isTrue()
+        assertThat(outcome.contentType).isEqualTo("text/plain")
+        assertThat(outcome.text).isEqualTo("plain text body")
+    }
+
+    @Test
+    fun truncatesLongTextAndFlagsIt() {
+        server.enqueue(htmlResponse("<html><body><p>${"word ".repeat(500)}</p></body></html>"))
+
+        val outcome = runBlocking { fetcher().fetch(baseUrl, maxChars = 100) }
+
+        assertThat(outcome.ok).isTrue()
+        assertThat(outcome.truncated).isTrue()
+        assertThat(outcome.text).hasLength(100)
+    }
+
+    @Test
+    fun reportsJavaScriptOnlyPagesAsUnreadable() {
+        val scripts = "<script>" + "var x = 1;".repeat(600) + "</script>"
+        server.enqueue(
+            htmlResponse(
+                "<html><head><title>App</title>$scripts</head>" +
+                    "<body><div id=\"root\"></div></body></html>",
+            ),
+        )
+
+        val outcome = runBlocking { fetcher().fetch(baseUrl) }
+
+        assertThat(outcome.ok).isFalse()
+        val error = outcome.error
+        assertThat(error).isInstanceOf(FetchError.Unreadable::class.java)
+        val unreadable = error as FetchError.Unreadable
+        assertThat(unreadable.message).contains("JS-only")
+        assertThat(unreadable.message).contains("cannot be read as text")
+    }
+
+    @Test
+    fun reportsBotCheckPagesAsUnreadable() {
+        server.enqueue(
+            htmlResponse(
+                "<html><head><title>Just a moment...</title></head>" +
+                    "<body><div id=\"cf-challenge-running\">Checking your browser.</div></body></html>",
+            ),
+        )
+
+        val outcome = runBlocking { fetcher().fetch(baseUrl) }
+
+        assertThat(outcome.ok).isFalse()
+        val error = outcome.error
+        assertThat(error).isInstanceOf(FetchError.Unreadable::class.java)
+        val unreadable = error as FetchError.Unreadable
+        assertThat(unreadable.message).contains("bot check")
+        assertThat(unreadable.message).contains("cannot be read as text")
+    }
+
     private val baseUrl: String
         get() = server.url("/page").toString()
 

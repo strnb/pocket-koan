@@ -1,18 +1,19 @@
 package app.pocketkoan.tools.net
 
-import java.net.URLEncoder
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.jsoup.Jsoup
+import org.jsoup.nodes.Element
 import org.jsoup.parser.Parser
 
 /**
- * Bing's RSS output. It is not a documented API, so a failure is treated as "this
- * provider could not answer": an empty list lets the chain move on.
+ * Bing's RSS output. It is not a documented API, so a failure is reported as a
+ * [ProviderResult.Failure] and the chain moves on to the next provider.
  */
 class BingSearch(
     private val client: OkHttpClient = defaultClient(),
@@ -20,67 +21,119 @@ class BingSearch(
 
     override val name: String = "bing"
 
-    override suspend fun search(query: String, limit: Int): List<SearchResult> =
+    override suspend fun search(query: String, limit: Int): ProviderResult =
         withContext(Dispatchers.IO) {
-            if (limit <= 0) return@withContext emptyList()
+            if (limit <= 0) return@withContext ProviderResult.Success(emptyList())
+            val url = ENDPOINT.toHttpUrl().newBuilder()
+                .addQueryParameter("q", query)
+                .addQueryParameter("format", "rss")
+                .addQueryParameter("count", limit.coerceIn(1, 20).toString())
+                .build()
+            val request = Request.Builder()
+                .url(url)
+                .header("User-Agent", BROWSER_USER_AGENT)
+                .header("Accept", ACCEPT)
+                .header("Accept-Language", ACCEPT_LANGUAGE)
+                .get()
+                .build()
             try {
-                val encoded = URLEncoder.encode(query, "UTF-8")
-                val request = Request.Builder()
-                    .url("https://www.bing.com/search?q=$encoded&format=rss")
-                    .header("User-Agent", USER_AGENT)
-                    .header("Accept", ACCEPT)
-                    .get()
-                    .build()
-                client.newCall(request).execute().use { response ->
-                    if (response.isSuccessful) parse(response.body.string(), limit) else emptyList()
+                client.newCall(request).awaitResponse().use { response ->
+                    if (!response.isSuccessful) return@use searchHttpFailure(response.code)
+                    val body = response.body.string()
+                    val results = parse(body, limit)
+                    when {
+                        results.isNotEmpty() -> ProviderResult.Success(results)
+                        looksBlocked(body) -> ProviderResult.Failure("blocked by bot check or captcha page")
+                        else -> ProviderResult.Failure("no results")
+                    }
                 }
             } catch (e: CancellationException) {
                 throw e
-            } catch (_: Exception) {
-                emptyList()
+            } catch (e: Exception) {
+                searchExceptionFailure(e)
             }
         }
 
-    /** Pure parser, so the format is testable without network. */
+    /** Pure parser for both RSS (`item`) and Atom (`entry`) feeds, testable without network. */
     internal fun parse(xml: String, limit: Int): List<SearchResult> {
         if (xml.isBlank() || limit <= 0) return emptyList()
         return try {
             val document = Jsoup.parse(xml, "", Parser.xmlParser())
-            document.select("item").asSequence()
-                .mapNotNull { item ->
-                    val title = item.selectFirst("title")?.text()?.trim().orEmpty()
-                    val link = item.selectFirst("link")?.text()?.trim().orEmpty()
-                    if (title.isBlank() || !isHttp(link)) return@mapNotNull null
-                    SearchResult(
-                        title = title,
-                        url = link,
-                        snippet = clean(item.selectFirst("description")?.text().orEmpty()),
-                    )
-                }
-                .take(limit)
-                .toList()
+            val entries = document.getAllElements().filter {
+                val tag = it.tagName().substringAfterLast(':').lowercase()
+                tag == "item" || tag == "entry"
+            }
+            val results = entries.mapNotNull { entry ->
+                val title = cleanTitle(firstText(entry, "title"))
+                if (title.isEmpty()) return@mapNotNull null
+                val link = linkOf(entry)
+                val url = SearchUrls.resolve(link, baseUri = "https://www.bing.com/")
+                    ?: return@mapNotNull null
+                val snippet = cleanSnippet(firstText(entry, "description", "summary", "content"))
+                SearchResult(title = title, url = url, snippet = snippet)
+            }
+            SearchUrls.dedupe(results, limit)
         } catch (_: Exception) {
             emptyList()
         }
     }
 
-    private fun clean(text: String): String =
-        Jsoup.parse(text).text().replace(Regex("\\s+"), " ").trim()
+    private fun firstText(entry: Element, vararg localNames: String): String {
+        for (name in localNames) {
+            val found = entry.getAllElements().firstOrNull { element ->
+                element !== entry &&
+                    element.tagName().substringAfterLast(':').lowercase() == name
+            }
+            if (found != null) {
+                val text = found.text()
+                if (text.isNotBlank()) return text
+            }
+        }
+        return ""
+    }
 
-    private fun isHttp(url: String): Boolean =
-        url.startsWith("http://", ignoreCase = true) ||
-            url.startsWith("https://", ignoreCase = true)
+    private fun linkOf(entry: Element): String {
+        val links = entry.getAllElements().filter { element ->
+            element !== entry &&
+                element.tagName().substringAfterLast(':').lowercase() == "link"
+        }
+        // RSS: <link>https://...</link>
+        links.firstOrNull { it.text().isNotBlank() }?.text()?.trim()?.let { return it }
+        // Atom: <link rel="alternate" href="https://..."/>; skip self and enclosure links.
+        val withHref = links.filter { it.attr("href").isNotBlank() }
+        val alternate = withHref.firstOrNull {
+            val rel = it.attr("rel").trim().lowercase()
+            rel.isEmpty() || rel == "alternate"
+        } ?: withHref.firstOrNull {
+            val rel = it.attr("rel").trim().lowercase()
+            rel != "self" && rel != "enclosure"
+        }
+        return alternate?.attr("href")?.trim().orEmpty()
+    }
+
+    // XML title text is already decoded; parsing it as HTML again would eat literal tags.
+    private fun cleanTitle(text: String): String = HtmlText.collapseWhitespace(text)
+
+    // Feed descriptions carry raw HTML fragments (CDATA or escaped), so strip their markup.
+    private fun cleanSnippet(text: String): String = HtmlText.plain(text)
+
+    private fun looksBlocked(body: String): Boolean {
+        val lower = body.lowercase()
+        return lower.contains("captcha") ||
+            lower.contains("unusual traffic") ||
+            lower.contains("verify you are human") ||
+            lower.contains("bot detection")
+    }
 
     companion object {
-        private const val USER_AGENT =
-            "pocket-koan/0.1 (+https://github.com/strnb/pocket-koan)"
+        private const val ENDPOINT = "https://www.bing.com/search"
         private const val ACCEPT =
-            "application/rss+xml, application/xml;q=0.9, */*;q=0.1"
+            "application/rss+xml, application/xml;q=0.9, text/xml;q=0.8, */*;q=0.1"
 
         fun defaultClient(): OkHttpClient = OkHttpClient.Builder()
-            .connectTimeout(10, TimeUnit.SECONDS)
-            .readTimeout(15, TimeUnit.SECONDS)
-            .callTimeout(20, TimeUnit.SECONDS)
+            .connectTimeout(WebSearch.PROVIDER_CONNECT_TIMEOUT_S, TimeUnit.SECONDS)
+            .readTimeout(WebSearch.PROVIDER_READ_TIMEOUT_S, TimeUnit.SECONDS)
+            .callTimeout(WebSearch.PROVIDER_CALL_TIMEOUT_S, TimeUnit.SECONDS)
             .build()
     }
 }

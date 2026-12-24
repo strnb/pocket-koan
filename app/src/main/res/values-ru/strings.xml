@@ -148,7 +148,6 @@
     <string name="settings_license">Лицензия MIT. Не связан с OpenCode.</string>
     <string name="chat_attach">Прикрепить файлы</string>
     <string name="share_saving">Открываю присланный текст…</string>
-    <string name="share_project">Сохранено в %1$s</string>
     <string name="attachment_remove">Убрать %1$s</string>
     <string name="attachment_failed">Не удалось добавить %1$s</string>
     <string name="attachment_too_big">%1$s больше 20 МБ</string>
@@ -167,7 +166,7 @@
     <string name="settings_language">Язык</string>
     <string name="language_system">Системный</string>
     <string name="settings_background_runs">Продолжать в фоне</string>
-    <string name="settings_background_runs_hint">Ответ придёт, даже если выйти из приложения. Android показывает для этого тихое уведомление; без него запрос остановится при уходе в фон.</string>
+    <string name="settings_background_runs_hint">Если включено, тихое уведомление не даёт системе прервать ответ, когда вы уходите из приложения. Если выключено, foreground-сервис не запускается: ответ идёт, пока приложение открыто, но Android может прервать его в фоне.</string>
     <string name="settings_notifications_blocked">Уведомления запрещены в настройках Android, поэтому фоновая работа не покажет прогресс.</string>    <string name="chat_export">Экспорт чата</string>
     <string name="chat_export_done">Сохранено: %1$s</string>
     <string name="chat_import">Импорт чата</string>
@@ -282,12 +281,9 @@
     <string name="voice_permission">Для диктовки нужен доступ к микрофону. Разрешите его в настройках Android.</string>
     <string name="voice_unavailable">Речь не распознана. Проверьте, что диктовка работает на устройстве.</string>    <string name="mode_chat">Чат</string>
     <string name="mode_work">Работа</string>
-    <string name="mode_plan">План</string>
-    <string name="mode_build">Сборка</string>
     <string name="chat_info_rules_active">Правила проекта: AGENTS.md действует</string>
     <string name="queued_mode_chat">Чат</string>
-    <string name="queued_mode_plan">Работа · План</string>
-    <string name="queued_mode_build">Работа · Сборка</string>
+    <string name="queued_mode_work">Работа</string>
     <string name="queued_more">+%1$d ещё</string>
     <string name="chat_queue_remove">Убрать из очереди</string>
     <string name="chat_model_changed">Модель: %1$s</string>
@@ -302,7 +298,7 @@
     <string name="tool_access_project">Файлы проекта</string>
     <string name="tool_access_full">Полный доступ</string>
     <string name="tool_access_read_hint">Показывает список и читает файлы проекта, показывает сведения о картинках. Без записи и Python.</string>
-    <string name="tool_access_project_hint">Пишет и правит файлы внутри проекта, запускает Python, создаёт Word и PDF. Файлы вне проекта по-прежнему недоступны.</string>
+    <string name="tool_access_project_hint">Пишет и правит файлы внутри проекта, создаёт Word и PDF. Файлы вне проекта по-прежнему недоступны. Python — отдельный переключатель на вкладке «Чат», по умолчанию выключен.</string>
     <string name="tool_access_full_hint">Добавляет удаление и перемещение файлов внутри проекта. Единственный уровень, на котором можно потерять данные.</string>
     <string name="tool_access_work_only_hint">Действует в «Работе». В «Чате» инструментов нет: только ответы по знаниям модели и вложениям.</string>
     <string name="chat_run_interrupted">Ответ не сохранился: прогон остановился до ответа.</string>
@@ -343,7 +339,6 @@
     <string name="memory_changed">Файл изменился с момента открытия. Открой шторку заново, чтобы увидеть свежие заметки.</string>
 
     <string name="save_failed">Не удалось сохранить файл</string>
-    <string name="share_failed">Не удалось подготовить чат. Вернись назад и попробуй снова.</string>
 
     <string name="change_show">Изменения</string>
     <string name="change_title">Что изменилось</string>
@@ -411,13 +406,10 @@
     <string name="attachment_image_generic">Изображение</string>
     <string name="settings_tab_main">Основные</string>
     <string name="settings_tab_chat">Чат</string>
-    <string name="settings_tab_media">Медиа</string>
     <string name="settings_tab_files">Файлы</string>
     <string name="settings_tab_about">О приложении</string>
     <string name="settings_background">В фоне</string>
     <string name="settings_drafts">Черновики</string>
-    <string name="settings_draft_autosave">Сохранять черновики автоматически</string>
-    <string name="settings_draft_autosave_hint">Сохраняет неотправленный текст и вложения, когда вы выходите из чата или приложения. Если выключено, черновик пропадёт при закрытии чата.</string>
     <string name="settings_draft_clear">Удалить все черновики</string>
     <plurals name="draft_saved_count">
         <item quantity="one">%1$d черновик сохранён</item>
@@ -425,21 +417,6 @@
         <item quantity="many">%1$d черновиков сохранено</item>
         <item quantity="other">%1$d черновика сохранено</item>
     </plurals>
-    <string name="settings_images">Изображения</string>
-    <string name="settings_image_max_side">Длинная сторона при отправке, px</string>
-    <string name="settings_image_max_side_hint">Меньше изображение — меньше токенов и быстрее загрузка. 1536 — разумный баланс для документов и фото.</string>
-    <string name="settings_image_quality">Качество JPEG</string>
-    <string name="settings_image_quality_hint">Выше качество — больше деталей и токенов. 85 подходит для большинства фото.</string>
-    <string name="settings_camera">Камера</string>
-    <string name="settings_open_editor">Открывать редактор после камеры</string>
-    <string name="settings_open_editor_hint">Обрезать или повернуть снимок до вложения. Если выключено, фото отправляется как есть.</string>
-    <string name="settings_keep_original">Сохранять оригинал снимка</string>
-    <string name="settings_keep_original_hint">Сохраняет неотредактированное фото рядом с изменённой копией, чтобы можно было вернуться.</string>
-    <string name="settings_animations">Анимации</string>
-    <string name="settings_extra_animations">Дополнительные анимации</string>
-    <string name="settings_extra_animations_hint">Добавляет мягкие переходы. Системная настройка анимаций всё равно главнее.</string>
-    <string name="settings_files_sort">Сортировка файлов</string>
-    <string name="settings_files_sort_hint">Сортировка выбирается на экране файлов и запоминается здесь. Настройка общая для всех проектов.</string>
     <string name="files_sort_title">Сортировка и группировка</string>
     <string name="files_sort_by">Сортировать по</string>
     <string name="files_sort_name">Имя</string>
@@ -482,4 +459,29 @@
     <string name="camera_failed">Камера недоступна или снимок не сохранился.</string>
 
     <string name="attachment_limit_reached">%1$d файл(ов) не добавлены: в сообщении не больше 12 вложений.</string>
+    <string name="chat_step_of">Шаг %1$d из %2$d</string>
+    <string name="chat_edit_stop_title">Остановить ответ и отредактировать?</string>
+    <string name="chat_edit_stop_text">Текущий ответ будет остановлен, очередь очищена. Затем сообщение сохранится и уйдёт модели с новым текстом.</string>
+    <string name="chat_edit_stop_confirm">Остановить и отредактировать</string>
+    <string name="chat_edit_failed">Не удалось сохранить изменение сообщения. Ничего не изменено.</string>
+    <string name="settings_step_limit_title">Лимит шагов агента</string>
+    <string name="settings_step_limit_hint">Сколько шагов модель может сделать за один ответ. «Без ограничения» — пока не закончит, не ошибётся или вы не нажмёте «Стоп».</string>
+    <string name="settings_step_limit_unlimited">Без ограничения</string>
+    <string name="notif_done_generic">Ответ готов</string>
+    <string name="chat_retry_busy">В другом чате ещё идёт ответ. Дождитесь его окончания или сначала остановите.</string>
+    <string name="search_message_not_loaded">Это сообщение старше загруженной истории.</string>
+    <string name="chat_info_rules_add">Задать правила проекта (AGENTS.md)</string>
+    <string name="rules_editor_title">Правила проекта (AGENTS.md)</string>
+    <string name="rules_editor_hint">Правила, которым агент следует в каждом чате «Работа» этого проекта. Модель может их читать, но не менять. Оставьте поле пустым, чтобы удалить файл.</string>
+    <string name="rules_editor_placeholder">Например: отвечай кратко. Показывай каждый шаг доказательства. Используй метрические единицы.</string>
+    <string name="rules_editor_save">Сохранить</string>
+    <string name="share_confirm_title">Отправить в Pocket Koan?</string>
+    <string name="share_confirm_hint">Текст сохранится и уйдёт модели только после нажатия «Отправить» — в выбранном сейчас режиме.</string>
+    <string name="share_send">Отправить</string>
+    <string name="share_cancel">Отмена</string>
+    <string name="share_send_failed">Не удалось отправить. Проверьте, что выбран ключ API и модель.</string>
+    <string name="settings_python">Код Python</string>
+    <string name="settings_python_on">Python разрешён (небезопасно)</string>
+    <string name="settings_python_off">Python выключен</string>
+    <string name="settings_python_hint">Разрешает модели запускать Python (SymPy, mpmath) в «Работе». Код выполняется в процессе приложения, это не песочница: он может добраться до данных приложения и попытаться прочитать ключ API. Включайте только для кода, которому доверяете.</string>
 </resources>

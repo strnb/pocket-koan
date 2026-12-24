@@ -18,7 +18,7 @@ android {
         minSdk = 26
         targetSdk = 36
         versionCode = (System.getenv("POCKETKOAN_VERSION_CODE") ?: "1").toInt()
-        versionName = System.getenv("POCKETKOAN_VERSION_NAME") ?: "0.7.1"
+        versionName = System.getenv("POCKETKOAN_VERSION_NAME") ?: "0.8.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables { useSupportLibrary = true }
         // Release builds for a single ABI are much smaller: ./gradlew assembleRelease -Pabi=arm64-v8a
@@ -128,13 +128,11 @@ dependencies {
     implementation(libs.okhttp)
     implementation(libs.jsoup)
     implementation(libs.pdfbox.android)
+    implementation(libs.jlatexmath.android)
     implementation(libs.androidx.documentfile)
     implementation(libs.androidx.exifinterface)
     implementation(libs.mlkit.text.recognition)
 
-    implementation(libs.markwon.core)
-    implementation(libs.markwon.latex)
-    implementation(libs.markwon.tables)
 
     testImplementation(libs.junit)
     testImplementation(libs.truth)

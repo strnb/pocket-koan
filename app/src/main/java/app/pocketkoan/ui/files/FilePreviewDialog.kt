@@ -161,7 +161,6 @@ private fun MarkdownPreview(file: File) {
         Loading()
         return
     }
-    val markwon = app.pocketkoan.ui.rememberMarkwon()
     androidx.compose.foundation.layout.Box(
         modifier = Modifier
             .fillMaxSize()
@@ -170,7 +169,6 @@ private fun MarkdownPreview(file: File) {
     ) {
         app.pocketkoan.ui.MarkdownText(
             markdown = body,
-            markwon = markwon,
             modifier = Modifier.fillMaxWidth(),
         )
     }

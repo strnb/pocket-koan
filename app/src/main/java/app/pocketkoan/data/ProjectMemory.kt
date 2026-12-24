@@ -14,8 +14,8 @@ sealed interface Memory {
  * The project's long-term notes, one Markdown file per project.
  *
  * It is a normal project file, not a database: the user can open it, edit it, copy it
- * from a computer, or delete it. The agent reads it at the start of a run and appends
- * a short summary when the user asks for one.
+ * from a computer, or delete it. The agent reads it at the start of a run and, when it
+ * decides something is worth keeping, appends a short note through the save_memory tool.
  */
 object ProjectMemory {
 
@@ -65,6 +65,7 @@ object ProjectMemory {
      * the previous version is the only copy of the user's notes. Returns false only when
      * the new content did not reach the file; in that case the backup is put back.
      */
+    @Synchronized
     fun write(root: File, text: String, backupDir: File): Boolean = runCatching {
         root.mkdirs()
         val target = file(root)
@@ -87,17 +88,11 @@ object ProjectMemory {
         renamed
     }.getOrDefault(false)
 
-    /** A skeleton with the sections the prompt asks the agent to keep. */
+    /** Starter text for the memory editor: plain notes, newest at the bottom. */
     fun template(): String = """
         # Project memory
 
-        Notes carried into every chat in this project. Keep it short: five lines per entry,
-        newest at the bottom.
-
-        ## What is done
-
-        ## What is next
-
-        ## Open questions
+        Notes carried into every chat in this project. The agent adds short dated notes
+        when it decides something is worth keeping; you can edit them here.
     """.trimIndent() + "\n"
 }

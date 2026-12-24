@@ -167,25 +167,31 @@ fun MemorySheet(
                     TextButton(
                         onClick = {
                             scope.launch {
-                                // Another writer (the agent's edit_file, or a second window)
-                                // may have saved since this sheet opened; saving now would
-                                // overwrite it with a stale copy.
-                                val mtime = withContext(Dispatchers.IO) {
-                                    ProjectMemory.modifiedAt(root)
+                                // Check and write under the same lock the save_memory tool
+                                // uses, so neither a concurrent append nor a change since this
+                                // sheet opened can be overwritten by a stale copy.
+                                val outcome = withContext(Dispatchers.IO) {
+                                    synchronized(ProjectMemory) {
+                                        val mtime = ProjectMemory.modifiedAt(root)
+                                        if (full != null && mtime != openedMtime) {
+                                            null
+                                        } else {
+                                            ProjectMemory.write(
+                                                root,
+                                                draft,
+                                                File(root, ".koan/backup"),
+                                            )
+                                        }
+                                    }
                                 }
-                                if (full != null && mtime != openedMtime) {
-                                    changed = true
-                                    return@launch
-                                }
-                                val ok = withContext(Dispatchers.IO) {
-                                    ProjectMemory.write(root, draft, File(root, ".koan/backup"))
-                                }
-                                if (ok) {
-                                    editing = false
-                                    saved = true
-                                    load()
-                                } else {
-                                    failed = true
+                                when (outcome) {
+                                    null -> changed = true
+                                    true -> {
+                                        editing = false
+                                        saved = true
+                                        load()
+                                    }
+                                    else -> failed = true
                                 }
                             }
                         },

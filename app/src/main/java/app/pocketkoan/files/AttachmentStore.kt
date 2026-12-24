@@ -72,6 +72,54 @@ class AttachmentStore(private val context: Context) {
         )
     }
 
+    /**
+     * Copies a file that already lives in the app's own storage (a camera capture or the
+     * photo editor's result) straight into the project. Camera captures used to go through
+     * `content://` FileProvider URIs and any failure there was swallowed, so pressing Done
+     * in the editor could silently add nothing. Importing the [source] file directly does
+     * not depend on the provider, grants or on the temp file outliving the call.
+     */
+    suspend fun importFile(
+        source: File,
+        projectRoot: File,
+        displayName: String = source.name,
+        mime: String? = null,
+    ): Attachment = withContext(Dispatchers.IO) {
+        if (!source.isFile) error("Nothing to import: $displayName")
+        val resolvedMime = mime ?: MimeTypes.of(displayName)
+        val uploads = File(projectRoot, UPLOADS_DIR).apply { mkdirs() }
+        val safeName = ExportStore.sanitizeName(displayName)
+        val target = uniqueTarget(uploads, safeName)
+        var written = 0L
+        try {
+            source.inputStream().use { input ->
+                target.outputStream().use { output ->
+                    val buffer = ByteArray(64 * 1024)
+                    while (true) {
+                        val read = input.read(buffer)
+                        if (read <= 0) break
+                        written += read
+                        if (written > MAX_BYTES) {
+                            throw java.io.IOException(
+                                "$displayName is larger than ${MAX_BYTES / (1024 * 1024)} MB",
+                            )
+                        }
+                        output.write(buffer, 0, read)
+                    }
+                }
+            }
+        } catch (error: Throwable) {
+            runCatching { target.delete() }
+            throw error
+        }
+        Attachment(
+            relativePath = "$UPLOADS_DIR/${target.name}",
+            name = displayName,
+            mime = resolvedMime,
+            size = target.length(),
+        )
+    }
+
     private fun uniqueTarget(dir: File, name: String): File {
         var candidate = File(dir, name)
         if (!candidate.exists()) return candidate

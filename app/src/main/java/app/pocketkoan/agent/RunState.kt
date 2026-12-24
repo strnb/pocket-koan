@@ -41,6 +41,8 @@ data class RunState(
     val stoppedByUser: Boolean = false,
     /** Number of the model step currently running; 0 before the first one starts. */
     val step: Int = 0,
+    /** Step budget of this run, 0 when unlimited; the "Шаг N из M" label uses it. */
+    val stepLimit: Int = 0,
     /** Human name of the last tool that started, e.g. "Python"; null before any tool. */
     val stepLabel: String? = null,
     /** Newest meaningful progress line, e.g. the last line printed by Python. */

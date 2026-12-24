@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -35,6 +36,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
@@ -77,6 +79,8 @@ fun ChatInfoSheet(
     pinned: Boolean,
     /** The project has an AGENTS.md snapshot loaded for this chat. */
     rulesActive: Boolean = false,
+    /** Opens the project-rules editor; the model can read AGENTS.md but never write it. */
+    onEditRules: (() -> Unit)? = null,
     memoryOn: Boolean,
     memoryGlobalOn: Boolean,
     memorySize: Int?,
@@ -142,14 +146,27 @@ fun ChatInfoSheet(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
-                if (rulesActive) {
+                TextButton(
+                    onClick = { onEditRules?.invoke() },
+                    enabled = onEditRules != null,
+                    contentPadding = PaddingValues(horizontal = 0.dp, vertical = 0.dp),
+                ) {
                     // The rules badge left the crowded selector row; the info sheet is
-                    // where the user checks what shapes this chat anyway.
+                    // where the user checks and edits what shapes this chat.
                     Text(
-                        text = stringResource(R.string.chat_info_rules_active),
+                        text = stringResource(
+                            if (rulesActive) {
+                                R.string.chat_info_rules_active
+                            } else {
+                                R.string.chat_info_rules_add
+                            },
+                        ),
                         style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.padding(top = 4.dp),
+                        color = if (rulesActive) {
+                            MaterialTheme.colorScheme.primary
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        },
                     )
                 }
             }

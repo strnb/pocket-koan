@@ -52,25 +52,31 @@ class TurnQueueTest {
     }
 
     @Test
-    fun keepsTheModeAndRulesTheMessageWasTypedUnder() {
+    fun keepsRulesAndStepBudgetTheMessageWasTypedUnder() {
         val queue = TurnQueue()
-        queue.add("plan me", mode = AgentMode.PLAN, rules = "answer in Russian")
+        queue.add("work", rules = "answer in Russian", stepLimit = 64)
 
         val turn = queue.takeHead()
 
-        // A message typed in Plan mode must not silently run as Build later.
-        assertThat(turn?.mode).isEqualTo(AgentMode.PLAN)
+        assertThat(turn?.stepLimit).isEqualTo(64)
         assertThat(turn?.rules).isEqualTo("answer in Russian")
     }
 
     @Test
-    fun defaultsToBuildWithoutRules() {
+    fun defaultsToWorkWithTheDefaultBudgetAndNoRules() {
         val turn = TurnQueue().add("hi")
 
-        assertThat(turn.mode).isEqualTo(AgentMode.BUILD)
+        assertThat(turn.stepLimit).isEqualTo(AgentLoop.DEFAULT_MAX_STEPS)
         assertThat(turn.rules).isNull()
         assertThat(turn.interaction).isEqualTo(InteractionMode.WORK)
         assertThat(turn.forceVision).isFalse()
+    }
+
+    @Test
+    fun anUnlimitedBudgetIsKeptAsZeroNotTreatedAsMissing() {
+        val turn = TurnQueue().add("forever", stepLimit = 0)
+
+        assertThat(turn.stepLimit).isEqualTo(0)
     }
 
     @Test

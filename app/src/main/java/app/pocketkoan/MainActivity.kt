@@ -61,9 +61,6 @@ class MainActivity : ComponentActivity() {
             // Tracked as state as well as a getter: the gate needs a live value, and the
             // settings switch must redraw the moment it is saved.
             var appLock by remember { mutableStateOf(container.settings.appLock) }
-            // Decorative motion follows both the app switch and the system animator scale.
-            // Provided through a CompositionLocal so every screen changes immediately.
-            var extraAnimations by remember { mutableStateOf(container.settings.extraAnimations) }
             // Decrypting the keystore key on every recomposition costs a cold first frame;
             // re-check when the screen comes back instead (after onboarding, for example).
             var hasKey by remember { mutableStateOf(container.hasCredentials()) }
@@ -82,7 +79,6 @@ class MainActivity : ComponentActivity() {
                     when (key) {
                         "theme_mode" -> mode = ThemeMode.from(prefs.getInt(key, 0))
                         "app_lock" -> appLock = prefs.getBoolean(key, false)
-                        "extra_animations" -> extraAnimations = prefs.getBoolean(key, true)
                         // The switch used to take effect only after the activity was
                         // recreated; turning it on must protect this window at once and
                         // turning it off must allow screenshots again.
@@ -111,7 +107,9 @@ class MainActivity : ComponentActivity() {
                         lockEnabled = { container.settings.appLock },
                         enabled = appLock,
                     ) {
-                        val animationsAllowed = extraAnimations && app.pocketkoan.ui.animationsEnabled(this@MainActivity)
+                        // Decorative motion follows the system animator scale; the
+                        // Composables read this local instead of animating unconditionally.
+                        val animationsAllowed = app.pocketkoan.ui.animationsEnabled(this@MainActivity)
                         androidx.compose.runtime.CompositionLocalProvider(
                             app.pocketkoan.ui.LocalAnimationsEnabled provides animationsAllowed,
                         ) {

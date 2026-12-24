@@ -208,7 +208,9 @@ class ProjectArchive {
                         // Importing them from an archive could plant forged snapshots.
                         if (isInternal(relative)) continue
                         if (files.size >= MAX_FILES) return Result.Failed(Reason.TOO_LARGE)
-                        files[relative] = bytes
+                        // A foreign archive must not install its own agent rules or memory
+                        // as trusted project data. Keep them as inert notes under new names.
+                        files[importedName(relative)] = bytes
                     }
                 }
             }
@@ -246,13 +248,28 @@ class ProjectArchive {
             .map(ExportedAttachment::from),
     )
 
-    /** Keeps ZIP entry names inside the project: no absolute paths, parent hops or colons. */
-    private fun isUnsafePath(path: String): Boolean =
-        path.contains("..") ||
-            path.startsWith("/") ||
-            path.contains('\\') ||
-            path.contains(':') ||
-            path.contains('\u0000')
+    /**
+     * Keeps ZIP entry names inside the project: no absolute paths, parent hops, dot
+     * segments, empty segments or colons. `./AGENTS.md` would otherwise resolve to the
+     * project's own rules file on disk under a different map key.
+     */
+    private fun isUnsafePath(path: String): Boolean {
+        val trimmed = path.removeSuffix("/")
+        return trimmed.isEmpty() ||
+            trimmed.contains("..") ||
+            trimmed.startsWith("/") ||
+            trimmed.contains('\\') ||
+            trimmed.contains(':') ||
+            trimmed.contains('\u0000') ||
+            trimmed.split('/').any { it.isEmpty() || it == "." }
+    }
+
+    /** Foreign rules/memory arrive under inert names instead of taking effect on import. */
+    private fun importedName(relative: String): String = when (relative) {
+        "AGENTS.md" -> "AGENTS.imported.md"
+        "MEMORY.md" -> "MEMORY.imported.md"
+        else -> relative
+    }
 
     /** The app's own hidden folder (`.koan`) is never part of an exported or imported project. */
     private fun isInternal(path: String): Boolean {

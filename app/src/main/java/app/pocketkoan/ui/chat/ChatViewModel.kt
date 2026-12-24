@@ -7,6 +7,8 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.pocketkoan.AppContainer
 import app.pocketkoan.agent.InteractionMode
+import app.pocketkoan.agent.LocalReason
+import app.pocketkoan.agent.RunFailure
 import app.pocketkoan.agent.RunState
 import app.pocketkoan.data.db.MessageEntity
 import app.pocketkoan.files.Attachment
@@ -17,6 +19,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 /**
@@ -54,6 +57,48 @@ class ChatViewModel(
     var draftLoaded by mutableStateOf(false)
         private set
 
+    /**
+     * Optimistic text of a message being edited: the bubble shows it at once, before and
+     * while Room emits the updated row. Cleared by the messages collector below as soon as
+     * the stored row matches (or the row is gone).
+     */
+    var pendingEdit by mutableStateOf<Pair<String, String>?>(null)
+        private set
+
+    /** Set when saving an edit failed so the screen can show one toast. The user's old
+     * message and the answers after it are untouched in that case.
+     */
+    var editError by mutableStateOf(false)
+        private set
+
+    fun consumeEditError() {
+        editError = false
+    }
+
+    /**
+     * Set when Retry, Edit-resend or Regenerate could not start because another chat is
+     * still answering. The screen shows one short toast; nothing is lost.
+     */
+    var retryBlocked by mutableStateOf(false)
+        private set
+
+    fun consumeRetryBlocked() {
+        retryBlocked = false
+    }
+
+    /** The vision choice of the last send, reused when retrying a turn that never started. */
+    private var lastSendForceVision = false
+
+    /** Why the last camera/editor capture did not become an attachment; null when fine. */
+    var captureError by mutableStateOf<CaptureError?>(null)
+        private set
+
+    fun consumeCaptureError() {
+        captureError = null
+    }
+
+    enum class CaptureError { IMPORT_FAILED, LIMIT_REACHED }
+
     private var draftJob: Job? = null
 
     /** The user changed the composer before the stored draft finished loading. */
@@ -71,6 +116,15 @@ class ChatViewModel(
         // Subscribe before the first read so a clear-all that lands mid-load is seen.
         viewModelScope.launch {
             container.drafts.clearedAll.collect { onAllDraftsCleared() }
+        }
+        // Drops the optimistic edit overlay once the stored message carries the new text.
+        viewModelScope.launch {
+            container.sessions.observeMessages(sessionId).collect { list ->
+                val pending = pendingEdit ?: return@collect
+                val (id, newText) = pending
+                val row = list.firstOrNull { it.id == id }
+                if (row == null || row.content == newText) pendingEdit = null
+            }
         }
         viewModelScope.launch {
             val epochAtStart = draftEpoch
@@ -131,6 +185,69 @@ class ChatViewModel(
         markDraftChanged()
         saveDraftNow()
         return true
+    }
+
+    /**
+     * Imports a camera capture into the chat's project and stages it as an attachment.
+     *
+     * Runs on [viewModelScope], so rotating or leaving the screen right after the shot no
+     * longer cancels the copy; the project comes from the session, not from screen state
+     * that is still null after a recreation. The temp source is deleted only after the
+     * file was imported AND accepted into the draft: a failed import or a full draft used
+     * to delete the only copy of the photo.
+     */
+    fun importCapture(file: java.io.File) {
+        viewModelScope.launch {
+            val error = importAndStage(file)
+            if (error != null) {
+                captureError = error
+                return@launch
+            }
+            deleteQuietly(file)
+        }
+    }
+
+    /**
+     * Applies the photo editor's "Apply": the edited copy is attached first; only after
+     * that succeeds is the original capture removed. On failure nothing is deleted, so
+     * the user's photo is never lost.
+     */
+    fun importEditedCapture(original: java.io.File, edited: java.io.File) {
+        viewModelScope.launch {
+            val editedError = importAndStage(edited)
+            if (editedError != null) {
+                captureError = editedError
+                return@launch
+            }
+            deleteQuietly(edited)
+            deleteQuietly(original)
+        }
+    }
+
+    /** Copies [file] into uploads and adds it to the draft; null on success. */
+    private suspend fun importAndStage(file: java.io.File): CaptureError? {
+        val projectId = runCatching { container.sessions.get(sessionId)?.projectId }.getOrNull()
+            ?: return CaptureError.IMPORT_FAILED
+        val root = container.projectDirById(projectId)
+        val added = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            runCatching {
+                container.attachments.importFile(file, root, displayName = file.name)
+            }.getOrNull()
+        } ?: return CaptureError.IMPORT_FAILED
+        if (!addAttachment(added)) {
+            // Roll the upload copy back so a refused staging does not leave orphans.
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                runCatching { java.io.File(root, added.relativePath).delete() }
+            }
+            return CaptureError.LIMIT_REACHED
+        }
+        return null
+    }
+
+    private suspend fun deleteQuietly(file: java.io.File) {
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            runCatching { file.delete() }
+        }
     }
 
     /** Adds what fits and returns how many were refused. */
@@ -201,9 +318,6 @@ class ChatViewModel(
         // untouched empty state would delete the draft that is still loading.
         if (!draftLoaded && !draftTouched) return
         if (!draftDirty) return
-        // The user can turn draft saving off; the text still survives rotation in memory,
-        // but nothing new is written and existing drafts are left as they were.
-        if (!container.settings.draftAutoSave) return
         draftDirty = false
         container.drafts.submit(
             sessionId = sessionId,
@@ -236,13 +350,14 @@ class ChatViewModel(
      * that has to wait in the queue is cleared once the queue file has it on disk.
      */
     fun send(
-        mode: app.pocketkoan.agent.AgentMode = app.pocketkoan.agent.AgentMode.BUILD,
         rules: String? = null,
         forceVision: Boolean = false,
         interaction: InteractionMode = InteractionMode.WORK,
+        stepLimit: Int = container.settings.agentStepLimit,
     ): Boolean {
         val text = draftText
         val files = attachments
+        lastSendForceVision = forceVision
         // Anything submitted after this point is input typed after pressing Send and must
         // survive the cleanup of the draft that is being sent now.
         val sentTicket = container.drafts.ticket()
@@ -254,7 +369,6 @@ class ChatViewModel(
             sessionId = sessionId,
             text = text,
             attachments = files,
-            mode = mode,
             rules = rules,
             forceVision = forceVision,
             // The stored draft is removed once the question row is committed, not here: a
@@ -264,6 +378,7 @@ class ChatViewModel(
             onQueued = { clearSentDraft() },
             interaction = interaction,
             sentAt = sentAt,
+            stepLimit = stepLimit,
         )
         if (started) {
             // The screen clears at once; the disk copy survives until the durable callback.
@@ -277,20 +392,49 @@ class ChatViewModel(
         return started
     }
 
-    /** Retry follows the mode currently shown on the screen; without one, the last run's. */
+    /**
+     * Retry of the last attempt. Two very different situations share the button:
+     * - the run started but failed later: the question is already stored, so re-run the
+     *   history with the chosen mode, rules and step limit;
+     * - the run never started because the key or model was missing: nothing was stored
+     *   (the composer kept the draft). Re-running the history then would answer an older
+     *   question, so the kept draft is sent again instead. With an empty composer a queued
+     *   turn waiting on credentials is simply retried.
+     */
     fun retry(
-        mode: app.pocketkoan.agent.AgentMode? = null,
         rules: String? = null,
         interaction: InteractionMode? = null,
-    ) = container.runs.retry(sessionId, choiceOrNull(mode, rules, interaction))
+        stepLimit: Int? = null,
+    ): Boolean {
+        val neverStarted = isRetryOfUnstartedRun(run.value.error)
+        if (neverStarted) {
+            if (draftText.isNotBlank() || attachments.isNotEmpty()) {
+                return send(
+                    rules = rules,
+                    forceVision = lastSendForceVision,
+                    interaction = interaction ?: container.settings.interactionMode,
+                    stepLimit = stepLimit ?: container.settings.agentStepLimit,
+                )
+            }
+            container.runs.resumeQueued(sessionId)
+            return false
+        }
+        val started = container.runs.retry(sessionId, choiceOrNull(rules, interaction, stepLimit))
+        if (!started) retryBlocked = true
+        return started
+    }
 
     private fun choiceOrNull(
-        mode: app.pocketkoan.agent.AgentMode?,
         rules: String?,
         interaction: InteractionMode?,
+        stepLimit: Int?,
     ): app.pocketkoan.agent.TurnChoice? =
-        if (mode != null && interaction != null) {
-            app.pocketkoan.agent.TurnChoice(mode, rules, interaction)
+        if (interaction != null) {
+            app.pocketkoan.agent.TurnChoice(
+                rules = rules,
+                interaction = interaction,
+                stepLimit = stepLimit ?: container.settings.agentStepLimit,
+            )
         } else {
             null
         }
@@ -302,34 +446,88 @@ class ChatViewModel(
      * Sending the same text again would duplicate the question in history.
      */
     fun retryLastAnswer(
-        mode: app.pocketkoan.agent.AgentMode? = null,
         rules: String? = null,
         interaction: InteractionMode? = null,
+        stepLimit: Int? = null,
     ) {
         // Dropping rows while a turn is live would delete the step it already wrote and
         // leave the answer describing a history the model never saw.
         if (run.value.running) return
         viewModelScope.launch {
             if (container.sessions.dropLastAnswer(sessionId)) {
-                container.runs.retry(sessionId, choiceOrNull(mode, rules, interaction))
+                if (!container.runs.retry(sessionId, choiceOrNull(rules, interaction, stepLimit))) {
+                    retryBlocked = true
+                }
             }
         }
     }
 
-    /** Edits a user message and everything after it is discarded before the new run. */
+    /**
+     * Edits a user message and drops everything after it, then re-runs the chat so the
+     * model receives the new instruction. The bubble shows the new text at once.
+     *
+     * Does nothing while a run is active: the screen must first ask whether to stop the
+     * run and call [stopAndEditUserMessage]. That silent `return` was why an edit during
+     * a long answer looked like the dialog simply ignored the user.
+     */
     fun editUserMessage(
         messageId: String,
         text: String,
-        mode: app.pocketkoan.agent.AgentMode? = null,
         rules: String? = null,
         interaction: InteractionMode? = null,
+        stepLimit: Int? = null,
     ) {
+        val replacement = text.trim()
+        if (replacement.isEmpty()) return
         if (run.value.running) return
-        val choice = choiceOrNull(mode, rules, interaction)
+        applyEdit(messageId, replacement, rules, interaction, stepLimit)
+    }
+
+    /**
+     * Stops the current answer (clearing the queue, as Stop always does), waits for the
+     * run to unwind and then applies the edit and starts the new run.
+     */
+    fun stopAndEditUserMessage(
+        messageId: String,
+        text: String,
+        rules: String? = null,
+        interaction: InteractionMode? = null,
+        stepLimit: Int? = null,
+    ) {
+        val replacement = text.trim()
+        if (replacement.isEmpty()) return
+        container.runs.stop(sessionId)
         viewModelScope.launch {
-            container.sessions.updateContent(messageId, text)
-            container.sessions.deleteAfter(sessionId, messageId)
-            container.runs.retry(sessionId, choice)
+            if (run.value.running) run.first { !it.running }
+            applyEdit(messageId, replacement, rules, interaction, stepLimit)
+        }
+    }
+
+    private fun applyEdit(
+        messageId: String,
+        replacement: String,
+        rules: String?,
+        interaction: InteractionMode?,
+        stepLimit: Int?,
+    ) {
+        viewModelScope.launch {
+            pendingEdit = messageId to replacement
+            val saved = runCatching {
+                container.sessions.editUserMessage(sessionId, messageId, replacement)
+            }.getOrDefault(false)
+            if (!saved) {
+                pendingEdit = null
+                editError = true
+                return@launch
+            }
+            val choice = app.pocketkoan.agent.TurnChoice(
+                rules = rules,
+                interaction = interaction ?: container.settings.interactionMode,
+                stepLimit = stepLimit ?: container.settings.agentStepLimit,
+            )
+            // The transaction is committed, so AgentLoop reads the history with the new
+            // text and without the old answer.
+            if (!container.runs.retry(sessionId, choice)) retryBlocked = true
         }
     }
 
@@ -345,4 +543,13 @@ class ChatViewModel(
     private companion object {
         const val DRAFT_DEBOUNCE_MS = 400L
     }
+}
+
+/**
+ * True when the last attempt never started (no key or no model) and stored nothing:
+ * Retry must resend the kept draft instead of re-running older history.
+ */
+internal fun isRetryOfUnstartedRun(failure: RunFailure?): Boolean {
+    val local = failure as? RunFailure.Local ?: return false
+    return local.reason == LocalReason.NO_KEY || local.reason == LocalReason.NO_MODEL
 }

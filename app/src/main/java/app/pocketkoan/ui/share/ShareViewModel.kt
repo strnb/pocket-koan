@@ -6,23 +6,26 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.pocketkoan.AppContainer
-import app.pocketkoan.agent.TurnChoice
-import app.pocketkoan.data.db.ProjectEntity
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /**
- * A share from the browser or a text selection becomes a user message. The message is
- * stored in the last opened project so the user lands in a chat with it already sent.
+ * Turns a shared text into a chat message only after the user confirms it.
+ *
+ * Other apps can send `ACTION_SEND` / `PROCESS_TEXT` intents at any time; silently storing
+ * the text and running the agent would let a foreign app spend tokens and drive tools.
+ * The landing screen shows the text first; [confirm] stores it and sends it through the
+ * shared run queue, so a busy app queues it instead of leaving an "interrupted" chat.
  */
 class ShareViewModel(
     private val container: AppContainer,
-    private val shared: SharedText,
+    val shared: SharedText,
 ) : ViewModel() {
 
     data class State(
+        val sending: Boolean = false,
         val ready: Boolean = false,
         val sessionId: String? = null,
         val projectName: String? = null,
@@ -32,15 +35,34 @@ class ShareViewModel(
     var state by mutableStateOf(State())
         private set
 
-    init {
+    /** The exact message the user is asked to confirm; nothing is stored before confirm. */
+    val message: String
+        get() = when {
+            shared.subject != null && !shared.looksLikeUrl ->
+                "${shared.subject}\n\n${shared.text}"
+            else -> shared.text
+        }.trim()
+
+    fun confirm() {
+        if (state.sending || state.ready) return
+        state = state.copy(sending = true, failed = false)
         viewModelScope.launch {
-            // A Room or disk failure used to crash the whole app from an uncaught coroutine.
-            runCatching { prepare() }
-                .onFailure { state = State(failed = true) }
+            runCatching { send() }
+                .onSuccess { sessionId ->
+                    state = if (sessionId != null) {
+                        state.copy(sending = false, ready = true, sessionId = sessionId)
+                    } else {
+                        state.copy(sending = false, failed = true)
+                    }
+                }
+                .onFailure { state = state.copy(sending = false, failed = true) }
         }
     }
 
-    private suspend fun prepare() {
+    /** Returns the chat id once the turn is started or queued; null when nothing started. */
+    private suspend fun send(): String? {
+        val text = message
+        if (text.isEmpty()) return null
         val project = container.projects.latest()
             ?: container.projects.create(defaultProjectName())
         val latest = container.sessions.observeLatest(project.id).first()
@@ -51,29 +73,26 @@ class ShareViewModel(
         } else {
             latest
         }
-
-        val message = when {
-            shared.subject != null && !shared.looksLikeUrl ->
-                "${shared.subject}\n\n${shared.text}"
-            else -> shared.text
-        }
-        container.sessions.addUserMessage(session.id, message.trim())
-
-        // A shared message that just sits there unanswered opens on the "interrupted"
-        // row. Start the run the user clearly wants, in the mode currently selected:
-        // a share must not run with tools behind a visible Chat/Plan selection.
         val dir = container.projectDir(project)
         val rules = withContext(Dispatchers.IO) { container.projectRules.read(dir) }
-        container.runs.retry(
-            session.id,
-            TurnChoice(
-                mode = container.settings.agentMode,
-                rules = rules,
-                interaction = container.settings.interactionMode,
-            ),
+        // send() stores the question and starts it, or queues it behind another chat's
+        // run. A missing key or model returns false and stores nothing.
+        val accepted = container.runs.send(
+            sessionId = session.id,
+            text = text,
+            rules = rules,
+            interaction = container.settings.interactionMode,
+            stepLimit = container.settings.agentStepLimit,
         )
-
-        state = State(ready = true, sessionId = session.id, projectName = project.name)
+        if (!accepted) {
+            // Do not leave an empty chat behind if it was created only for this share.
+            if (latest == null || latest.id != session.id) {
+                runCatching { container.sessions.delete(session.id) }
+            }
+            return null
+        }
+        state = state.copy(projectName = project.name)
+        return session.id
     }
 
     private fun defaultProjectName(): String =

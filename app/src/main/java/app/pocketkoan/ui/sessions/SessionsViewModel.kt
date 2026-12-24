@@ -42,6 +42,8 @@ class SessionsViewModel(
     }
 
     fun delete(sessionId: String) {
+        // A deleted chat must not keep spending tokens: stop its run (and queue) first.
+        container.runs.stop(sessionId)
         viewModelScope.launch {
             container.sessions.delete(sessionId)
             container.settings.forgetChat(sessionId)
@@ -54,6 +56,7 @@ class SessionsViewModel(
 
     /** Deletes every selected chat; used by the multi-select header action. */
     fun deleteMany(sessionIds: Collection<String>) {
+        sessionIds.forEach { container.runs.stop(it) }
         viewModelScope.launch {
             sessionIds.forEach {
                 container.sessions.delete(it)

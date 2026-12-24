@@ -3,6 +3,122 @@
 All notable changes are documented here. Format follows Keep a Changelog; versions follow
 Semantic Versioning.
 
+## [0.8.0] — 2026-12-24
+
+A large release: the device-access contour and Plan mode are gone, the model decides
+what to remember through `save_memory`, Chat and Work share one run and queue, the chat
+renders through its own Markdown/LaTeX blocks, and the audit made Python opt-in, added
+share confirmation and hardened memory and project import.
+
+### Removed
+- **Device access contour is gone.** Full access is again only deletion and moving
+  files inside the project. Removed: `run_shell`, SAF folders outside the project,
+  SMS, phone calls, APK installs, camera-capture and microphone tools, location,
+  Accessibility service and tools, the device consent dialog, per-capability
+  policies, the "Device access" settings section, their manifest permissions,
+  services, resources and tests. `AGENTS.md`, `.koan` stay closed to file tools and
+  `MEMORY.md` is changed only by `save_memory`; `run_python` stays, now off by default
+  and still not a sandbox (see `docs/security-plan.md`).
+- **Plan/Build switch is gone.** `AgentMode`, `PLAN_TOOLS`, `PLAN_PROMPT`, the old
+  `agent_mode` preference and the Plan/Build queue field were removed together with
+  the secondary capsule. Chat and Work are the only modes: Chat offers no tools, Work is
+  always the full agent gated by the access level. Old queue files with `"plan"` load as
+  Work.
+- **Settings trimmed to defaults**: image px/JPEG tuning, "open editor after camera",
+  "keep the original camera shot", the draft autosave toggle and the read-only
+  file-sorting block are gone (sorting lives in the Files screen). The "extra
+  animations" switch is gone too: only the system animator scale is honoured.
+
+### Added
+- **Agent step limit setting**: 16 / 32 / 64 / 128 (default) / No limit. The limit is part
+  of the run snapshot and of every queued turn; `WorkingRow` shows "Step N of M" for a
+  finite budget; `No limit` runs until Done, an error or Stop.
+- **Project memory through a tool.** With memory on and access at Project or Full, Work
+  offers `save_memory(note)`: the model itself decides what is worth keeping and
+  appends a dated note (up to 2000 characters) to `MEMORY.md`. No file tool, docx or PDF
+  writer can rewrite, move or delete `MEMORY.md`. With memory off, in Chat or at
+  Read-only the tool is not offered. The old word triggers ("итог"/"запомни") are gone;
+  `MEMORY.md` is shown to the model in both Chat and Work as data, not instructions.
+- **Project rules editor**: the chat info sheet opens `AGENTS.md` for the user; the
+  model only reads it.
+- **One active run per app, shared queue.** Messages sent from other chats while an
+  answer is streaming wait by `sentAt`; each queued turn keeps its interaction mode,
+  rules, step limit, forced vision, model, network switch and access level from the
+  moment it was sent. Tightening access or switching network off applies to the run
+  already in progress; widening applies from the next message.
+- **Own Markdown/LaTeX renderer**: block parser + Compose renderer (paragraphs, headings,
+  lists, quotes, fenced code with copy, tables with per-column alignment/width/Copy as
+  Markdown, display and inline math). Inline formulas including `$2\pi r$` and formulas
+  in tables render via JLatexMath directly; unparseable or oversized TeX falls back to
+  visible monospace source with a note. Streaming keeps completed blocks stable and does
+  not reparse the whole answer on every delta; formulas are cached by (tex, size, color)
+  and survive restart/theme/font-scale changes.
+- **User message pop-in animation** (fade + slide + scale, newest fresh message only),
+  cross-fade for edited text and collapse toggle, all following the system animation
+  scale.
+
+### Security
+- **Python is an explicit opt-in, off by default.** `run_python` left the Project access
+  level; a new "Python code" switch on the Chat tab enables it for Work at Project or Full
+  with a warning that Python runs in the app process and is not a sandbox. While off, the
+  tool is not offered and the Work prompt omits the Python tool and discipline rules, so
+  the agent does not claim to compute with a tool it does not have.
+- **Shared text needs confirmation.** A share or selected text from another app first
+  shows its text with Send / Cancel; nothing is stored or sent until Send. Sending goes
+  through the shared run queue (no more "interrupted" chat when another chat is busy).
+- **Memory cannot smuggle instructions.** `save_memory` and the prompt wrapper defang
+  `<<<MEMORY` / `MEMORY>>>` markers inside notes and `MEMORY.md`, so a page cannot close
+  the data block and inject rules into later chats. `save_memory` now writes through the
+  atomic temp-file + rename path with a `.bak` copy, like the manual editor; both share
+  one lock so a concurrent edit is detected or serialized.
+- **Imported projects cannot install foreign rules or memory.** A project ZIP stores
+  `AGENTS.md` and `MEMORY.md` as `AGENTS.imported.md` and `MEMORY.imported.md`; archive
+  paths with `.` or empty segments are rejected, closing `./AGENTS.md` aliases.
+- **RunService uses a per-run lease token** in addition to the session id and generation,
+  so a late FINISH from an old run cannot stop the foreground service of a new run in the
+  same chat.
+- `web_search` now has an 8-second per-provider call timeout and a 25-second overall budget
+  across Bing, DuckDuckGo HTML/Lite and Wikipedia instead of four 20-second waits.
+
+### Changed
+- `RunService` tracks the single run and its generation; a finishing run cannot stop the
+  service of the next queued turn, sends only a generic completion notification (never
+  answer text), only when the answer took long enough and the app was in the
+  background, and a run that was watched in the foreground posts nothing for the turn
+  that follows it.
+- Removed the unused Markwon stack and legacy LaTeX normalizer: the chat renders through
+  the Compose block renderer and JLatexMath directly (`jlatexmath-android` is now a direct
+  dependency). Settings comments and the memory template match actual behavior.
+- Draft saves rely on one epoch guard plus the send ticket; the per-chat save-ticket map
+  is cleared with its draft. Dead `activeRuns` and unreachable service commands removed.
+- Project import checks the canonical path with a trailing separator; README, docs and
+  security plan updated for opt-in Python, share confirmation and memory hardening.
+- Deleting a chat or a project stops the runs of its sessions before the rows go away.
+- FTS index uses `unicode61` (migration 7 to 8): Cyrillic search is case-insensitive;
+  only user and assistant messages are indexed and searched.
+- A search hit that is not in the loaded feed resets pending scroll and says the message
+  is not loaded instead of freezing scrolling.
+- Undo snapshots over 1 MB are not offered rather than failing after the tap.
+- Retry keeps `forceVision`; a run that never started (no key or model) resends the kept
+  draft instead of answering an older question; Retry pressed while another chat is
+  running explains that instead of silently doing nothing.
+- Drafts are always saved as you type; "Delete all drafts" stays in Settings.
+
+### Fixed
+- **Editing a message** now applies immediately in the bubble (optimistic override), is
+  persisted atomically in one Room transaction (update + delete-after), and the model is
+  re-run with the new instruction. Confirming an edit while an answer is streaming asks
+  "Stop and edit?" instead of silently doing nothing; unchanged text just closes the
+  dialog; failures show a toast and leave history intact.
+- **Camera -> photo editor -> Apply** now imports the edited file straight from app
+  storage, always removes the temp copies, survives rotation and reports errors/limits
+  instead of silently attaching nothing.
+- **Internet**: web_search probes Bing RSS, DuckDuckGo HTML/Lite and Wikipedia with
+  per-provider reasons; fetch_url detects charset, extracts the main article text, reads
+  JSON/text and PDF text, and clearly reports JS-only pages and HTTP errors.
+- **Crash-hardening** for pathological Markdown/LaTeX/tables (fuzz tests, bounded nesting,
+  fallback rendering).
+
 ## [0.7.1] — 2026-12-18
 
 A small follow-up to 0.7.0: the mode switch stays to the right of the model chip on

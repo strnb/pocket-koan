@@ -43,6 +43,21 @@ internal fun notificationClock(seconds: Long): String {
 }
 
 /**
+ * True only for the run the service is tracking right now. A late FINISH for an older
+ * run in the same chat carries an older token and must not stop the newer run.
+ */
+internal fun serviceLeaseMatches(
+    currentSession: String?,
+    currentToken: Long,
+    session: String?,
+    token: Long,
+): Boolean = session != null && session == currentSession && token == currentToken
+
+/** True while a finish handler still belongs to the run generation that started it. */
+internal fun finishGenerationIsCurrent(finishGeneration: Int, generation: Int): Boolean =
+    finishGeneration == generation
+
+/**
  * Testable half of the title: [format] is the localized `notif_running` string, so the
  * plain-JVM test can assert the "label · 0:42" shape without Android resources.
  */
@@ -53,42 +68,45 @@ internal fun formatRunningTitle(
 ): String = format(label, notificationClock(elapsedSeconds))
 
 /**
- * Keeps the process alive while an agent turn runs, so switching screens, locking the
- * phone, or leaving the app does not kill the request.
+ * Keeps the process alive while the one active agent run works, so switching screens,
+ * locking the phone, or leaving the app does not kill the request.
  *
- * It shows one quiet notification and stops as soon as the last run finishes.
+ * The app runs one turn at a time; messages sent meanwhile wait in their chat's queue.
+ * RunService therefore follows exactly one session: a new START intent replaces the
+ * tracked session (the queued next turn), and FINISH is only sent for the session when
+ * nothing follows it. That removes the race where finishing one chat could stop the
+ * foreground service under the next queued chat.
  *
- * Several chats can run at once: each tracked session keeps its own start time and state
- * collector, so a chat that finishes after 30 seconds gets its completion notification
- * even while another chat keeps running. The single ongoing notification shows the most
- * recently started running chat.
+ * It shows one quiet notification and stops as soon as the run finishes and no next turn
+ * has started. A completion notification appears only for a successful run that took
+ * longer than [DONE_MIN_MS] while the app was in the background, and it quotes only text
+ * produced by that run.
  */
 class RunService : Service() {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
-    /** Every chat with a run started in this service, so Stop can end all of them. */
-    private val tracked = LinkedHashSet<String>()
-    private val trackedJobs = mutableMapOf<String, Job>()
-    private val latest = mutableMapOf<String, RunState>()
-    private val startedAt = mutableMapOf<String, Long>()
+    /** The single session this service currently follows, and the run it belongs to. */
+    private var currentSession: String? = null
+    private var currentToken = 0L
+    private var trackedJob: Job? = null
+    private var latest: RunState? = null
+    private var startedAt = 0L
     private var tickerJob: Job? = null
     private var shownText = ""
     private var lastPostAt = 0L
-    /** Sessions whose finish broadcast was already handled, so a repeat cannot double-stop. */
-    private val finishedSessions = LinkedHashSet<String>()
 
-    /** Bumped on every start, so a finish handler cannot stop a run that replaced it. */
+    /** Bumped on every START, so a finish handler cannot stop a run that replaced it. */
     private var generation = 0
 
     private val commands = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
             when (intent.action) {
-                ACTION_STOP -> {
-                    val target = intent.getStringExtra(EXTRA_SESSION_ID)
-                    if (target != null) stopRun(target) else stopAll()
-                }
-                ACTION_FINISH -> finish(intent.getStringExtra(EXTRA_SESSION_ID))
+                ACTION_STOP -> stopCurrent()
+                ACTION_FINISH -> finish(
+                    intent.getStringExtra(EXTRA_SESSION_ID),
+                    intent.getLongExtra(EXTRA_RUN_TOKEN, 0L),
+                )
             }
         }
     }
@@ -108,39 +126,31 @@ class RunService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        if (intent?.action == ACTION_STOP) {
-            val target = intent.getStringExtra(EXTRA_SESSION_ID)
-            if (target != null) stopRun(target) else stopAll()
-            return START_NOT_STICKY
-        }
-        if (intent?.action == ACTION_FINISH) {
-            finish(intent.getStringExtra(EXTRA_SESSION_ID))
-            return START_NOT_STICKY
-        }
-
+        // STOP and FINISH travel as broadcasts; this method only starts a tracked run.
         val session = intent?.getStringExtra(EXTRA_SESSION_ID)
-        if (session != null) {
-            tracked += session
-            finishedSessions -= session
+        if (session == null) {
+            stopSelf()
+            return START_NOT_STICKY
         }
-        generation++
         // A blocked POST_NOTIFICATIONS permission makes Android 13+ throw here on some
         // devices. Leaving the service alive without becoming foreground trips the system's
         // five-second rule and kills the app, so a failed start stops the service instead.
         val started = runCatching {
-            startForeground(NOTIFICATION_ID, buildNotification(intent?.getStringExtra(EXTRA_TEXT)))
+            startForeground(NOTIFICATION_ID, buildNotification(intent.getStringExtra(EXTRA_TEXT)))
         }.isSuccess
         if (!started) {
             stopSelf()
             return START_NOT_STICKY
         }
+        generation++
+        currentSession = session
+        currentToken = intent.getLongExtra(EXTRA_RUN_TOKEN, 0L)
         shownText = ""
         lastPostAt = SystemClock.elapsedRealtime()
-        if (session != null) {
-            val state = runs()?.state(session)?.value
-            startedAt[session] = state?.startedAt?.takeIf { it > 0 } ?: System.currentTimeMillis()
-            track(session)
-        }
+        val state = runs()?.state(session)?.value
+        latest = state
+        startedAt = state?.startedAt?.takeIf { it > 0 } ?: System.currentTimeMillis()
+        track(session)
         ensureTicker()
         return START_NOT_STICKY
     }
@@ -150,27 +160,28 @@ class RunService : Service() {
     private fun runs(): app.pocketkoan.agent.AgentRuns? =
         (application as? PocketKoanApp)?.container?.runs
 
-    /** Follows one chat's run state; each chat has its own collector so runs do not cancel each other. */
+    /** Follows the current run's state; a new run cancels the previous collector. */
     private fun track(session: String) {
-        if (trackedJobs[session]?.isActive == true) return
+        trackedJob?.cancel()
         val states = runs() ?: return
-        trackedJobs[session] = scope.launch {
+        trackedJob = scope.launch {
             states.state(session).collect { state ->
-                latest[session] = state
-                if (state.running && state.startedAt > 0) startedAt[session] = state.startedAt
+                if (currentSession != session) return@collect
+                latest = state
+                if (state.running && state.startedAt > 0) startedAt = state.startedAt
             }
         }
     }
 
-    /** One ticker posts the newest running chat at most every five seconds. */
+    /** Posts the running chat's progress at most every five seconds when the title changed. */
     private fun ensureTicker() {
         if (tickerJob?.isActive == true) return
         tickerJob = scope.launch {
             while (isActive) {
                 delay(TICK_MS)
-                val active = tracked.lastOrNull { latest[it]?.running == true } ?: continue
-                val state = latest[active] ?: continue
-                val content = contentFor(active, state)
+                val state = latest ?: continue
+                if (!state.running) continue
+                val content = contentFor(state)
                 if (content.text == shownText) continue
                 if (SystemClock.elapsedRealtime() - lastPostAt < UPDATE_MS) continue
                 post(content)
@@ -186,16 +197,15 @@ class RunService : Service() {
     private fun privateNotifications(): Boolean =
         (application as? PocketKoanApp)?.container?.settings?.appLock == true
 
-    private fun contentFor(session: String, state: RunState): NotificationContent {
+    private fun contentFor(state: RunState): NotificationContent {
         if (privateNotifications()) {
             return NotificationContent(
                 title = getString(R.string.app_name),
                 body = getString(R.string.chat_thinking),
             )
         }
-        val anchor = startedAt[session]?.takeIf { it > 0 } ?: state.startedAt
-        val elapsed = if (anchor > 0) {
-            (System.currentTimeMillis() - anchor).coerceAtLeast(0) / 1000
+        val elapsed = if (startedAt > 0) {
+            (System.currentTimeMillis() - startedAt).coerceAtLeast(0) / 1000
         } else {
             0
         }
@@ -223,58 +233,47 @@ class RunService : Service() {
         lastPostAt = SystemClock.elapsedRealtime()
     }
 
-    private fun stopRun(session: String?) {
-        if (session != null) runs()?.stop(session)
+    /** The notification has one Stop button and there is only one run: stop it. */
+    private fun stopCurrent() {
+        val session = currentSession ?: return
+        runs()?.stop(session)
     }
 
     /**
-     * The notification has one Stop button, so it must stop every run: with two chats
-     * running, stopping only the newest left the other one burning tokens invisibly.
+     * The active run ended and no queued turn follows. Posts the completion notification
+     * when the user cannot see the answer, then drops the notification and stops.
      */
-    private fun stopAll() {
-        val states = runs() ?: return
-        tracked.forEach { id ->
-            if (states.state(id).value.running) states.stop(id)
-        }
-    }
-
-    /**
-     * One finished chat. Posts its completion notification when the user cannot see the
-     * answer, then drops that session from tracking. The service stays up while any other
-     * tracked chat is still running and stops itself once none is left.
-     */
-    private fun finish(session: String?) {
-        // Guard per session: a global latch blocked the second of two concurrent runs and
-        // then kept the foreground service alive forever.
-        if (session != null && !finishedSessions.add(session)) return
-        val startedGeneration = generation
+    private fun finish(session: String?, token: Long) {
+        // A late FINISH for a replaced run must not touch the one now tracked. Session
+        // alone is not enough: the next queued run may be in the same chat.
+        if (session == null || !serviceLeaseMatches(currentSession, currentToken, session, token)) return
+        val finishGeneration = generation
         val container = (application as? PocketKoanApp)?.container
-        val started = session?.let { startedAt[it] } ?: 0L
+        val started = startedAt
+        val state = latest ?: runs()?.state(session)?.value
         scope.launch {
-            val state = session?.let { runs()?.state(it)?.value }
             val elapsedMs = if (started > 0) System.currentTimeMillis() - started else 0L
-            if (
-                session != null &&
-                container != null &&
-                state?.stoppedByUser != true &&
-                !appInForeground() &&
-                !privateNotifications() &&
-                elapsedMs > DONE_MIN_MS
+            val succeeded = state != null && state.error == null && state.stoppedByUser != true
+            if (finishGenerationIsCurrent(finishGeneration, generation) && container != null &&
+                succeeded && !appInForeground() && elapsedMs > DONE_MIN_MS
             ) {
+                // Only an answer produced by this run counts. Earlier the last assistant
+                // row of the whole chat was used, so a failed run could announce an old
+                // answer as the fresh result.
                 val answer = withContext(Dispatchers.IO) {
                     container.sessions.history(session)
-                        .lastOrNull { it.role == "assistant" && it.content.isNotBlank() }
+                        .lastOrNull { it.role == "assistant" && it.content.isNotBlank() && it.createdAt >= started }
                         ?.content
                 }?.lineSequence()
                     ?.map { it.trim() }
                     ?.firstOrNull { it.isNotEmpty() }
                     ?.take(DONE_TEXT_CHARS)
-                if (!answer.isNullOrBlank()) {
+                if (!answer.isNullOrBlank() || privateNotifications()) {
                     runCatching {
                         getSystemService(NotificationManager::class.java)?.notify(
                             DONE_NOTIFICATION_ID,
                             buildNotification(
-                                text = getString(R.string.notif_done_text, answer),
+                                text = answer?.let { getString(R.string.notif_done_text, it) },
                                 title = getString(R.string.notif_done_title),
                                 ongoing = false,
                             ),
@@ -282,15 +281,12 @@ class RunService : Service() {
                     }
                 }
             }
-            // A new start bumps the generation; leave the service to it.
-            if (startedGeneration != generation) return@launch
-            if (session != null) {
-                trackedJobs.remove(session)?.cancel()
-                latest.remove(session)
-                startedAt.remove(session)
-                tracked.remove(session)
-            }
-            if (tracked.any { runs()?.state(it)?.value?.running == true }) return@launch
+            // A newer run arrived while the answer text was being read: leave it in charge.
+            if (!finishGenerationIsCurrent(finishGeneration, generation)) return@launch
+            trackedJob?.cancel()
+            trackedJob = null
+            currentSession = null
+            latest = null
             stopForeground(STOP_FOREGROUND_REMOVE)
             stopSelf()
         }
@@ -319,12 +315,17 @@ class RunService : Service() {
             )
         }
         val private = privateNotifications()
+        val shownTitle = if (private) getString(R.string.app_name) else title ?: getString(R.string.app_name)
+        val shownText = if (private) {
+            // Generic wording in both states: no tool output, no answer preview.
+            getString(if (ongoing) R.string.chat_thinking else R.string.notif_done_generic)
+        } else {
+            text ?: getString(R.string.chat_thinking)
+        }
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_notification)
-            .setContentTitle(if (private) getString(R.string.app_name) else title ?: getString(R.string.app_name))
-            .setContentText(
-                if (private) getString(R.string.chat_thinking) else text ?: getString(R.string.chat_thinking),
-            )
+            .setContentTitle(shownTitle)
+            .setContentText(shownText)
             .setOngoing(ongoing)
             .setAutoCancel(!ongoing)
             .setSilent(true)
@@ -339,7 +340,6 @@ class RunService : Service() {
             .setContentIntent(content)
             .apply {
                 if (ongoing) {
-                    // No session extra: the action stops every chat that is still running.
                     addAction(0, getString(R.string.notif_stop), stopIntent())
                 }
             }
@@ -371,16 +371,12 @@ class RunService : Service() {
 
     override fun onDestroy() {
         tickerJob?.cancel()
-        trackedJobs.values.forEach { it.cancel() }
+        trackedJob?.cancel()
         scope.cancel()
         runCatching { unregisterReceiver(commands) }
-        // Both sets only grow while the service lives; clearing them on the way out keeps a
-        // long-lived service from remembering every chat it ever ran.
-        tracked.clear()
-        trackedJobs.clear()
-        latest.clear()
-        startedAt.clear()
-        finishedSessions.clear()
+        currentSession = null
+        currentToken = 0L
+        latest = null
         super.onDestroy()
     }
 
@@ -395,6 +391,7 @@ class RunService : Service() {
         private const val DONE_NOTIFICATION_ID = 2
         private const val EXTRA_TEXT = "text"
         private const val EXTRA_SESSION_ID = "session_id"
+        private const val EXTRA_RUN_TOKEN = "run_token"
         private const val ACTION_STOP = "app.pocketkoan.action.STOP_RUN"
         private const val ACTION_FINISH = "app.pocketkoan.action.FINISH_RUN"
 
@@ -403,27 +400,29 @@ class RunService : Service() {
         private const val DONE_MIN_MS = 30_000L
         private const val DONE_TEXT_CHARS = 120
 
-        fun start(context: Context, text: String, sessionId: String) {
+        /** Starts (or hands over to) the foreground service for the newly started run. */
+        fun start(context: Context, text: String, sessionId: String, runToken: Long) {
             val intent = Intent(context, RunService::class.java)
                 .putExtra(EXTRA_TEXT, text)
                 .putExtra(EXTRA_SESSION_ID, sessionId)
+                .putExtra(EXTRA_RUN_TOKEN, runToken)
             runCatching {
                 ContextCompat.startForegroundService(context, intent)
             }
         }
 
         /**
-         * Asks the service to finish one session: it decides whether a completion
-         * notification is warranted, drops the session and stops itself only when no
-         * tracked run is left. A broadcast, not [Context.stopService], so the final state
-         * is still readable and the "stop on task" outcome is kept.
+         * Tells the service the tracked run is over and nothing follows it. Sent only when
+         * no queued turn started, so a FINISH cannot race with a new run's START. The
+         * service decides whether a completion notification is warranted and stops itself.
          */
-        fun stop(context: Context, sessionId: String) {
+        fun stop(context: Context, sessionId: String, runToken: Long) {
             runCatching {
                 context.sendBroadcast(
                     Intent(ACTION_FINISH)
                         .setPackage(context.packageName)
-                        .putExtra(EXTRA_SESSION_ID, sessionId),
+                        .putExtra(EXTRA_SESSION_ID, sessionId)
+                        .putExtra(EXTRA_RUN_TOKEN, runToken),
                 )
             }
         }

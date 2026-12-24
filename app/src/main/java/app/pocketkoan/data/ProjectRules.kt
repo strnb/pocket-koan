@@ -19,7 +19,7 @@ class ProjectRules(private val maxChars: Int = MAX_CHARS) {
         return trim(text)
     }
 
-    /** Writes rules, or deletes the file when [text] is blank. */
+    /** Writes rules atomically (temp file + rename), or deletes the file when [text] is blank. */
     fun write(projectDir: File, text: String) {
         val file = File(projectDir, FILE_NAME)
         if (text.isBlank()) {
@@ -28,7 +28,21 @@ class ProjectRules(private val maxChars: Int = MAX_CHARS) {
         }
         runCatching {
             projectDir.mkdirs()
-            file.writeText(text, Charsets.UTF_8)
+            val previous = if (file.isFile) runCatching { file.readBytes() }.getOrNull() else null
+            val temp = File(projectDir, "$FILE_NAME.tmp")
+            temp.writeText(text, Charsets.UTF_8)
+            // Some storage refuses to rename over an existing file; put the old copy back
+            // if the fallback delete+rename also fails, so rules are never lost.
+            val renamed = temp.renameTo(file) || run {
+                file.delete()
+                temp.renameTo(file)
+            }
+            if (!renamed) {
+                runCatching { temp.delete() }
+                if (previous != null && !file.exists()) {
+                    runCatching { file.writeBytes(previous) }
+                }
+            }
         }
     }
 

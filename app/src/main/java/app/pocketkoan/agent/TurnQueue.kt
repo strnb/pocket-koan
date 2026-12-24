@@ -8,8 +8,8 @@ import kotlinx.coroutines.flow.StateFlow
  * Messages typed while a run is in flight, waiting for it to finish.
  *
  * Thread-safe because the sender is the UI thread while the pump lives on the run
- * dispatcher; [poll] must hand out each message exactly once. The pump uses [peek] and
- * removes a turn only after it was really taken over, so a failed start keeps it queued.
+ * dispatcher. The pump uses [peek] and removes a turn only after it was really taken over,
+ * so a failed start keeps it queued.
  */
 class TurnQueue {
 
@@ -23,17 +23,25 @@ class TurnQueue {
     fun add(
         text: String,
         attachments: List<Attachment> = emptyList(),
-        mode: AgentMode = AgentMode.BUILD,
         rules: String? = null,
         forceVision: Boolean = false,
         interaction: InteractionMode = InteractionMode.WORK,
         /** Wall-clock instant the user pressed Send; used to drop a stale surviving draft after a crash. */
         sentAt: Long = 0L,
+        /** Step budget chosen when the message was sent; 0 means unlimited. */
+        stepLimit: Int = AgentLoop.DEFAULT_MAX_STEPS,
+        /** Model id selected when the message was sent; null for older queue files. */
+        model: String? = null,
+        /** Network switch as it was when the message was sent; null means "as now". */
+        networkEnabled: Boolean? = null,
+        /** Access level as it was when the message was sent; null means "as now". */
+        toolAccess: ToolAccess? = null,
     ): QueuedTurn {
         synchronized(lock) {
             nextId++
             val turn = QueuedTurn(
-                nextId, text, attachments, mode, rules, forceVision, interaction, sentAt,
+                nextId, text, attachments, rules, forceVision, interaction, sentAt, stepLimit,
+                model, networkEnabled, toolAccess,
             )
             pending.value = pending.value + turn
             return turn
@@ -61,7 +69,6 @@ data class QueuedTurn(
     val id: Int,
     val text: String,
     val attachments: List<Attachment> = emptyList(),
-    val mode: AgentMode = AgentMode.BUILD,
     val rules: String? = null,
     /** The user chose "try sending images anyway" when this message was queued. */
     val forceVision: Boolean = false,
@@ -69,4 +76,12 @@ data class QueuedTurn(
     val interaction: InteractionMode = InteractionMode.WORK,
     /** Wall-clock instant the user pressed Send; zero for queues written by older builds. */
     val sentAt: Long = 0L,
+    /** Step budget chosen when the message was sent; 0 means unlimited. */
+    val stepLimit: Int = AgentLoop.DEFAULT_MAX_STEPS,
+    /** Model id selected when the message was sent, so a queued question is not answered by another. */
+    val model: String? = null,
+    /** Network switch at send time: a queued turn keeps the user's choice made then. */
+    val networkEnabled: Boolean? = null,
+    /** Access level at send time: a queued turn keeps the permissions it was sent under. */
+    val toolAccess: ToolAccess? = null,
 )

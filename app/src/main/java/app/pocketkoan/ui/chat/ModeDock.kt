@@ -1,16 +1,11 @@
 package app.pocketkoan.ui.chat
 
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.expandHorizontally
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.foundation.background
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -44,7 +39,6 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import app.pocketkoan.R
-import app.pocketkoan.agent.AgentMode
 import app.pocketkoan.agent.InteractionMode
 
 /**
@@ -55,136 +49,62 @@ internal const val MODE_DOCK_MIN_CHIP_DP = 88f
 
 /**
  * Maximum width the mode capsules may take on a row with [rowWidthDp] dp of content.
- * Capsules wrap into a right-aligned second line beyond this, never push the model chip
- * off the left edge and never move under it.
  */
 internal fun modeDockMaxWidth(rowWidthDp: Float): Float =
     (rowWidthDp - MODE_DOCK_MIN_CHIP_DP).coerceAtLeast(0f)
 
 /**
- * The only mode control in the chat: a quiet capsule with Chat | Work and, while Work is
- * active, a lighter second capsule for Plan | Build. Plan/Build is hidden in Chat because
- * there is no agent to plan or build there.
+ * The only mode control in the chat: a compact capsule with Chat | Work, always on the
+ * right of the model chip. The old Plan | Build second capsule is gone: Work is always
+ * the full agent with the tools its access level allows, Chat has none.
  *
- * The control lives in the selector row above the composer, always on the right of the
- * model chip. Capsules keep their natural compact width (never stretched). When the two
- * capsules cannot share one line within the caller's max width, the second one wraps onto
- * a right-aligned line under the first — still to the right of the chip, which keeps its
- * own column on the left. Only on an extremely large font does that column become tight.
+ * The capsule keeps its natural width (never stretched across the row). When a very large
+ * font makes it wider than [Modifier.widthIn] allows, the two segments wrap right-aligned
+ * onto a second line — still to the right of the chip.
  */
 @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 internal fun ModeDock(
     interaction: InteractionMode,
-    agentMode: AgentMode,
     onInteractionChange: (InteractionMode) -> Unit,
-    onAgentModeChange: (AgentMode) -> Unit,
     modifier: Modifier = Modifier,
     animate: Boolean = true,
 ) {
-    val work = interaction == InteractionMode.WORK
     androidx.compose.foundation.layout.FlowRow(
         modifier = modifier,
         horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.End),
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        PrimaryModeCapsule(
-            interaction = interaction,
-            onInteractionChange = onInteractionChange,
+        ModeSegments(
+            options = listOf(
+                InteractionMode.CHAT to stringResource(R.string.mode_chat),
+                InteractionMode.WORK to stringResource(R.string.mode_work),
+            ),
+            selected = interaction,
             animate = animate,
+            onSelect = onInteractionChange,
         )
-        if (animate) {
-            // Expand from the primary capsule's edge: the model chip on the left gives up
-            // the width smoothly instead of the row jumping when Plan/Build appears.
-            AnimatedVisibility(
-                visible = work,
-                enter = expandHorizontally(animationSpec = tween(190)) + fadeIn(tween(150)),
-                exit = shrinkHorizontally(animationSpec = tween(150)) + fadeOut(tween(90)),
-            ) {
-                WorkSubMode(
-                    agentMode = agentMode,
-                    onAgentModeChange = onAgentModeChange,
-                    animate = true,
-                )
-            }
-        } else if (work) {
-            WorkSubMode(
-                agentMode = agentMode,
-                onAgentModeChange = onAgentModeChange,
-                animate = false,
-            )
-        }
     }
 }
 
-/** The `Chat | Work` capsule on its own. */
-@Composable
-internal fun PrimaryModeCapsule(
-    interaction: InteractionMode,
-    onInteractionChange: (InteractionMode) -> Unit,
-    animate: Boolean,
-    modifier: Modifier = Modifier,
-) {
-    ModeSegments(
-        options = listOf(
-            InteractionMode.CHAT to stringResource(R.string.mode_chat),
-            InteractionMode.WORK to stringResource(R.string.mode_work),
-        ),
-        selected = interaction,
-        primary = true,
-        animate = animate,
-        onSelect = onInteractionChange,
-        modifier = modifier,
-    )
-}
-
-/** The `Plan | Build` capsule alone; shown only while Work is selected. */
-@Composable
-internal fun WorkSubMode(
-    agentMode: AgentMode,
-    onAgentModeChange: (AgentMode) -> Unit,
-    animate: Boolean,
-    modifier: Modifier = Modifier,
-) {
-    ModeSegments(
-        options = listOf(
-            AgentMode.PLAN to stringResource(R.string.mode_plan),
-            AgentMode.BUILD to stringResource(R.string.mode_build),
-        ),
-        selected = agentMode,
-        primary = false,
-        animate = animate,
-        onSelect = onAgentModeChange,
-        modifier = modifier,
-    )
-}
-
 /**
- * One capsule, sized to its labels. [primary] is the Chat/Work choice; the secondary
- * Plan/Build one sits quieter.
+ * One capsule, sized to its labels.
  */
 @Composable
 private fun <T> ModeSegments(
     options: List<Pair<T, String>>,
     selected: T,
-    primary: Boolean,
     animate: Boolean,
     onSelect: (T) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     // In the light palette surfaceVariant and surface are only 6-9 levels from the
     // background, so a plain tonal capsule nearly vanished. The light theme therefore
-    // draws an outline and tints the active secondary segment with the accent; the dark
-    // theme keeps its original quieter surface pill.
+    // draws an outline and tints the active segment with the accent; the dark theme keeps
+    // its original quieter surface pill.
     val lightTheme = MaterialTheme.colorScheme.background.luminance() > 0.5f
-    val trackColor = if (primary) {
-        MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.72f)
-    } else {
-        MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.36f)
-    }
-    val outlineColor = MaterialTheme.colorScheme.outlineVariant.copy(
-        alpha = if (primary) 0.9f else 0.7f,
-    )
+    val trackColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.72f)
+    val outlineColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.9f)
     val segmentShape = RoundedCornerShape(8.dp)
     Row(
         modifier = modifier
@@ -220,9 +140,8 @@ private fun <T> ModeSegments(
             val background by animateColorAsState(
                 targetValue = when {
                     !active -> Color.Transparent
-                    primary -> MaterialTheme.colorScheme.primaryContainer
                     lightTheme -> MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
-                    else -> MaterialTheme.colorScheme.surface
+                    else -> MaterialTheme.colorScheme.primaryContainer
                 },
                 animationSpec = if (animate) tween(170) else snap(),
                 label = "modeSegmentBackground",
@@ -230,9 +149,8 @@ private fun <T> ModeSegments(
             val foreground by animateColorAsState(
                 targetValue = when {
                     !active -> MaterialTheme.colorScheme.onSurfaceVariant
-                    primary -> MaterialTheme.colorScheme.onPrimaryContainer
                     lightTheme -> MaterialTheme.colorScheme.onPrimaryContainer
-                    else -> MaterialTheme.colorScheme.primary
+                    else -> MaterialTheme.colorScheme.onPrimaryContainer
                 },
                 animationSpec = if (animate) tween(170) else snap(),
                 label = "modeSegmentForeground",

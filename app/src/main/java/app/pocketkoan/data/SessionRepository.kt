@@ -125,6 +125,9 @@ class SessionRepository(
 
     suspend fun delete(sessionId: String) = sessions.delete(sessionId)
 
+    /** Session ids of a project, so its running turns can be stopped before deletion. */
+    suspend fun idsInProject(projectId: String): List<String> = sessions.idsByProject(projectId)
+
     private companion object {
         /** Enough to read on a phone, small enough that a redraw is cheap. */
         const val UI_MESSAGE_LIMIT = 500
@@ -144,6 +147,16 @@ class SessionRepository(
     /** Rewrites a user message before asking the model again. */
     suspend fun updateContent(messageId: String, content: String) =
         messages.updateContent(messageId, content)
+
+    /**
+     * Rewrites one user message of this chat and drops everything after it in a single
+     * transaction. The old code ran two separate writes and started the retry regardless
+     * of their outcome; a failure could leave the new text answered by the old reply.
+     * Returns false when the message is missing, belongs to another chat, or is not the
+     * user's own message.
+     */
+    suspend fun editUserMessage(sessionId: String, messageId: String, replacement: String): Boolean =
+        messages.editUserMessage(sessionId, messageId, replacement)
 
     /** Drops the previous answer but keeps the question, so "retry" sends no new message. */
     suspend fun dropLastAnswer(sessionId: String): Boolean {

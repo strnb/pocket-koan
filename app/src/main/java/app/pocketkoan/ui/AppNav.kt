@@ -144,6 +144,12 @@ fun AppNav(
                         popUpTo(Routes.SHARE) { inclusive = true }
                     }
                 },
+                onCancel = {
+                    onSharedConsumed()
+                    nav.navigate(Routes.PROJECTS) {
+                        popUpTo(Routes.SHARE) { inclusive = true }
+                    }
+                },
             )
         }
         composable(Routes.SESSIONS) { entry ->

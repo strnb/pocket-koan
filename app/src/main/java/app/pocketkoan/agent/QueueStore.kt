@@ -24,12 +24,23 @@ private data class StoredFile(
 private data class StoredTurn(
     val text: String,
     val files: List<StoredFile> = emptyList(),
-    val mode: String = "build",
     val rules: String? = null,
     val forceVision: Boolean = false,
     val interaction: String? = null,
     /** Wall-clock send time; zero for turns written before this field existed. */
     val sentAt: Long = 0L,
+    /**
+     * Step budget chosen when the message was sent; 0 means unlimited. Older files have
+     * no field at all and read as the default 128. The removed Plan/Build `mode` field,
+     * if present in an old file, is ignored.
+     */
+    val stepLimit: Int = AgentLoop.DEFAULT_MAX_STEPS,
+    /** Model id at send time; absent in files written by older builds. */
+    val model: String? = null,
+    /** Network switch at send time; absent in old files, which then use the current one. */
+    val networkEnabled: Boolean? = null,
+    /** Access level at send time ("read"/"project"/"full"); absent in old files. */
+    val toolAccess: String? = null,
 )
 
 /** A session's queue as it is written to disk. */
@@ -71,11 +82,16 @@ class QueueStore(private val file: File) {
                                 size = stored.size,
                             )
                         },
-                        mode = AgentMode.from(turn.mode),
+                        stepLimit = turn.stepLimit.coerceAtLeast(0),
                         rules = turn.rules,
                         forceVision = turn.forceVision,
                         interaction = InteractionMode.from(turn.interaction),
                         sentAt = turn.sentAt,
+                        model = turn.model,
+                        networkEnabled = turn.networkEnabled,
+                        toolAccess = turn.toolAccess?.let { access ->
+                            ToolAccess.entries.firstOrNull { it.storageValue == access }
+                        },
                     )
                 }
             }
@@ -108,11 +124,14 @@ class QueueStore(private val file: File) {
                                     size = attachment.size,
                                 )
                             },
-                            mode = turn.mode.storageValue,
+                            stepLimit = turn.stepLimit.coerceAtLeast(0),
                             rules = turn.rules,
                             forceVision = turn.forceVision,
                             interaction = turn.interaction.storageValue,
                             sentAt = turn.sentAt,
+                            model = turn.model,
+                            networkEnabled = turn.networkEnabled,
+                            toolAccess = turn.toolAccess?.storageValue,
                         )
                     },
                 )
