@@ -499,7 +499,7 @@ filesDir/
 
 - CI: `lintDebug testDebugUnitTest assembleDebug` на каждый push/PR.
 - Release workflow по тегу `v*`, подпись из secrets, SHA-256, APK в GitHub Release.
-- Dependabot для Gradle и GitHub Actions (включить в настройках репозитория).
+- Зависимости Gradle и GitHub Actions обновляются вручную через PR с проверкой CI; Dependabot отключён.
 
 ---
 
@@ -525,7 +525,7 @@ filesDir/
 
 Репозиторий создан и запушен 2026-12-01: <https://github.com/strnb/pocket-koan> (public, MIT).
 Первый коммит `feat: первая версия Pocket Koan`, 73 файла. CI запускается на каждый push и PR;
-Dependabot включён и уже открыл первые PR.
+Dependabot отключён, зависимости обновляются вручную.
 
 Осталось сделать владельцу:
 
@@ -537,7 +537,7 @@ Dependabot включён и уже открыл первые PR.
 4. Создать тег `v0.1.0` только после настройки secrets: release workflow намеренно падает без
    подписи, чтобы не публиковать нерабочий APK.
 5. Включить private vulnerability reporting (Settings → Security) и, опционально, Discussions.
-6. Проверить первый CI-run и смержить/закрыть PR Dependabot после зелёных проверок.
+6. Проверить зелёный CI-run на текущем `main`.
 7. Перепроверить имя/пакет и товарный знак перед публикацией в Play.
 
 ### 13.3. Лицензирование
@@ -690,7 +690,7 @@ GitHub Releases остаётся основным каналом.
 Открытые (не блокируют MVP):
 
 - Миграция на AGP 9 / compileSdk 37: нужна для androidx navigation 2.10, Compose 1.13 и
-  BOM 2026.x. Отдельная задача, Dependabot эти мажоры пока игнорирует.
+  BOM 2026.x. Отдельная задача, мажорные обновления выполняются вручную.
 - Нужен ли OAuth-вход в Console вместо вставки ключа?
 - Нужны ли шаблоны Word от пользователя (`.docx` + плейсхолдеры)?
 - Нужен ли веб-поиск (Brave/Tavily) или достаточно `fetch_url`?
