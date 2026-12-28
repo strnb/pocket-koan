@@ -203,6 +203,13 @@ class AgentLoop(
         var completionTokens = 0
         // Text of the step being streamed that is not committed to the chat database yet.
         val unsaved = StringBuilder()
+        // Wall-clock start of this turn and how long the model was actually writing:
+        // from the first delta of a step to the end of that step's stream. Tools, thinking
+        // before the first token and upload wait are not generation and must not slow down
+        // the tokens-per-second shown under the answer.
+        val runStartedAt = System.currentTimeMillis()
+        var generationMs = 0L
+        var stepFirstDeltaAt = 0L
 
         try {
         var stepIndex = 0
@@ -213,6 +220,7 @@ class AgentLoop(
             val text = StringBuilder()
             val toolCalls = ToolCallAccumulator()
             var failure: RunError? = null
+            stepFirstDeltaAt = 0L
 
             client.streamChat(
                 apiKey = apiKey,
@@ -247,6 +255,7 @@ class AgentLoop(
             ).collect { event ->
                 when (event) {
                     is StreamEvent.TextDelta -> {
+                        if (stepFirstDeltaAt == 0L) stepFirstDeltaAt = System.currentTimeMillis()
                         text.append(event.text)
                         unsaved.append(event.text)
                         emit(AgentEvent.Text(event.text))
@@ -262,6 +271,10 @@ class AgentLoop(
                 }
             }
 
+            // This step's stream has ended: count how long text was being generated.
+            if (stepFirstDeltaAt > 0L) {
+                generationMs += (System.currentTimeMillis() - stepFirstDeltaAt).coerceAtLeast(0L)
+            }
             val calls = toolCalls.build()
             // Chat offers no tools. A provider can still return a tool call (some models
             // hallucinate them from history), so ignore it here rather than executing or
@@ -289,6 +302,11 @@ class AgentLoop(
                 // Non-cancellable: once the step is complete, the insert and clearing the
                 // unsaved buffer must both happen. A Stop in this window used to lose the
                 // finished answer or make AgentRuns insert it a second time.
+                // Only a finished answer (no further tool call) or a run that ended with an
+                // error carries timing; mid-turn narration would show a meaningless slice.
+                val finishedRun = effectiveCalls.isEmpty() || failure != null
+                val finishedAt = System.currentTimeMillis()
+                val metaDuration = if (finishedRun) (finishedAt - runStartedAt).coerceAtLeast(0L) else 0L
                 withContext(NonCancellable) {
                     sessions.addAssistantMessage(
                         sessionId = sessionId,
@@ -299,6 +317,8 @@ class AgentLoop(
                         model = model,
                         promptTokens = promptTokens,
                         completionTokens = completionTokens,
+                        durationMs = metaDuration,
+                        generationMs = if (finishedRun) generationMs else 0L,
                     )
                 }
                 unsaved.clear()
@@ -363,12 +383,20 @@ class AgentLoop(
             // seen or insert the same final answer twice. This runs non-cancellable, so
             // the unanswered tail of a stopped stream is kept exactly once.
             if (unsaved.isNotBlank()) {
+                val stoppedAt = System.currentTimeMillis()
+                val partialGeneration = generationMs + if (stepFirstDeltaAt > 0L) {
+                    (stoppedAt - stepFirstDeltaAt).coerceAtLeast(0L)
+                } else {
+                    0L
+                }
                 withContext(NonCancellable) {
                     runCatching {
                         sessions.addAssistantMessage(
                             sessionId = sessionId,
                             content = unsaved.toString(),
                             model = model,
+                            durationMs = (stoppedAt - runStartedAt).coerceAtLeast(0L),
+                            generationMs = partialGeneration,
                         )
                     }
                 }

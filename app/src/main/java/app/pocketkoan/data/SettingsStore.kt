@@ -125,6 +125,23 @@ class SettingsStore(context: Context) {
             prefs.edit { putInt(KEY_THEME, value) }
         }
 
+    /**
+     * Material You: take the palette from the wallpaper on Android 12+. Off by default,
+     * the amber identity is the default look and dynamic colours can lose contrast checks.
+     */
+    var dynamicColors: Boolean
+        get() = prefs.getBoolean(KEY_DYNAMIC_COLORS, false)
+        set(value) {
+            prefs.edit { putBoolean(KEY_DYNAMIC_COLORS, value) }
+        }
+
+    /** Pure black background in the dark theme, for AMOLED screens. Off by default. */
+    var amoledTheme: Boolean
+        get() = prefs.getBoolean(KEY_AMOLED_THEME, false)
+        set(value) {
+            prefs.edit { putBoolean(KEY_AMOLED_THEME, value) }
+        }
+
     /** Empty = follow the system, otherwise a BCP-47 language tag such as "ru". */
     var languageTag: String
         get() = prefs.getString(KEY_LANGUAGE, "").orEmpty()
@@ -328,6 +345,8 @@ class SettingsStore(context: Context) {
         const val KEY_MEMORY = "memory_across_chats"
         const val KEY_MEMORY_OFF = "memory_off_chats"
         const val KEY_THEME = "theme_mode"
+        const val KEY_DYNAMIC_COLORS = "dynamic_colors"
+        const val KEY_AMOLED_THEME = "amoled_theme"
         const val KEY_LANGUAGE = "language_tag"
         const val KEY_PRESET = "provider_preset"
         const val KEY_PROVIDER_LEGACY = "provider_kind"

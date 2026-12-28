@@ -10,13 +10,18 @@ import app.pocketkoan.agent.InteractionMode
 import app.pocketkoan.agent.LocalReason
 import app.pocketkoan.agent.RunFailure
 import app.pocketkoan.agent.RunState
+import app.pocketkoan.data.CommandStore
 import app.pocketkoan.data.db.MessageEntity
+import app.pocketkoan.tools.SlashCommand
+import app.pocketkoan.tools.SlashCommandRules
 import app.pocketkoan.files.Attachment
 import app.pocketkoan.files.AttachmentPolicy
 import app.pocketkoan.files.StoredAttachment
 import app.pocketkoan.files.StoredAttachments
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
@@ -38,6 +43,55 @@ class ChatViewModel(
         container.runs.queued(sessionId)
 
     fun removeQueued(id: Int) = container.runs.removeQueued(sessionId, id)
+
+    /** Moves a waiting message one place earlier in the shared queue. */
+    fun moveQueuedUp(id: Int) = container.runs.moveQueuedUp(sessionId, id)
+
+    /**
+     * Slash commands of this chat's project (`.koan/commands.json`). Personal presets:
+     * they are expanded on Send and never shown to the model as tools.
+     */
+    var commands by mutableStateOf<List<SlashCommand>>(emptyList())
+        private set
+
+    /**
+     * True after the first load attempt. Send waits for this moment: expanding `/name`
+     * before the file is read would send the literal `/name args` to the model.
+     */
+    var commandsLoaded by mutableStateOf(false)
+        private set
+
+    private var commandStore: CommandStore? = null
+
+    private suspend fun commandStore(): CommandStore? {
+        commandStore?.let { return it }
+        val projectId = runCatching { container.sessions.get(sessionId)?.projectId }.getOrNull()
+            ?: return null
+        val store = runCatching { CommandStore(container.projectDirById(projectId)) }.getOrNull()
+            ?: return null
+        commandStore = store
+        return store
+    }
+
+    fun reloadCommands() {
+        viewModelScope.launch {
+            val store = commandStore()
+            if (store != null) {
+                commands = withContext(Dispatchers.IO) { store.load() }
+            }
+            // Even when the project could not be read, typing must not stay blocked: the
+            // text goes out literally and the next open retries the load.
+            commandsLoaded = true
+        }
+    }
+
+    /** Saves the edited list; false when the file could not be written. */
+    suspend fun saveCommands(list: List<SlashCommand>): Boolean {
+        val store = commandStore() ?: return false
+        val saved = withContext(Dispatchers.IO) { store.save(list) }
+        if (saved) commands = withContext(Dispatchers.IO) { store.load() }
+        return saved
+    }
 
     val messages: Flow<List<MessageEntity>> = container.sessions.observeMessages(sessionId)
 
@@ -111,6 +165,7 @@ class ChatViewModel(
     private var draftEpoch = container.drafts.epoch()
 
     init {
+        reloadCommands()
         // A restored queue may have waited for a key or model; opening the chat retries it.
         if (queued.value.isNotEmpty()) container.runs.resumeQueued(sessionId)
         // Subscribe before the first read so a clear-all that lands mid-load is seen.
@@ -355,7 +410,9 @@ class ChatViewModel(
         interaction: InteractionMode = InteractionMode.WORK,
         stepLimit: Int = container.settings.agentStepLimit,
     ): Boolean {
-        val text = draftText
+        // `/name args` becomes the command's full prompt before the message is stored, so
+        // the model only ever sees ordinary user text. Unknown commands pass unchanged.
+        val text = SlashCommandRules.apply(draftText, commands)
         val files = attachments
         lastSendForceVision = forceVision
         // Anything submitted after this point is input typed after pressing Send and must

@@ -48,6 +48,10 @@ data class ExportedMessage(
     val toolName: String? = null,
     /** Empty for schema v1 files and for messages without attachments. */
     val attachments: List<ExportedAttachment> = emptyList(),
+    /** Timing of the answer's run; 0 for old files and for messages not measured. */
+    val durationMs: Long = 0,
+    /** Time the model spent generating text, for tokens per second; 0 when not measured. */
+    val generationMs: Long = 0,
 )
 
 /**

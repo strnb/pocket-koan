@@ -329,9 +329,9 @@
     <string name="memory_size">%1$d chars</string>
     <string name="memory_saved">Memory saved</string>
     <string name="memory_failed">Could not save the memory file.</string>
-    <string name="memory_hint">Short notes for the next chat: what is done, what is next, open questions. Five lines is enough. AGENTS.md outranks this file.</string>
+    <string name="memory_hint">Short notes for the next chats. The agent adds dated notes itself through save_memory; pin the ones that must survive when the file outgrows the prompt window. AGENTS.md outranks this file.</string>
 
-    <string name="memory_truncated">The file is longer than the prompt window: only its last 8 000 characters are sent to the model. The whole file is kept.</string>
+    <string name="memory_truncated">The file is longer than the prompt window: pinned notes and the newest ones are sent (up to 8 000 characters). The whole file is kept.</string>
     <string name="memory_changed">The file changed since you opened it. Reopen the sheet to see the latest notes.</string>
 
     <string name="save_failed">Could not save the file</string>
@@ -453,7 +453,6 @@
     <string name="camera_failed">The camera is unavailable or the shot could not be saved.</string>
 
     <string name="attachment_limit_reached">%1$d file(s) were not added: a message holds at most 12 attachments.</string>
-    <string name="chat_step_of">Step %1$d of %2$d</string>
     <string name="chat_edit_stop_title">Stop the answer and edit?</string>
     <string name="chat_edit_stop_text">The current answer will be stopped and the queued messages cleared. Then the message is saved and sent to the model with your new text.</string>
     <string name="chat_edit_stop_confirm">Stop and edit</string>
@@ -478,4 +477,49 @@
     <string name="settings_python_on">Python is allowed (unsafe)</string>
     <string name="settings_python_off">Python is off</string>
     <string name="settings_python_hint">Lets the model run Python (SymPy, mpmath) in Work. It runs inside the app process, not a sandbox: code can reach app data and try to read the API key. Turn on only for code you trust.</string>
+    <string name="working_phase_thinking">Thinking…</string>
+    <string name="working_phase_streaming">Writing…</string>
+    <string name="working_phase_stopping">Stopping…</string>
+    <string name="working_tokens_approx">≈%1$s tokens</string>
+    <string name="working_silence">quiet %1$ds</string>
+    <string name="working_stalled">provider is silent</string>
+    <string name="common_share">Share</string>
+    <string name="chat_edit">Edit</string>
+    <string name="chat_share_failed">Couldn\'t share the message</string>
+    <string name="message_meta_tokens">%1$d tokens</string>
+    <string name="chat_queue_title_count">Queue · %1$d</string>
+    <string name="chat_queue_waiting">waiting %1$s</string>
+    <string name="chat_queue_move_up">Move up</string>
+    <string name="chat_context_badge">Context %1$s</string>
+    <string name="chat_new_below">New text below</string>
+    <string name="chat_info_context_dropped">Oldest %1$d turns (≈%2$s tokens) will be dropped on send</string>
+    <string name="chat_info_context_fits">History fits the send budget (≈%1$s tokens)</string>
+    <string name="chat_info_avg_speed">Average speed</string>
+    <string name="settings_dynamic_colors">Material You colours</string>
+    <string name="settings_dynamic_colors_hint">Take the palette from the wallpaper (Android 12+). Off keeps the amber theme.</string>
+    <string name="settings_amoled">True black (AMOLED)</string>
+    <string name="settings_amoled_hint">Pure black background in the dark theme, for AMOLED screens.</string>
+    <string name="commands_title">Slash commands</string>
+    <string name="commands_hint">Type /name in the composer: the template opens with your arguments filled in. Kept on this device in .koan/commands.json; the model never sees them as tools.</string>
+    <string name="commands_add">Add command</string>
+    <string name="commands_edit">Edit command</string>
+    <string name="commands_empty">No commands yet. Add one, for example /sum with the template "Explain briefly: {{args}}".</string>
+    <string name="commands_save_failed">Could not save the commands.</string>
+    <string name="commands_name">Name (without /)</string>
+    <string name="commands_description">Short description</string>
+    <string name="commands_template">Prompt template</string>
+    <string name="commands_template_hint">Use {{args}} where the text after the command goes.</string>
+    <string name="commands_open">Slash commands…</string>
+    <string name="memory_add_note">Add note</string>
+    <string name="memory_edit_note">Edit note</string>
+    <string name="memory_note_label">Note text</string>
+    <string name="memory_edit_as_text">Edit as text</string>
+    <string name="memory_delete_title">Delete this note?</string>
+    <string name="memory_pinned">pinned</string>
+    <string name="memory_unpin">Unpin note</string>
+    <string name="memory_pin">Pin note</string>
+    <string name="memory_stale">older than 60 days</string>
+    <string name="settings_search_hint">Search settings</string>
+    <string name="settings_search_empty">Nothing matches.</string>
+    <string name="common_clear">Clear</string>
 </resources>

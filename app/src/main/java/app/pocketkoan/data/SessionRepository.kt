@@ -86,6 +86,8 @@ class SessionRepository(
         model: String? = null,
         promptTokens: Int = 0,
         completionTokens: Int = 0,
+        durationMs: Long = 0,
+        generationMs: Long = 0,
     ): MessageEntity {
         val message = MessageEntity(
             id = UUID.randomUUID().toString(),
@@ -97,6 +99,8 @@ class SessionRepository(
             model = model,
             promptTokens = promptTokens,
             completionTokens = completionTokens,
+            durationMs = durationMs,
+            generationMs = generationMs,
         )
         messages.insert(message)
         sessions.touch(sessionId, message.createdAt)
@@ -188,6 +192,8 @@ class SessionRepository(
         toolCallId: String?,
         toolName: String?,
         attachmentsJson: String? = null,
+        durationMs: Long = 0,
+        generationMs: Long = 0,
     ) {
         messages.insert(
             MessageEntity(
@@ -200,6 +206,8 @@ class SessionRepository(
                 toolName = toolName,
                 createdAt = createdAt,
                 attachmentsJson = attachmentsJson,
+                durationMs = durationMs,
+                generationMs = generationMs,
             ),
         )
     }

@@ -246,6 +246,8 @@ class ProjectArchive {
         toolName = toolName,
         attachments = app.pocketkoan.files.StoredAttachments.decode(attachmentsJson)
             .map(ExportedAttachment::from),
+        durationMs = durationMs,
+        generationMs = generationMs,
     )
 
     /**

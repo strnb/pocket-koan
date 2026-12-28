@@ -79,6 +79,8 @@ class SessionExportIo(private val context: Context) {
                 toolName = it.toolName,
                 attachments = app.pocketkoan.files.StoredAttachments.decode(it.attachmentsJson)
                     .map(ExportedAttachment::from),
+                durationMs = it.durationMs,
+                generationMs = it.generationMs,
             )
         }
 

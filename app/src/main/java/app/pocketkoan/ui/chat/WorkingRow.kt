@@ -21,33 +21,48 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.pocketkoan.R
+import app.pocketkoan.agent.RunPhase
+import app.pocketkoan.agent.RunTelemetry
 import kotlinx.coroutines.delay
 
-/** "Работаю… 0:12" with a live clock, so a long run never looks frozen. */
+/**
+ * Live status of the run: the phase ("Thinking…", "Writing…", "Python · 0:07"), the clock,
+ * the live token speed while text streams, and how long the last event has been silent.
+ * Ticks four times a second so the speed meter and the heartbeat move smoothly; the text
+ * itself is throttled upstream in AgentRuns.
+ */
 @Composable
 fun WorkingRow(
     startedAt: Long,
     modifier: Modifier = Modifier,
     stepLabel: String? = null,
     progressLine: String? = null,
-    /** Current model step, 0 before the first one starts. */
-    step: Int = 0,
-    /** Step budget of this run; 0 when unlimited. */
-    stepLimit: Int = 0,
+    phase: RunPhase = RunPhase.THINKING,
+    stepStartedAt: Long = 0L,
+    firstTokenAt: Long = 0L,
+    streamedChars: Int = 0,
+    lastEventAt: Long = 0L,
+    toolStartedAt: Long = 0L,
 ) {
     // A zero anchor (state from before the run recorded its start) would print 57 years;
     // fall back to the first composition instead.
     val anchor = remember(startedAt) {
         if (startedAt > 0L) startedAt else System.currentTimeMillis()
     }
-    var elapsed by remember(anchor) { mutableLongStateOf(0L) }
+    var now by remember(anchor) { mutableLongStateOf(System.currentTimeMillis()) }
 
     LaunchedEffect(anchor) {
         while (true) {
-            elapsed = ((System.currentTimeMillis() - anchor) / 1000L).coerceAtLeast(0L)
-            delay(1_000)
+            now = System.currentTimeMillis()
+            delay(TICK_MS)
         }
     }
+
+    val stepBase = if (stepStartedAt > 0L) stepStartedAt else anchor
+    val toolBase = if (toolStartedAt > 0L) toolStartedAt else stepBase
+    val overallSeconds = ((now - anchor) / 1000L).coerceAtLeast(0L)
+    val stepSeconds = ((now - stepBase) / 1000L).coerceAtLeast(0L)
+    val toolSeconds = ((now - toolBase) / 1000L).coerceAtLeast(0L)
 
     Row(
         modifier = modifier.padding(horizontal = 16.dp, vertical = 2.dp),
@@ -60,25 +75,65 @@ fun WorkingRow(
             color = MaterialTheme.colorScheme.primary,
         )
         Column(Modifier.weight(1f)) {
-            val clock = formatDuration(elapsed)
+            val primary = when {
+                phase == RunPhase.STOPPING -> stringResource(R.string.working_phase_stopping)
+                phase == RunPhase.TOOL && stepLabel != null ->
+                    stringResource(
+                        R.string.notif_running,
+                        stepLabel,
+                        formatDuration(if (toolStartedAt > 0L) toolSeconds else stepSeconds),
+                    )
+                phase == RunPhase.STREAMING ->
+                    stringResource(R.string.working_phase_streaming) + " · " +
+                        formatDuration(overallSeconds)
+                else ->
+                    stringResource(R.string.working_phase_thinking) + " · " +
+                        formatDuration(if (stepStartedAt > 0L) stepSeconds else overallSeconds)
+            }
+            // No "step N of M" here: the step is already named in the notification and the
+            // working row is about what is happening now and how fast, not how many turns
+            // the agent may still take. Tabular digits stop the clock from jittering.
             Text(
-                text = if (stepLabel != null) {
-                    stringResource(
-                        R.string.chat_working,
-                        stringResource(R.string.notif_running, stepLabel, clock),
-                    )
-                } else if (step > 0 && stepLimit > 0) {
-                    // Finite budget chosen in Settings: show how far along the run is.
-                    stringResource(
-                        R.string.chat_working,
-                        stringResource(R.string.chat_step_of, step, stepLimit) + " · " + clock,
-                    )
-                } else {
-                    stringResource(R.string.chat_working, clock)
-                },
-                style = MaterialTheme.typography.bodySmall,
+                text = primary,
+                style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+            val extras = mutableListOf<String>()
+            if (phase == RunPhase.STREAMING) {
+                val live = RunTelemetry.liveRate(streamedChars, firstTokenAt, now)
+                if (live.tokens > 0L) {
+                    extras += stringResource(
+                        R.string.working_tokens_approx,
+                        ContextBudget.formatTokens(live.tokens),
+                    )
+                }
+                RunTelemetry.formatRate(live.rate).takeIf { it.isNotEmpty() }?.let { extras += it }
+            }
+            // Heartbeat only while waiting on the model: a long Python run or a slow tool is
+            // normal and must not be reported as a silent provider.
+            if (phase == RunPhase.THINKING || phase == RunPhase.STREAMING) {
+                val silence = RunTelemetry.silenceSeconds(now, lastEventAt)
+                if (RunTelemetry.isQuiet(silence)) {
+                    extras += stringResource(R.string.working_silence, silence)
+                    if (RunTelemetry.looksStalled(silence, phase)) {
+                        extras += stringResource(R.string.working_stalled)
+                    }
+                }
+            }
+            if (extras.isNotEmpty()) {
+                Text(
+                    text = extras.joinToString(" · "),
+                    style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                    color = if (
+                        (phase == RunPhase.THINKING || phase == RunPhase.STREAMING) &&
+                        RunTelemetry.looksStalled(RunTelemetry.silenceSeconds(now, lastEventAt), phase)
+                    ) {
+                        MaterialTheme.colorScheme.error
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    },
+                )
+            }
             progressLine?.takeIf { it.isNotBlank() }?.let { line ->
                 Text(
                     text = line,
@@ -93,6 +148,9 @@ fun WorkingRow(
         }
     }
 }
+
+/** 250 ms: fast enough for a smooth speed meter and heartbeat without busy looping. */
+private const val TICK_MS = 250L
 
 /** m:ss, or h:mm:ss past an hour. */
 internal fun formatDuration(seconds: Long): String {

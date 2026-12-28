@@ -54,6 +54,37 @@ class TurnQueue {
         }
     }
 
+    /**
+     * Moves the turn [id] one place earlier. Its send time is swapped with the turn it
+     * passes, so the scheduler (which picks the earliest send time across chats) starts
+     * them in the order the user now sees. The first turn has nowhere to move.
+     */
+    fun moveUp(id: Int): Boolean = synchronized(lock) {
+        val list = pending.value.toMutableList()
+        val index = list.indexOfFirst { it.id == id }
+        if (index <= 0) return false
+        val current = list[index]
+        val previous = list[index - 1]
+        // Zero marks turns restored from older builds; they sort before timed ones, so
+        // keep the moved turn untimed whenever the passed turn was (or the moved one is).
+        val currentSentAt: Long
+        val previousSentAt: Long
+        if (previous.sentAt <= 0L) {
+            currentSentAt = 0L
+            previousSentAt = if (current.sentAt > 0L) current.sentAt else 0L
+        } else if (current.sentAt <= 0L) {
+            currentSentAt = 0L
+            previousSentAt = previous.sentAt
+        } else {
+            currentSentAt = previous.sentAt
+            previousSentAt = current.sentAt
+        }
+        list[index] = previous.copy(sentAt = previousSentAt)
+        list[index - 1] = current.copy(sentAt = currentSentAt)
+        pending.value = list
+        true
+    }
+
     fun clear() {
         synchronized(lock) { pending.value = emptyList() }
     }

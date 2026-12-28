@@ -614,4 +614,17 @@ class ToolRegistryTest {
         // Same backup path as the manual editor, so a bad write can be recovered.
         assertThat(File(root, ".koan/backup/MEMORY.md.bak").readText()).isEqualTo("# old\n")
     }
+
+    @Test
+    fun saveMemoryDoesNotWriteTheSameNoteTwice() = runBlocking {
+        val first = registry.execute("save_memory", """{"note":"User prefers short answers"}""", root)
+        val second = registry.execute("save_memory", """{"note":"user prefers short answers."}""", root)
+
+        assertThat(first.ok).isTrue()
+        assertThat(second.ok).isTrue()
+        assertThat(second.output).contains("Already")
+        val lines = File(root, "MEMORY.md").readLines().filter { it.startsWith("- ") }
+        assertThat(lines).hasSize(1)
+    }
+
 }

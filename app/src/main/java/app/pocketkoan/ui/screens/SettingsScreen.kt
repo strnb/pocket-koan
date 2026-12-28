@@ -42,6 +42,10 @@ import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
@@ -79,6 +83,7 @@ import app.pocketkoan.api.UsageReport
 import app.pocketkoan.files.ProjectFiles
 import app.pocketkoan.ui.chat.ProviderSection
 import app.pocketkoan.ui.components.ScreenHeader
+import app.pocketkoan.ui.settings.SettingsSearchPanel
 import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -110,6 +115,7 @@ fun SettingsScreen(
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     var tab by rememberSaveable { mutableStateOf(SettingsTab.MAIN) }
+    var query by rememberSaveable { mutableStateOf("") }
     var model by remember { mutableStateOf(container.settings.model) }
     var preset by remember { mutableStateOf(container.settings.preset) }
     var exportTree by remember { mutableStateOf(container.settings.exportTreeUri) }
@@ -118,6 +124,8 @@ fun SettingsScreen(
     var webTools by remember { mutableStateOf(container.settings.networkToolsEnabled) }
     var pythonOn by remember { mutableStateOf(container.settings.pythonEnabled) }
     var themeMode by remember { mutableStateOf(ThemeMode.from(container.settings.themeMode)) }
+    var dynamicColors by remember { mutableStateOf(container.settings.dynamicColors) }
+    var amoledTheme by remember { mutableStateOf(container.settings.amoledTheme) }
     var languageTag by remember { mutableStateOf(container.settings.languageTag) }
     var keepInBackground by remember {
         mutableStateOf(container.settings.keepRunningInBackground)
@@ -213,6 +221,37 @@ fun SettingsScreen(
             onBack = onBack,
         )
 
+        // Search across every tab: a match shows its tab name and opens it on tap.
+        OutlinedTextField(
+            value = query,
+            onValueChange = { query = it },
+            singleLine = true,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 4.dp),
+            placeholder = { Text(stringResource(R.string.settings_search_hint)) },
+            leadingIcon = {
+                Icon(
+                    imageVector = Icons.Filled.Search,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            },
+            trailingIcon = {
+                if (query.isNotEmpty()) {
+                    IconButton(onClick = { query = "" }) {
+                        Icon(
+                            imageVector = Icons.Filled.Close,
+                            contentDescription = stringResource(R.string.common_clear),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            },
+            shape = RoundedCornerShape(14.dp),
+        )
+
+        if (query.isBlank()) {
         PrimaryScrollableTabRow(
             selectedTabIndex = tab.ordinal,
             edgePadding = 8.dp,
@@ -502,6 +541,47 @@ fun SettingsScreen(
                                 },
                             )
                         }
+
+                        // Material You is an Android 12+ feature; older phones never see the row.
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                            Divider()
+                            SettingsRow(
+                                title = stringResource(R.string.settings_dynamic_colors),
+                                subtitle = stringResource(R.string.settings_dynamic_colors_hint),
+                                onClick = {
+                                    container.settings.dynamicColors = !container.settings.dynamicColors
+                                    dynamicColors = container.settings.dynamicColors
+                                },
+                                trailing = {
+                                    androidx.compose.material3.Switch(
+                                        checked = dynamicColors,
+                                        onCheckedChange = { on ->
+                                            container.settings.dynamicColors = on
+                                            dynamicColors = on
+                                        },
+                                    )
+                                },
+                            )
+                        }
+
+                        Divider()
+                        SettingsRow(
+                            title = stringResource(R.string.settings_amoled),
+                            subtitle = stringResource(R.string.settings_amoled_hint),
+                            onClick = {
+                                container.settings.amoledTheme = !container.settings.amoledTheme
+                                amoledTheme = container.settings.amoledTheme
+                            },
+                            trailing = {
+                                androidx.compose.material3.Switch(
+                                    checked = amoledTheme,
+                                    onCheckedChange = { on ->
+                                        container.settings.amoledTheme = on
+                                        amoledTheme = on
+                                    },
+                                )
+                            },
+                        )
 
                         Divider()
                         Column(Modifier.padding(vertical = 6.dp)) {
@@ -821,6 +901,21 @@ fun SettingsScreen(
 
             Spacer(Modifier.height(8.dp))
         }
+        }
+        } else {
+            SettingsSearchPanel(
+                query = query,
+                onOpen = { target ->
+                    query = ""
+                    tab = when (target) {
+                        app.pocketkoan.ui.settings.SettingsTabKey.MAIN -> SettingsTab.MAIN
+                        app.pocketkoan.ui.settings.SettingsTabKey.CHAT -> SettingsTab.CHAT
+                        app.pocketkoan.ui.settings.SettingsTabKey.FILES -> SettingsTab.FILES
+                        app.pocketkoan.ui.settings.SettingsTabKey.ABOUT -> SettingsTab.ABOUT
+                    }
+                },
+                modifier = Modifier.weight(1f),
+            )
         }
     }
 

@@ -333,9 +333,9 @@
     <string name="memory_size">%1$d симв.</string>
     <string name="memory_saved">Память сохранена</string>
     <string name="memory_failed">Не удалось сохранить файл памяти.</string>
-    <string name="memory_hint">Короткие заметки для следующего чата: что сделано, что дальше, открытые вопросы. Пяти строк достаточно. AGENTS.md главнее этого файла.</string>
+    <string name="memory_hint">Короткие заметки для следующих чатов. Агент сам дописывает датированные заметки через save_memory; закрепляйте те, что должны выжить, когда файл перерастёт окно промпта. AGENTS.md важнее этого файла.</string>
 
-    <string name="memory_truncated">Файл длиннее окна промпта: в модель уходят только последние 8 000 символов. Сам файл сохраняется целиком.</string>
+    <string name="memory_truncated">Файл длиннее окна промпта: модели уходят закреплённые и самые новые заметки (до 8 000 символов). Весь файл сохраняется.</string>
     <string name="memory_changed">Файл изменился с момента открытия. Открой шторку заново, чтобы увидеть свежие заметки.</string>
 
     <string name="save_failed">Не удалось сохранить файл</string>
@@ -459,7 +459,6 @@
     <string name="camera_failed">Камера недоступна или снимок не сохранился.</string>
 
     <string name="attachment_limit_reached">%1$d файл(ов) не добавлены: в сообщении не больше 12 вложений.</string>
-    <string name="chat_step_of">Шаг %1$d из %2$d</string>
     <string name="chat_edit_stop_title">Остановить ответ и отредактировать?</string>
     <string name="chat_edit_stop_text">Текущий ответ будет остановлен, очередь очищена. Затем сообщение сохранится и уйдёт модели с новым текстом.</string>
     <string name="chat_edit_stop_confirm">Остановить и отредактировать</string>
@@ -484,4 +483,49 @@
     <string name="settings_python_on">Python разрешён (небезопасно)</string>
     <string name="settings_python_off">Python выключен</string>
     <string name="settings_python_hint">Разрешает модели запускать Python (SymPy, mpmath) в «Работе». Код выполняется в процессе приложения, это не песочница: он может добраться до данных приложения и попытаться прочитать ключ API. Включайте только для кода, которому доверяете.</string>
+    <string name="working_phase_thinking">Думает…</string>
+    <string name="working_phase_streaming">Пишет…</string>
+    <string name="working_phase_stopping">Остановка…</string>
+    <string name="working_tokens_approx">≈%1$s ток.</string>
+    <string name="working_silence">тишина %1$d с</string>
+    <string name="working_stalled">провайдер молчит</string>
+    <string name="common_share">Поделиться</string>
+    <string name="chat_edit">Изменить</string>
+    <string name="chat_share_failed">Не удалось поделиться сообщением</string>
+    <string name="message_meta_tokens">%1$d ток.</string>
+    <string name="chat_queue_title_count">Очередь · %1$d</string>
+    <string name="chat_queue_waiting">ждёт %1$s</string>
+    <string name="chat_queue_move_up">Выше</string>
+    <string name="chat_context_badge">Контекст %1$s</string>
+    <string name="chat_new_below">Новые токены ниже</string>
+    <string name="chat_info_context_dropped">При отправке отбросятся %1$d старейших ходов (≈%2$s ток.)</string>
+    <string name="chat_info_context_fits">История помещается в бюджет отправки (≈%1$s ток.)</string>
+    <string name="chat_info_avg_speed">Средняя скорость</string>
+    <string name="settings_dynamic_colors">Цвета Material You</string>
+    <string name="settings_dynamic_colors_hint">Брать палитру из обоев (Android 12+). Выключено — фирменная янтарная тема.</string>
+    <string name="settings_amoled">Чёрный фон (AMOLED)</string>
+    <string name="settings_amoled_hint">Чисто чёрный фон в тёмной теме, для AMOLED-экранов.</string>
+    <string name="commands_title">Slash-команды</string>
+    <string name="commands_hint">Введите /имя в поле ввода — шаблон раскроется с вашими аргументами. Хранятся на этом устройстве в .koan/commands.json; модель не видит их как инструменты.</string>
+    <string name="commands_add">Добавить команду</string>
+    <string name="commands_edit">Изменить команду</string>
+    <string name="commands_empty">Команд пока нет. Добавьте, например /sum с шаблоном «Объясни кратко: {{args}}».</string>
+    <string name="commands_save_failed">Не удалось сохранить команды.</string>
+    <string name="commands_name">Имя (без /)</string>
+    <string name="commands_description">Короткое описание</string>
+    <string name="commands_template">Шаблон запроса</string>
+    <string name="commands_template_hint">Используйте {{args}} там, где должен встать текст после команды.</string>
+    <string name="commands_open">Slash-команды…</string>
+    <string name="memory_add_note">Добавить заметку</string>
+    <string name="memory_edit_note">Изменить заметку</string>
+    <string name="memory_note_label">Текст заметки</string>
+    <string name="memory_edit_as_text">Редактировать как текст</string>
+    <string name="memory_delete_title">Удалить эту заметку?</string>
+    <string name="memory_pinned">закреплено</string>
+    <string name="memory_unpin">Открепить заметку</string>
+    <string name="memory_pin">Закрепить заметку</string>
+    <string name="memory_stale">старше 60 дней</string>
+    <string name="settings_search_hint">Поиск по настройкам</string>
+    <string name="settings_search_empty">Ничего не найдено.</string>
+    <string name="common_clear">Очистить</string>
 </resources>

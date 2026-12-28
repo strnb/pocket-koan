@@ -120,13 +120,17 @@ internal object HistoryBudget {
      * A turn's cost in "latin chars": CJK characters are worth more, so the budget compares
      * bytes that cost the same number of tokens.
      */
-    private fun turnChars(turn: List<WireMessage>): Int = turn.sumOf { message ->
+    private fun turnChars(turn: List<WireMessage>): Int = turn.sumOf(::messageCost)
+
+    /** Cost of one wire message in "latin chars": weighted content, tool arguments, role overhead. */
+    internal fun messageCost(message: WireMessage): Int {
         val content = message.content.orEmpty()
         val args = message.toolCalls?.joinToString("") { it.function.arguments }.orEmpty()
-        weightedChars(content) + weightedChars(args) + ROLE_OVERHEAD
+        return weightedChars(content) + weightedChars(args) + ROLE_OVERHEAD
     }
 
-    private fun weightedChars(text: String): Int {
+    /** Text length in "latin chars": CJK text costs more because it packs more tokens per char. */
+    internal fun weightedChars(text: String): Int {
         if (text.isEmpty()) return 0
         return (text.length * (CHARS_PER_TOKEN / charsPerToken(text))).toInt()
     }

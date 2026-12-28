@@ -73,6 +73,13 @@ fun ChatInfoSheet(
     totalCompletionTokens: Int?,
     estimatedTokens: Long,
     contextTokens: Long?,
+    /** Budget the history may use before the oldest turns are dropped during a send. */
+    historyLimitTokens: Long = 0L,
+    /** Oldest turns the send budget would drop right now; 0 when everything fits. */
+    droppedTurns: Int = 0,
+    droppedTokens: Long = 0,
+    /** Average output speed across this chat's answers, e.g. "38 tok/s"; null if unknown. */
+    averageRate: String? = null,
     modelName: String?,
     effort: String?,
     effortOptions: List<String>,
@@ -81,6 +88,8 @@ fun ChatInfoSheet(
     rulesActive: Boolean = false,
     /** Opens the project-rules editor; the model can read AGENTS.md but never write it. */
     onEditRules: (() -> Unit)? = null,
+    /** Opens the slash-commands editor (personal presets of this project). */
+    onOpenCommands: (() -> Unit)? = null,
     memoryOn: Boolean,
     memoryGlobalOn: Boolean,
     memorySize: Int?,
@@ -168,6 +177,18 @@ fun ChatInfoSheet(
                             MaterialTheme.colorScheme.onSurfaceVariant
                         },
                     )
+                }
+                if (onOpenCommands != null) {
+                    TextButton(
+                        onClick = onOpenCommands,
+                        contentPadding = PaddingValues(horizontal = 0.dp, vertical = 0.dp),
+                    ) {
+                        Text(
+                            text = stringResource(R.string.commands_open),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
                 }
             }
 
@@ -270,6 +291,9 @@ fun ChatInfoSheet(
                         used = estimatedTokens,
                         window = contextTokens,
                         share = share,
+                        limitTokens = historyLimitTokens,
+                        droppedTurns = droppedTurns,
+                        droppedTokens = droppedTokens,
                     )
                     InfoDivider()
                     MemoryRow(
@@ -306,6 +330,13 @@ fun ChatInfoSheet(
                             ),
                         )
                     }
+                    if (averageRate != null) {
+                        InfoDivider()
+                        InfoRow(
+                            label = stringResource(R.string.chat_info_avg_speed),
+                            value = averageRate,
+                        )
+                    }
                     InfoDivider()
                     InfoRow(
                         label = stringResource(R.string.chat_info_created),
@@ -319,7 +350,14 @@ fun ChatInfoSheet(
 
 /** Used tokens against the whole window, with a bar so the share reads at a glance. */
 @Composable
-private fun ContextRow(used: Long, window: Long?, share: Float) {
+private fun ContextRow(
+    used: Long,
+    window: Long?,
+    share: Float,
+    limitTokens: Long = 0L,
+    droppedTurns: Int = 0,
+    droppedTokens: Long = 0L,
+) {
     val total = window ?: ContextBudget.DEFAULT_CONTEXT_TOKENS
     Column(
         modifier = Modifier
@@ -357,7 +395,8 @@ private fun ContextRow(used: Long, window: Long?, share: Float) {
                 .fillMaxWidth()
                 .height(3.dp)
                 .clip(RoundedCornerShape(2.dp)),
-            color = if (share > 0.85f) {
+            // Same threshold as the header ring, so the two never disagree on "high".
+            color = if (ContextBudget.isHigh(share)) {
                 MaterialTheme.colorScheme.error
             } else {
                 MaterialTheme.colorScheme.primary
@@ -365,6 +404,29 @@ private fun ContextRow(used: Long, window: Long?, share: Float) {
             trackColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.4f),
             drawStopIndicator = {},
         )
+        // What the send budget will do with this history, not just how full the window is.
+        if (droppedTurns > 0) {
+            Spacer(Modifier.height(6.dp))
+            Text(
+                text = stringResource(
+                    R.string.chat_info_context_dropped,
+                    droppedTurns,
+                    ContextBudget.formatTokens(droppedTokens),
+                ),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        } else if (limitTokens > 0L) {
+            Spacer(Modifier.height(6.dp))
+            Text(
+                text = stringResource(
+                    R.string.chat_info_context_fits,
+                    ContextBudget.formatTokens(limitTokens),
+                ),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
     }
 }
 

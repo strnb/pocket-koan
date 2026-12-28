@@ -1,10 +1,14 @@
 package app.pocketkoan.ui.theme
 
+import android.os.Build
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.dynamicDarkColorScheme
+import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 
@@ -74,6 +78,22 @@ private val PocketColors = darkColorScheme(
 internal fun darkPocketColors() = PocketColors
 
 /**
+ * The dark palette with pure black behind the content and near-black containers. Text,
+ * accent and error colours are exactly those of [PocketColors], so contrast is unchanged.
+ */
+internal fun darkAmoledColors() = PocketColors.copy(
+    background = Color(0xFF000000),
+    surface = Color(0xFF121212),
+    surfaceContainerLowest = Color(0xFF000000),
+    surfaceContainerLow = Color(0xFF0A0A0A),
+    surfaceContainer = Color(0xFF121212),
+    surfaceContainerHigh = Color(0xFF181818),
+    surfaceContainerHighest = Color(0xFF202020),
+    surfaceDim = Color(0xFF000000),
+    surfaceBright = Color(0xFF1A1A1A),
+)
+
+/**
  * Material defaults read too small on a phone held at arm's length, especially the muted
  * secondary text. Every step is one size up with more line height.
  */
@@ -121,10 +141,22 @@ private val PocketTypography = Typography().run {
 @Composable
 fun PocketKoanTheme(
     darkTheme: Boolean = true,
+    /** Material You colours from the wallpaper; only honoured on Android 12+. */
+    dynamicColor: Boolean = false,
+    /** Pure black background in the dark theme. */
+    amoled: Boolean = false,
     content: @Composable () -> Unit,
 ) {
+    val colors = if (dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+        val context = LocalContext.current
+        if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
+    } else if (darkTheme) {
+        if (amoled) darkAmoledColors() else PocketColors
+    } else {
+        lightPocketColors()
+    }
     MaterialTheme(
-        colorScheme = if (darkTheme) PocketColors else lightPocketColors(),
+        colorScheme = colors,
         typography = PocketTypography,
         content = content,
     )

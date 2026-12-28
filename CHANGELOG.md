@@ -3,6 +3,107 @@
 All notable changes are documented here. Format follows Keep a Changelog; versions follow
 Semantic Versioning.
 
+## [Unreleased] — 0.9.0 in progress (2026-12-28)
+
+### UI polish after emulator review
+- **Round context gauge in the chat header**: `ContextRing` draws a thin track with a
+  coloured arc filling clockwise from 12 o'clock, percentage digits in the centre that
+  count up with the arc. It animates the sweep (650 ms), the colour past 80 % and dips
+  under a press; with system animations off everything snaps. The text badge is gone.
+- **Compact header**: `ScreenHeader` renders its subtitle line only when a subtitle is
+  passed and shrinks its minimum height from 72 to 56 dp for screens without one (chat,
+  files, model picker); screens with subtitles keep their height.
+- **WorkingRow**: removed the redundant "Step N of M" suffix (the step is still named in
+  the ongoing notification) and switched the clocks to tabular digits. Task phases and
+  the live token/speed line stay.
+- **Follow-tail fixed without fighting programmatic scrolls**: a drag now ends following
+  (`DragInteraction.Start`), and following resumes only when the list rests at the real
+  end (`ScrollFollow.isAtEnd`). Our own scrolls (auto-follow, send jump, jump button) are
+  programmatic and never switch following off, so the status row no longer disappears
+  during a stream. Scrolling up mid-answer stops following, the button shows "New text
+  below" in the accent colour with a bobbing arrow, and tapping it animates to the true
+  end (bottom of the last item, not the top of a tall answer) and resumes following.
+- **Jump-to-bottom button** is visible whenever the end is out of view, idle or
+  streaming; it springs in, fades out at the bottom, and scrolls smoothly
+  (`animateScrollBy`) or instantly when animations are off. `scrollToEnd` measures the
+  real distance to the bottom of the last row instead of `scrollToItem(last)` (which
+  parked the viewport at the top of the last answer).
+- Tests: `ContextBudget.ringFraction/ringSweepDegrees/isHigh`, `ScrollFollow.distancePastTail/
+  showJumpButton/isAtEnd` covered in `ChatSurfaceTest`; 878 unit tests / 89 suites.
+
+### Added
+- **Live run status.** `WorkingRow` names the phase (Thinking… / Writing… / Stopping… /
+  Python · 0:07), shows a live token estimate and tokens-per-second while text streams,
+  and a heartbeat when the model goes quiet. Steps are no longer printed in the row.
+  Real token totals from `Usage` are tracked by `AgentRuns`; nothing is invented when the
+  provider reports nothing.
+- **Timing under answers.** Final answers store `durationMs` and `generationMs` (Room
+  migration 8→9, defaults 0 for old rows) and show a muted meta line (duration, real
+  tok/s, output tokens). `ChatInfoSheet` shows the average speed of the chat and the
+  context row now says what the send budget would drop (oldest N turns) or that the
+  history fits.
+- **Context meter in the chat header.** A small percentage badge opens the info sheet;
+  80 %+ turns it red. The numbers come from the same `ContextBudget.usage()` as the sheet.
+- **Queue waits and reorder.** The queue line above the composer shows the count and how
+  long the oldest waiting message has waited; each queued chip has a "move up" button
+  (`TurnQueue.moveUp` swaps send times so the shared scheduler follows the shown order).
+- **Message actions.** Long-press on a message opens Copy / Share / Edit (own messages);
+  sharing goes through the system chooser as plain text.
+- **Follow-tail scrolling.** Streaming only follows when the reader is at the bottom;
+  sending always jumps down; the jump-to-bottom button gets an accent state (new text
+  below) while text arrives off-screen.
+- **Material You and AMOLED.** Optional "Material You colours" (Android 12+, off by
+  default) and "True black (AMOLED)" (off by default) in Appearance; both live-switch
+  through SharedPreferences.
+- **Slash commands.** Project presets in `.koan/commands.json` (max 50, atomic writes):
+  typing `/name` in the composer offers a suggestion palette; `/name args` expands the
+  template (`{{args}}` placeholder or appended text) on Send, literally. Managed from the
+  chat info sheet ("Slash commands…"); the model never sees them as tools.
+- **Memory notes.** `MemorySheet` lists the notes from `MEMORY.md` with pin / edit /
+  delete / add; free-form header text is kept; "Edit as text" still opens the whole file.
+  `save_memory` skips duplicate notes (case/whitespace/punctuation ignored) and reports
+  "Already remembered"; pinned notes (`- [pin] YYYY-MM-DD: …`) are sent first when the
+  file outruns the 8 000-char prompt window, then the newest ordinary notes. Older notes
+  are marked stale after 60 days.
+- **Settings search.** A search field above the tabs filters a catalog of settings in
+  both languages (ё→е, multi-word AND); a result shows its tab name and opens that tab.
+- **Timed exports.** `ExportedMessage` carries `durationMs` / `generationMs` (optional,
+  old files decode with 0); project archives and session imports keep them.
+
+### Fixed (audit follow-up)
+- **Follow-tail no longer fights the reader.** Following stops the moment a drag, fling or
+  programmatic scroll starts; it resumes only when the list rests at the true end (last
+  item visible and its bottom edge inside the viewport, `ScrollFollow.isAtEnd`), not
+  merely because the last item index is on screen inside a long streamed answer.
+- **tok/s under answers uses generation time only.** `AgentLoop` measures the time from
+  the first delta of a step to the end of that step's stream (`generationMs`), so tool
+  calls, first-token wait and uploads no longer deflate the speed. The dead
+  `firstTokenMs`/`firstTokenAt` and the four unread `RunState` token fields are gone; the
+  migration column is `generationMs`.
+- **Context badge counts the fixed prompt too.** `ContextBudget.usage()` adds the
+  weighted token estimate of the system prompt, project rules, memory and the offered
+  tool schemas, uses the same CJK-aware weighting as `HistoryBudget` and is computed off
+  the main thread (`produceState` on `Dispatchers.Default`).
+- **Heartbeat thresholds are honest.** "quiet N s" stays neutral from 5 s; "provider is
+  silent" (red) needs 90 s while waiting for the first token of a thinking model or 30 s
+  once text is flowing (`RunTelemetry.looksStalled(seconds, phase)`).
+- **Slash commands wait for their load.** Send is disabled until the first read of
+  `.koan/commands.json` has finished (`commandsLoaded`), so a fast first `/name args`
+  is never sent literally.
+- **Memory sheet** clears the red "Could not save" and "changed" lines after a
+  successful retry. Deleted test-only helpers: `SlashCommandRules.expandSuggestion`,
+  `CommandStore.find`, `MemoryNotes.orderedForPrompt`.
+
+### Internal
+- `RunState` gained phase/clock fields (`phase`, `lastEventAt`, `stepStartedAt`,
+  `toolStartedAt`, `firstTokenAt`, `streamedChars`); `RunTelemetry`,
+  `MessageMeta`, `QueueInfo`, `ScrollFollow`, `MemoryNotes`, `SlashCommandRules`,
+  `CommandStore`, `SettingsFilter` are pure JVM and covered by unit tests.
+- Stream text is pushed to the UI at most every 500 ms or on a growing chunk, and only
+  the current step's text stays in the live buffer.
+- Room schema version 9 (`app/schemas/…/9.json`), migration 8→9 tested in `MigrationTest`
+  (`durationMs`, `generationMs`).
+
 ## [0.8.0] — 2026-12-24
 
 A large release: the device-access contour and Plan mode are gone, the model decides

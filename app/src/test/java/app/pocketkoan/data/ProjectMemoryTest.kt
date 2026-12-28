@@ -112,4 +112,23 @@ class ProjectMemoryTest {
         val memory = ProjectMemory.read(root, enabled = true) as Memory.Text
         assertThat(memory.body).isEqualTo("a\nb")
     }
+
+    @Test
+    fun pinnedNotesSurviveWhenTheFileOutgrowsTheWindow() {
+        val filler = (1..1200).joinToString("\n") { "- 2026-01-01: old note number $it padding padding padding" }
+        val pinned = "- [pin] 2025-12-01: NEVER FORGET THIS"
+        val newest = "- 2026-12-25: newest note"
+        ProjectMemory.file(root).writeText("# Project memory\n\n$filler\n$pinned\n$newest\n")
+
+        val memory = ProjectMemory.read(root, enabled = true) as Memory.Text
+
+        assertThat(memory.truncated).isTrue()
+        assertThat(memory.body).contains("NEVER FORGET THIS")
+        assertThat(memory.body).contains("newest note")
+        assertThat(memory.body.length).isAtMost(ProjectMemory.LIMIT)
+        // Pinned comes before the ordinary notes it was saved with.
+        assertThat(memory.body.indexOf("NEVER FORGET THIS"))
+            .isLessThan(memory.body.indexOf("newest note"))
+    }
+
 }

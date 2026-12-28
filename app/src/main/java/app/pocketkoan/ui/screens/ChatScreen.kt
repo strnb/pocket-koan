@@ -1,5 +1,6 @@
 package app.pocketkoan.ui.screens
 
+import android.content.Intent
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -8,7 +9,16 @@ import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.MutableTransitionState
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.foundation.gestures.animateScrollBy
+import androidx.compose.foundation.interaction.DragInteraction
+import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.core.snap
@@ -38,6 +48,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -61,21 +72,24 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.draw.scale
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
@@ -104,15 +118,20 @@ import app.pocketkoan.ui.chat.ChatSearchSheet
 import app.pocketkoan.ui.chat.ChatViewModel
 import app.pocketkoan.ui.chat.Composer
 import app.pocketkoan.ui.chat.ContextBudget
+import app.pocketkoan.ui.chat.ContextRing
 import app.pocketkoan.ui.chat.FeedRow
 import app.pocketkoan.ui.chat.InterruptedRow
 import app.pocketkoan.ui.chat.MemorySheet
 import app.pocketkoan.ui.chat.MessageBubble
+import app.pocketkoan.ui.chat.MessageMeta
 import app.pocketkoan.ui.chat.ModeDock
 import app.pocketkoan.ui.chat.ModelNoticeRow
 import app.pocketkoan.ui.chat.OrphanedRow
+import app.pocketkoan.ui.chat.QueueInfo
+import app.pocketkoan.ui.chat.ScrollFollow
 import app.pocketkoan.ui.chat.modeDockMaxWidth
 import app.pocketkoan.ui.chat.QueuedRow
+import app.pocketkoan.agent.RunTelemetry
 import app.pocketkoan.ui.chat.SkillsSheet
 import app.pocketkoan.ui.chat.StoppedRow
 import app.pocketkoan.ui.chat.StreamingAnswer
@@ -135,6 +154,7 @@ import app.pocketkoan.ui.animationsEnabled
 import app.pocketkoan.ui.viewModelFactoryFor
 import java.io.File
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -188,6 +208,7 @@ fun ChatScreen(
     var showRename by remember { mutableStateOf(false) }
     var showExport by remember { mutableStateOf(false) }
     var showSkills by remember { mutableStateOf(false) }
+    var showCommands by remember { mutableStateOf(false) }
     var showMemory by remember { mutableStateOf(false) }
     var showSearch by remember { mutableStateOf(false) }
     // AGENTS.md editor, opened from the chat info sheet: the model can only read the rules.
@@ -532,12 +553,18 @@ fun ChatScreen(
     var pendingScroll by remember(scrollToMessageId) {
         mutableStateOf(scrollToMessageId)
     }
+    // Follow the tail until the reader deliberately scrolls back into history; then stop
+    // pulling them down on every new token. Declared before the jump effect below: jumping
+    // to a found message or opening the chat at one is a deliberate move away from the tail.
+    var followTail by remember { mutableStateOf(true) }
     LaunchedEffect(pendingScroll, feed.size) {
         val target = pendingScroll ?: return@LaunchedEffect
         val index = feed.indexOfFirst { row ->
             row is FeedRow.Message && row.message.id == target
         }
         if (index >= 0) {
+            // Do not chase the stream while the reader is looking at the found message.
+            followTail = false
             listState.scrollToItem(index)
         } else if (messages.isNotEmpty()) {
             // The found message is older than the loaded window (or no longer shown): say
@@ -552,16 +579,49 @@ fun ChatScreen(
         pendingScroll = null
     }
 
-    // Follow the tail until the reader deliberately scrolls back into history; then stop
-    // pulling them down on every new token.
-    var followTail by remember { mutableStateOf(true) }
+    // A finger on the list takes it over at once: following stops on the first drag, before
+    // the next streamed chunk could pull the list back under the reader. Only real drags
+    // do this; our own scrolls to the end (auto-follow, the send jump, the button below)
+    // are programmatic, emit no DragInteraction, and therefore never switch following off.
+    LaunchedEffect(listState) {
+        listState.interactionSource.interactions.collect { interaction ->
+            if (interaction is DragInteraction.Start) {
+                followTail = ScrollFollow.next(
+                    following = followTail,
+                    scrolling = true,
+                    atBottom = false,
+                    userSentNow = false,
+                )
+            }
+        }
+    }
+
+    // Following comes back only when the list comes to rest at the real end of the content:
+    // the reader scrolled back down, a fling landed at the bottom, or one of our own
+    // scroll-to-end calls finished. Resting anywhere else (mid-answer, older history, an
+    // overscroll bounce) leaves following off. The judgment waits one frame for the final
+    // layout, and uses real positions: one tall answer is a single item, so its index being
+    // visible says nothing about its end being visible.
     LaunchedEffect(listState) {
         snapshotFlow { listState.isScrollInProgress }
             .collect { scrolling ->
-                if (scrolling) {
-                    val info = listState.layoutInfo
-                    val last = info.visibleItemsInfo.lastOrNull()?.index ?: -1
-                    followTail = last >= info.totalItemsCount - 2
+                if (scrolling) return@collect
+                withFrameNanos { }
+                val info = listState.layoutInfo
+                val last = info.visibleItemsInfo.lastOrNull()
+                if (ScrollFollow.isAtEnd(
+                        lastVisibleIndex = last?.index,
+                        totalItems = info.totalItemsCount,
+                        lastVisibleEndOffset = last?.let { it.offset + it.size } ?: 0,
+                        viewportEndOffset = info.viewportEndOffset,
+                    )
+                ) {
+                    followTail = ScrollFollow.next(
+                        following = followTail,
+                        scrolling = false,
+                        atBottom = true,
+                        userSentNow = false,
+                    )
                 }
             }
     }
@@ -571,8 +631,10 @@ fun ChatScreen(
         if (pendingScroll != null) return@LaunchedEffect
         if (total == 0) return@LaunchedEffect
         // A new chat or a fresh open starts at the answer, not somewhere in the middle.
-        // Scroll to what the list actually holds: `total` is computed before the new rows
-        // are laid out, and scrolling past the end throws.
+        // Follow only while the reader is at the tail: followTail is switched off by a drag
+        // (see above). Our own scrolls are programmatic and serialized by the list's scroll
+        // mutex, so a chunk that arrives mid-scroll queues one more adjustment instead of
+        // being skipped or cancelling the previous one.
         if (followTail) listState.scrollToEnd()
     }
 
@@ -585,7 +647,71 @@ fun ChatScreen(
         if (seenUserId == lastUserId) return@LaunchedEffect
         val wasKnown = seenUserId != null
         seenUserId = lastUserId
-        if (wasKnown) listState.scrollToEnd()
+        if (wasKnown) {
+            followTail = ScrollFollow.next(
+                following = followTail,
+                scrolling = false,
+                atBottom = false,
+                userSentNow = true,
+            )
+            listState.scrollToEnd()
+        }
+    }
+
+    // The next request against the model window: fixed prompt (system prompt, rules,
+    // memory, tool schemas) plus the whole stored history. Computed off the main thread
+    // once per change; the header badge and the info sheet read the same numbers.
+    val contextUsage by produceState(
+        initialValue = ContextBudget.usage(emptyList(), container.contextTokensFor(model)),
+        messages, model, projectRules, memoryState, interaction,
+        container.settings.networkToolsEnabled, container.settings.pythonEnabled,
+        container.settings.toolAccess,
+    ) {
+        val window = container.contextTokensFor(model)
+        value = withContext(Dispatchers.Default) {
+            val settings = container.settings
+            val work = interaction == app.pocketkoan.agent.InteractionMode.WORK
+            val memoryText = memoryState as? Memory.Text
+            val prompt = app.pocketkoan.agent.buildSystemPrompt(
+                now = java.time.ZonedDateTime.now(),
+                networkTools = work && settings.networkToolsEnabled,
+                rules = projectRules,
+                memory = memoryText?.body,
+                memoryTruncated = memoryText?.truncated == true,
+                interaction = interaction,
+                memoryEnabled = memoryEnabled,
+                pythonEnabled = work && settings.pythonEnabled,
+            )
+            val toolsJson = if (!work) {
+                ""
+            } else {
+                val access = settings.toolAccess
+                val network = settings.networkToolsEnabled
+                val pythonOn = settings.pythonEnabled && access != app.pocketkoan.agent.ToolAccess.READ_ONLY
+                app.pocketkoan.tools.buildToolSchemas(
+                    web = app.pocketkoan.tools.WebTools(),
+                    python = pythonOn,
+                )
+                    .filter {
+                        app.pocketkoan.agent.isToolPermitted(
+                            it.function.name, access, network, interaction, pythonOn,
+                        )
+                    }
+                    .joinToString("|") { it.function.parameters.toString() }
+            }
+            ContextBudget.usage(
+                messages = messages,
+                contextTokens = window,
+                overheadTokens = ContextBudget.overheadTokens(prompt, toolsJson),
+            )
+        }
+    }
+    val averageRate = remember(messages) {
+        MessageMeta.averageRate(
+            messages
+                .filter { it.role == "assistant" && it.toolCallsJson.isNullOrBlank() }
+                .map { it.generationMs to it.completionTokens },
+        )?.let { RunTelemetry.formatRate(it) }?.takeIf { it.isNotEmpty() }
     }
 
     val currentProjectId = projectId
@@ -674,6 +800,13 @@ fun ChatScreen(
             // Tapping the title opens the info sheet: model, context, actions.
             onTitleClick = { showInfo = true },
             actions = {
+                // Round context-load gauge: a ring that fills as the next request grows to
+                // the model window. Shown from the start (the fixed prompt alone is already
+                // a few percent); a tap opens the same numbers in detail in the info sheet.
+                ContextRing(
+                    share = contextUsage.share,
+                    onClick = { showInfo = true },
+                )
                 HeaderIcon(
                     resource = R.drawable.ic_search,
                     description = stringResource(R.string.chat_search_title),
@@ -729,6 +862,11 @@ fun ChatScreen(
                                             clipboard.setText(AnnotatedString(row.message.content))
                                             copied = true
                                         },
+                                        onShare = if (row.message.content.isNotBlank()) {
+                                            { shareMessageText(context, row.message.content) }
+                                        } else {
+                                            null
+                                        },
                                         onEdit = if (row.message.role == "user") {
                                             {
                                                 editingId = row.message.id
@@ -774,8 +912,12 @@ fun ChatScreen(
                                 startedAt = run.startedAt,
                                 stepLabel = run.stepLabel,
                                 progressLine = run.progressLine,
-                                step = run.step,
-                                stepLimit = run.stepLimit,
+                                phase = run.phase,
+                                stepStartedAt = run.stepStartedAt,
+                                firstTokenAt = run.firstTokenAt,
+                                streamedChars = run.streamedChars,
+                                lastEventAt = run.lastEventAt,
+                                toolStartedAt = run.toolStartedAt,
                             )
                         }
                     }
@@ -800,31 +942,122 @@ fun ChatScreen(
 
                 val atEnd by remember {
                     derivedStateOf {
-                        val last = listState.layoutInfo.visibleItemsInfo.lastOrNull()
-                        last == null || last.index >= listState.layoutInfo.totalItemsCount - 1
+                        val info = listState.layoutInfo
+                        val last = info.visibleItemsInfo.lastOrNull()
+                        last == null || ScrollFollow.isAtEnd(
+                            lastVisibleIndex = last.index,
+                            totalItems = info.totalItemsCount,
+                            lastVisibleEndOffset = last.offset + last.size,
+                            viewportEndOffset = info.viewportEndOffset,
+                        )
                     }
                 }
-                // Only while an answer is streaming: then "jump to the live text" is worth a
-                // floating button. When idle it just covered a file card's action row.
-                val liveTail = run.running || run.streaming.isNotEmpty()
+                // Shown whenever the real end of the list is out of view: while an answer
+                // streams (then it leads to the live text) and also in idle history, where
+                // the same button brings the reader back to the newest message.
+                val showJump by remember {
+                    derivedStateOf {
+                        ScrollFollow.showJumpButton(
+                            totalItems = listState.layoutInfo.totalItemsCount,
+                            atEnd = atEnd,
+                        )
+                    }
+                }
                 val fabVisible by animateFloatAsState(
-                    targetValue = if (liveTail && !atEnd && total > 0) 1f else 0f,
-                    animationSpec = if (animationsAllowed) tween(160) else snap(),
+                    targetValue = if (showJump) 1f else 0f,
+                    // A little overshoot on the way in makes the button feel pressed out of
+                    // the list rather than fading in; alpha stays a plain short tween.
+                    animationSpec = if (animationsAllowed) {
+                        spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMediumLow)
+                    } else {
+                        snap()
+                    },
                     label = "jumpFab",
                 )
-                if (fabVisible > 0.01f) {
+                val fabAlpha by animateFloatAsState(
+                    targetValue = if (showJump) 1f else 0f,
+                    animationSpec = if (animationsAllowed) tween(180) else snap(),
+                    label = "jumpFabAlpha",
+                )
+                if (fabVisible > 0.01f || fabAlpha > 0.01f) {
+                    // While an answer is arriving below the reader's position, the button takes
+                    // the accent colour and its arrow gently bobs: there is new material to see.
+                    val hasNewBelow = !followTail && (run.streaming.isNotEmpty() || run.running) && !atEnd
+                    val jumpLabel = stringResource(
+                        if (hasNewBelow) R.string.chat_new_below else R.string.chat_jump_to_end,
+                    )
+                    val container by animateColorAsState(
+                        targetValue = if (hasNewBelow) {
+                            MaterialTheme.colorScheme.primaryContainer
+                        } else {
+                            MaterialTheme.colorScheme.secondaryContainer
+                        },
+                        animationSpec = if (animationsAllowed) tween(300) else snap(),
+                        label = "jumpFabColor",
+                    )
+                    val content by animateColorAsState(
+                        targetValue = if (hasNewBelow) {
+                            MaterialTheme.colorScheme.onPrimaryContainer
+                        } else {
+                            MaterialTheme.colorScheme.onSecondaryContainer
+                        },
+                        animationSpec = if (animationsAllowed) tween(300) else snap(),
+                        label = "jumpFabContent",
+                    )
+                    // Only the accent state bobs; with motions turned off the arrow is still.
+                    val bob = if (animationsAllowed) {
+                        val transition = rememberInfiniteTransition(label = "jumpBob")
+                        transition.animateFloat(
+                            initialValue = 0f,
+                            targetValue = 1f,
+                            animationSpec = infiniteRepeatable(
+                                animation = tween(durationMillis = 650),
+                                repeatMode = RepeatMode.Reverse,
+                            ),
+                            label = "jumpBobValue",
+                        ).value
+                    } else {
+                        0f
+                    }
+                    val bounce = if (hasNewBelow) bob else 0f
                     SmallFloatingActionButton(
-                        onClick = { scope.launch { listState.scrollToEnd() } },
+                        onClick = {
+                            // Follow the real end, not the start of the last (possibly very
+                            // tall) answer. The scroll starts from the reader's position and
+                            // slides to the bottom; the follow rule is updated by the scroll
+                            // listener once the list actually rests at the end.
+                            scope.launch {
+                                if (animationsAllowed) {
+                                    listState.animateScrollToEnd()
+                                } else {
+                                    followTail = ScrollFollow.next(
+                                        following = followTail,
+                                        scrolling = false,
+                                        atBottom = true,
+                                        userSentNow = true,
+                                    )
+                                    listState.scrollToEnd()
+                                }
+                            }
+                        },
                         modifier = Modifier
                             .align(Alignment.BottomEnd)
                             .padding(end = 12.dp, bottom = 12.dp)
-                            .scale(fabVisible)
-                            .alpha(fabVisible),
-                        containerColor = MaterialTheme.colorScheme.surfaceVariant,
+                            .graphicsLayer {
+                                scaleX = fabVisible
+                                scaleY = fabVisible
+                                alpha = fabAlpha.coerceIn(0f, 1f)
+                            }
+                            .semantics { contentDescription = jumpLabel },
+                        containerColor = container,
+                        contentColor = content,
                     ) {
                         Icon(
                             imageVector = Icons.Filled.KeyboardArrowDown,
-                            contentDescription = stringResource(R.string.chat_jump_to_end),
+                            contentDescription = null,
+                            modifier = Modifier.graphicsLayer {
+                                translationY = bounce * 3.dp.toPx()
+                            },
                         )
                     }
                 }
@@ -945,9 +1178,21 @@ fun ChatScreen(
             }
         }
 
+        // A shared clock only while something waits in the queue: one tick per second is
+        // all the "waiting 0:14" label needs, and nothing ticks when the queue is empty.
+        var queueNow by remember { androidx.compose.runtime.mutableLongStateOf(System.currentTimeMillis()) }
+        LaunchedEffect(queued.isNotEmpty()) {
+            while (queued.isNotEmpty()) {
+                queueNow = System.currentTimeMillis()
+                delay(1_000L)
+            }
+        }
+        val queueWait = if (queued.isNotEmpty()) QueueInfo.waitSeconds(queued, queueNow) else null
         QueuedRow(
             queued = queued,
             onRemove = vm::removeQueued,
+            onMoveUp = vm::moveQueuedUp,
+            waitingSeconds = queueWait,
             animate = animationsAllowed,
         )
 
@@ -959,7 +1204,10 @@ fun ChatScreen(
             // a still-loading draft used to win and overwrite the saved text, so the
             // first characters after reopening a chat could silently destroy a draft.
             enabled = vm.draftLoaded,
-            canSend = vm.draftLoaded && (input.isNotBlank() || attachments.isNotEmpty()),
+            // Also wait for the project's slash commands: sending before they are read
+            // would pass a literal "/name args" to the model instead of the expanded prompt.
+            canSend = vm.draftLoaded && vm.commandsLoaded &&
+                (input.isNotBlank() || attachments.isNotEmpty()),
             canAttach = vm.draftLoaded && projectId != null,
             onPickPhoto = { showPhotoPicker = true },
             onCamera = {
@@ -994,6 +1242,7 @@ fun ChatScreen(
                 }
             },
             onStop = vm::stop,
+            commands = vm.commands,
         )
     }
     }
@@ -1067,10 +1316,12 @@ fun ChatScreen(
             projectName = projectName,
             createdAt = messages.firstOrNull()?.createdAt ?: System.currentTimeMillis(),
             messageCount = messages.size,
-            estimatedTokens = ContextBudget.estimateTokens(
-                messages.sumOf { it.content.length },
-            ),
+            estimatedTokens = contextUsage.usedTokens,
             contextTokens = container.contextTokensFor(model),
+            historyLimitTokens = contextUsage.limitTokens,
+            droppedTurns = contextUsage.droppedTurns,
+            droppedTokens = contextUsage.droppedTokens,
+            averageRate = averageRate,
             modelName = model.ifBlank { null },
             pinned = pinned,
             rulesActive = !projectRules.isNullOrBlank(),
@@ -1090,6 +1341,10 @@ fun ChatScreen(
                     showInfo = false
                     showRulesEditor = true
                 }
+            },
+            onOpenCommands = {
+                showInfo = false
+                showCommands = true
             },
             effort = effort,
             effortOptions = container.cachedModels()
@@ -1486,6 +1741,14 @@ fun ChatScreen(
         }
     }
 
+    if (showCommands) {
+        app.pocketkoan.ui.chat.CommandsSheet(
+            commands = vm.commands,
+            onSaveList = { next -> vm.saveCommands(next) },
+            onDismiss = { showCommands = false },
+        )
+    }
+
     if (showSkills) {
         SkillsSheet(
             skills = skills,
@@ -1573,15 +1836,88 @@ fun ChatScreen(
 }
 
 /**
+ * Shares one message as plain text through the system chooser. Nothing leaves the app
+ * until the user picks a target; a text too large for a transaction is reported instead
+ * of crashing.
+ */
+internal fun shareMessageText(context: android.content.Context, text: String) {
+    val send = Intent(Intent.ACTION_SEND).apply {
+        type = "text/plain"
+        putExtra(Intent.EXTRA_TEXT, text)
+    }
+    runCatching { context.startActivity(Intent.createChooser(send, null)) }
+        .onFailure { Toast.makeText(context, R.string.chat_share_failed, Toast.LENGTH_SHORT).show() }
+}
+
+/**
  * Scrolls to the last row that exists right now.
  *
  * `total` in the screen counts rows that are about to be composed; using it directly threw
  * `Index should be non-negative and less than itemCount` whenever a new row appeared.
  */
-private suspend fun androidx.compose.foundation.lazy.LazyListState.scrollToEnd() {
-    val last = layoutInfo.totalItemsCount - 1
-    if (last >= 0) scrollToItem(last)
+/**
+ * Pixels still to scroll from the current layout to the true bottom of the list: the
+ * distance from the bottom edge of the last item to the end of the viewport. 0 when the
+ * last item is not on screen (caller has to bring it in first) or already fully visible.
+ */
+private fun LazyListState.remainingToEnd(): Int {
+    val info = layoutInfo
+    val tail = info.visibleItemsInfo.lastOrNull() ?: return 0
+    if (tail.index != info.totalItemsCount - 1) return 0
+    return ScrollFollow.distancePastTail(tail.offset, tail.size, info.viewportEndOffset)
 }
+
+/**
+ * Scrolls to the real bottom of the chat, immediately.
+ *
+ * The last row can be one very tall item — a whole streamed or stored answer is a single
+ * list item. `scrollToItem(last)` puts that item's TOP at the top of the viewport, which
+ * lands on the beginning of the answer next to the user's question instead of its end.
+ * So: make sure the last item is on screen (only if it is not), then scroll exactly the
+ * rest of its height so its bottom edge sits at the end of the viewport.
+ *
+ * Runs under [NonCancellable]: the callers are effects keyed on the streaming length, and
+ * a new chunk cancelling the previous effect between the two steps would leave the list
+ * resting at the top of the answer. Reaching the bottom is always safe to finish.
+ */
+internal suspend fun LazyListState.scrollToEnd() {
+    val last = layoutInfo.totalItemsCount - 1
+    if (last < 0) return
+    withContext(NonCancellable) {
+        if (layoutInfo.visibleItemsInfo.none { it.index == last }) {
+            scrollToItem(last)
+        }
+        var guard = 0
+        while (guard++ < MAX_TAIL_SCROLL_STEPS) {
+            val remaining = remainingToEnd()
+            if (remaining <= 0) break
+            if (scrollBy(remaining.toFloat()) <= 0f) break
+        }
+    }
+}
+
+/**
+ * Animated version for the jump-to-bottom button: slides from where the reader is to the
+ * true end. When the tail is already visible (the reader is inside a long answer) it
+ * animates straight down by the remaining distance; from older history it first brings
+ * the last item into view, then finishes at its bottom edge.
+ */
+internal suspend fun LazyListState.animateScrollToEnd() {
+    val last = layoutInfo.totalItemsCount - 1
+    if (last < 0) return
+    if (layoutInfo.visibleItemsInfo.none { it.index == last }) {
+        animateScrollToItem(last)
+    }
+    var guard = 0
+    while (guard++ < MAX_TAIL_SCROLL_STEPS) {
+        val remaining = remainingToEnd()
+        if (remaining <= 0) break
+        if (animateScrollBy(remaining.toFloat()) <= 0f) break
+    }
+}
+
+/** Safety bound for the scroll-to-end loops; one pass is the normal case. */
+private const val MAX_TAIL_SCROLL_STEPS = 4
 
 /**
  * The model chip and the mode capsule: the only selectors left in the chat.

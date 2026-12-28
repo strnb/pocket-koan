@@ -61,6 +61,8 @@ class MainActivity : ComponentActivity() {
             // Tracked as state as well as a getter: the gate needs a live value, and the
             // settings switch must redraw the moment it is saved.
             var appLock by remember { mutableStateOf(container.settings.appLock) }
+            var dynamicColor by remember { mutableStateOf(container.settings.dynamicColors) }
+            var amoled by remember { mutableStateOf(container.settings.amoledTheme) }
             // Decrypting the keystore key on every recomposition costs a cold first frame;
             // re-check when the screen comes back instead (after onboarding, for example).
             var hasKey by remember { mutableStateOf(container.hasCredentials()) }
@@ -78,6 +80,8 @@ class MainActivity : ComponentActivity() {
                 val listener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
                     when (key) {
                         "theme_mode" -> mode = ThemeMode.from(prefs.getInt(key, 0))
+                        "dynamic_colors" -> dynamicColor = prefs.getBoolean(key, false)
+                        "amoled_theme" -> amoled = prefs.getBoolean(key, false)
                         "app_lock" -> appLock = prefs.getBoolean(key, false)
                         // The switch used to take effect only after the activity was
                         // recreated; turning it on must protect this window at once and
@@ -96,7 +100,11 @@ class MainActivity : ComponentActivity() {
                     isAppearanceLightNavigationBars = !dark
                 }
             }
-            PocketKoanTheme(darkTheme = dark) {
+            PocketKoanTheme(
+                darkTheme = dark,
+                dynamicColor = dynamicColor,
+                amoled = amoled,
+            ) {
                 // Touching the configuration keeps system-theme changes reactive.
                 LocalConfiguration.current
                 Surface(

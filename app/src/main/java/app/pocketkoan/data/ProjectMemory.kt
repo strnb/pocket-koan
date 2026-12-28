@@ -41,11 +41,18 @@ object ProjectMemory {
             ?: return Memory.Missing
         if (text.isEmpty()) return Memory.Empty
         if (text.length <= LIMIT) return Memory.Text(text, truncated = false)
-        val tail = text.takeLast(LIMIT)
-        // Drop the half line the window starts in.
-        val firstBreak = tail.indexOf('\n')
-        val body = if (firstBreak in 1 until tail.length - 1) tail.substring(firstBreak + 1) else tail
-        return Memory.Text(body.trimStart(), truncated = true)
+        val doc = MemoryNotes.parse(text)
+        if (doc.notes.isEmpty()) {
+            // Free-form memory (older files, hand-written prose): keep the newest tail,
+            // as before, cutting on a line break so a sentence is not split in half.
+            val tail = text.takeLast(LIMIT)
+            val firstBreak = tail.indexOf('\n')
+            val body = if (firstBreak in 1 until tail.length - 1) tail.substring(firstBreak + 1) else tail
+            return Memory.Text(body.trimStart(), truncated = true)
+        }
+        // Over the window: pinned notes stay first, then the newest ordinary ones.
+        val (body, _) = MemoryNotes.promptText(doc, LIMIT)
+        return Memory.Text(body.trimStart().take(LIMIT), truncated = true)
     }
 
     /**

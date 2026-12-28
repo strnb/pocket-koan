@@ -77,6 +77,10 @@ data class MessageEntity(
      * the legacy note parser.
      */
     val attachmentsJson: String? = null,
+    /** Wall-clock duration of the run that produced this final answer; 0 for old rows. */
+    val durationMs: Long = 0,
+    /** Time the model spent actually writing text across steps; 0 for old rows. */
+    val generationMs: Long = 0,
 )
 
 /** Projection for the drawer preview: one line of the newest message per session. */

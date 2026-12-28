@@ -10,7 +10,7 @@ import androidx.room.RoomDatabase
         MessageEntity::class,
         DraftEntity::class,
     ],
-    version = 8,
+    version = 9,
     exportSchema = true,
 )
 abstract class PocketDatabase : RoomDatabase() {

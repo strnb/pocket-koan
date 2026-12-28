@@ -587,15 +587,25 @@ class ToolRegistry(
         val note = defangMemoryMarkers(rawNote)
         return runCatching {
             val memory = app.pocketkoan.data.ProjectMemory
+            val notes = app.pocketkoan.data.MemoryNotes
             synchronized(memory) {
                 val file = memory.file(root)
                 val existing = if (file.isFile) file.readText(Charsets.UTF_8) else ""
-                val header = if (existing.isBlank()) "# Project memory\n\n" else ""
-                val separator = if (existing.isNotBlank() && !existing.endsWith("\n")) "\n" else ""
-                val line = "- ${java.time.LocalDate.now()}: $note\n"
+                val doc = notes.parse(existing)
+                // Saying the same thing again adds noise, not memory: report success
+                // (the fact is kept) without writing a duplicate line.
+                if (notes.isDuplicate(doc, note)) {
+                    return@synchronized ToolResult(true, "Already remembered: $note")
+                }
+                val date = java.time.LocalDate.now().toString()
+                val text = if (existing.isBlank()) {
+                    "# Project memory\n\n" + notes.render(notes.addNote(notes.parse(""), note, date))
+                } else {
+                    notes.render(notes.addNote(doc, note, date))
+                }
                 // Same atomic write and .bak backup as the manual editor, so a crash or a
                 // full disk cannot leave a truncated memory file.
-                val saved = memory.write(root, existing + separator + header + line, File(root, ".koan/backup"))
+                val saved = memory.write(root, text, File(root, ".koan/backup"))
                 if (!saved) {
                     ToolResult(false, "ERROR: could not save memory")
                 } else {

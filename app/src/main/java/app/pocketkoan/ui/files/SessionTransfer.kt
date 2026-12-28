@@ -369,6 +369,8 @@ fun rememberSessionTransfer(
                                     attachmentsJson = SessionExport.attachmentsJson(
                                         message.attachments,
                                     ),
+                                    durationMs = message.durationMs,
+                                    generationMs = message.generationMs,
                                 )
                             }
                         }
@@ -448,6 +450,8 @@ fun rememberSessionTransfer(
                                         attachmentsJson = SessionExport.attachmentsJson(
                                             message.attachments,
                                         ),
+                                        durationMs = message.durationMs,
+                                        generationMs = message.generationMs,
                                     )
                                 }
                             }

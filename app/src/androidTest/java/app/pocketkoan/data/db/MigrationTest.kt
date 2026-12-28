@@ -31,6 +31,7 @@ class MigrationTest {
         MIGRATION_5_6,
         MIGRATION_6_7,
         MIGRATION_7_8,
+        MIGRATION_8_9,
     )
 
     @Test
@@ -52,7 +53,7 @@ class MigrationTest {
             close()
         }
 
-        val migrated = helper.runMigrationsAndValidate(TEST_DB, 8, false, *migrations)
+        val migrated = helper.runMigrationsAndValidate(TEST_DB, 9, false, *migrations)
 
         val cursor = migrated.query("SELECT content, attachmentsJson FROM messages WHERE id = 'm'")
         cursor.use {
@@ -67,7 +68,7 @@ class MigrationTest {
     @Test
     fun theDraftsTableCascadesWithItsSession() {
         helper.createDatabase(TEST_DB, 6).apply { close() }
-        val migrated = helper.runMigrationsAndValidate(TEST_DB, 8, false, *migrations)
+        val migrated = helper.runMigrationsAndValidate(TEST_DB, 9, false, *migrations)
         migrated.apply {
             execSQL("PRAGMA foreign_keys = ON")
             execSQL(
@@ -103,7 +104,7 @@ class MigrationTest {
         // Version 7 used the simple tokenizer, which only folds Latin case: "теорема"
         // never matched "Теорема". The 7→8 migration rebuilds the index with unicode61.
         helper.createDatabase(TEST_DB, 7).apply { close() }
-        val migrated = helper.runMigrationsAndValidate(TEST_DB, 8, false, *migrations)
+        val migrated = helper.runMigrationsAndValidate(TEST_DB, 9, false, *migrations)
         migrated.apply {
             execSQL(
                 "INSERT INTO projects (id, name, dirName, createdAt, lastOpenedAt, pinnedAt) " +
@@ -124,6 +125,34 @@ class MigrationTest {
             cursor.use {
                 assertThat(it.moveToFirst()).isTrue()
                 assertThat(it.getString(0)).isEqualTo("m")
+            }
+        }
+        migrated.close()
+    }
+
+    @Test
+    fun timingColumnsArriveWithZeroDefaultsForOldAnswers() {
+        helper.createDatabase(TEST_DB, 8).apply { close() }
+        val migrated = helper.runMigrationsAndValidate(TEST_DB, 9, false, *migrations)
+        migrated.apply {
+            execSQL(
+                "INSERT INTO projects (id, name, dirName, createdAt, lastOpenedAt, pinnedAt) " +
+                    "VALUES ('p', 'P', 'p', 1, 1, 0)",
+            )
+            execSQL(
+                "INSERT INTO sessions (id, projectId, title, createdAt, updatedAt, pinnedAt) " +
+                    "VALUES ('s', 'p', 'S', 1, 1, 0)",
+            )
+            execSQL(
+                "INSERT INTO messages (id, sessionId, role, content, createdAt, model, promptTokens, completionTokens) " +
+                    "VALUES ('m', 's', 'assistant', 'old answer', 1, NULL, 10, 5)",
+            )
+            val cursor = query("SELECT durationMs, generationMs FROM messages WHERE id = 'm'")
+            cursor.use {
+                assertThat(it.moveToFirst()).isTrue()
+                // Old answers have no timing: the meta line stays hidden, nothing crashes.
+                assertThat(it.getLong(0)).isEqualTo(0L)
+                assertThat(it.getLong(1)).isEqualTo(0L)
             }
         }
         migrated.close()

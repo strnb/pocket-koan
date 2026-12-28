@@ -161,6 +161,13 @@ class AgentRuns(
         }
     }
 
+    /** Raises a waiting turn one place; the scheduler follows the shown order. */
+    fun moveQueuedUp(sessionId: String, id: Int) {
+        synchronized(lock) {
+            if (queue(sessionId).moveUp(id)) persistQueues()
+        }
+    }
+
     private fun mutableState(sessionId: String): MutableStateFlow<RunState> = synchronized(lock) {
         states.getOrPut(sessionId) { MutableStateFlow(RunState()) }
     }
@@ -319,6 +326,9 @@ class AgentRuns(
             // real outcome (done or failed).
             if (job != null && job.isActive) {
                 stopRequested.add(sessionId)
+                states[sessionId]?.let { flow ->
+                    if (flow.value.running) flow.value = flow.value.copy(phase = RunPhase.STOPPING)
+                }
                 // Cancelling the coroutine alone cannot unblock a socket read; closing the
                 // call is what actually ends a stalled answer.
                 agent.cancel(sessionId)
@@ -404,10 +414,14 @@ class AgentRuns(
             }
             // Only a turn that really starts defines what Retry and Edit will replay.
             lastRunOptions[sessionId] = RunOptions(rules, interaction, stepLimit, forceVision)
+            val now = System.currentTimeMillis()
             state.value = RunState(
                 running = true,
-                startedAt = System.currentTimeMillis(),
+                startedAt = now,
                 stepLimit = stepLimit,
+                phase = RunPhase.THINKING,
+                lastEventAt = now,
+                stepStartedAt = now,
             )
             // The settings this run works with. A turn taken from the queue carries the
             // snapshot from the moment the user pressed Send; a fresh turn uses the
@@ -439,6 +453,9 @@ class AgentRuns(
             job = scope.launch {
                 val liveText = StringBuilder()
                 var emitted = 0
+                // Telemetry of this run: the clock of the last redraw (to throttle text but
+                // not the heartbeat) and the token totals the provider reported.
+                var lastPushAt = 0L
                 // A turn taken from the queue stays at its head until its user row is in
                 // the database, so a crash before that point repeats it instead of losing it.
                 var queuedPending = queuedId
@@ -533,37 +550,82 @@ class AgentRuns(
                         when (event) {
                             // A new model step has no tool yet: fall back to the step number
                             // instead of leaving the previous tool in the notification.
-                            is AgentEvent.StepStarted -> state.value = state.value.copy(
-                                step = event.step,
-                                stepLimit = event.maxSteps,
-                                stepLabel = null,
-                                progressLine = null,
-                            )
+                            is AgentEvent.StepStarted -> {
+                                val now = System.currentTimeMillis()
+                                // Each step's narration is stored by AgentLoop before the next
+                                // step begins, so the live buffer starts empty again: only the
+                                // text of this step is streamed into the bubble.
+                                liveText.clear()
+                                emitted = 0
+                                state.value = state.value.copy(
+                                    streaming = "",
+                                    step = event.step,
+                                    stepLimit = event.maxSteps,
+                                    stepLabel = null,
+                                    progressLine = null,
+                                    phase = RunPhase.THINKING,
+                                    lastEventAt = now,
+                                    stepStartedAt = now,
+                                    firstTokenAt = 0L,
+                                    streamedChars = 0,
+                                    toolStartedAt = 0L,
+                                )
+                            }
                             is AgentEvent.Text -> {
+                                val now = System.currentTimeMillis()
                                 liveText.append(event.delta)
+                                val current = state.value
+                                val firstTokenAt = if (current.firstTokenAt > 0L) {
+                                    current.firstTokenAt
+                                } else {
+                                    now
+                                }
                                 // Redraw on a growing step instead of every token: a fixed
                                 // 64-char step still copies the whole string thousands of
-                                // times on a long answer.
-                                if (liveText.length - emitted >= maxOf(64, liveText.length / 8)) {
+                                // times on a long answer. Time also counts, so a slow stream
+                                // still moves the heartbeat and the speed meter.
+                                val due = liveText.length - emitted >= maxOf(64, liveText.length / 8) ||
+                                    now - lastPushAt >= TEXT_PUSH_MS
+                                if (due) {
                                     emitted = liveText.length
-                                    state.value = state.value.copy(streaming = liveText.toString())
+                                    lastPushAt = now
+                                    state.value = current.copy(
+                                        streaming = liveText.toString(),
+                                        phase = RunPhase.STREAMING,
+                                        lastEventAt = now,
+                                        firstTokenAt = firstTokenAt,
+                                        streamedChars = liveText.length,
+                                    )
+                                } else if (current.firstTokenAt == 0L) {
+                                    // Even without a text redraw the first token must be
+                                    // recorded, or the live speed would start late.
+                                    state.value = current.copy(
+                                        firstTokenAt = firstTokenAt,
+                                    )
                                 }
                             }
                             is AgentEvent.ToolStarted -> {
+                                val now = System.currentTimeMillis()
                                 // The step's text is already stored by AgentLoop (this event
                                 // follows its insert); just flush the bubble before the swap.
                                 if (liveText.isNotEmpty()) {
                                     state.value = state.value.copy(streaming = liveText.toString())
                                 }
+                                liveText.clear()
+                                emitted = 0
                                 state.value = state.value.copy(
                                     streaming = "",
                                     stepLabel = toolDisplayName(event.name),
                                     progressLine = null,
+                                    phase = RunPhase.TOOL,
+                                    lastEventAt = now,
+                                    toolStartedAt = now,
                                     tools = state.value.tools + ToolRun(
                                         id = event.id,
                                         name = event.name,
                                         arguments = event.arguments,
                                         status = ToolRun.ToolStatus.RUNNING,
+                                        startedAt = now,
                                     ),
                                 )
                             }
@@ -571,30 +633,47 @@ class AgentRuns(
                                 // The first line for a tool repeats its step label; skip it.
                                 val current = state.value
                                 if (event.line.isNotBlank() && event.line != current.stepLabel) {
-                                    state.value = current.copy(progressLine = event.line)
+                                    state.value = current.copy(
+                                        progressLine = event.line,
+                                        lastEventAt = System.currentTimeMillis(),
+                                    )
                                 }
                             }
-                            is AgentEvent.ToolFinished -> state.value = state.value.copy(
-                                tools = state.value.tools.map { tool ->
-                                    if (tool.id == event.id) {
-                                        tool.copy(
-                                            status = if (event.ok) {
-                                                ToolRun.ToolStatus.DONE
-                                            } else {
-                                                ToolRun.ToolStatus.FAILED
-                                            },
-                                            output = event.outputPreview,
-                                        )
-                                    } else {
-                                        tool
-                                    }
-                                },
-                            )
+                            is AgentEvent.ToolFinished -> {
+                                val now = System.currentTimeMillis()
+                                state.value = state.value.copy(
+                                    phase = RunPhase.THINKING,
+                                    lastEventAt = now,
+                                    toolStartedAt = 0L,
+                                    tools = state.value.tools.map { tool ->
+                                        if (tool.id == event.id) {
+                                            tool.copy(
+                                                status = if (event.ok) {
+                                                    ToolRun.ToolStatus.DONE
+                                                } else {
+                                                    ToolRun.ToolStatus.FAILED
+                                                },
+                                                output = event.outputPreview,
+                                                durationMs = if (tool.startedAt > 0L) {
+                                                    (now - tool.startedAt).coerceAtLeast(0L)
+                                                } else {
+                                                    0L
+                                                },
+                                            )
+                                        } else {
+                                            tool
+                                        }
+                                    },
+                                )
+                            }
                             is AgentEvent.Failed -> {
                                 // A late failure after Stop is just the cancelled call
                                 // unwinding; it must not replace "Stopped" with a red card.
                                 if (job.isActive) {
-                                    state.value = state.value.copy(error = RunFailure.Api(event.error))
+                                    state.value = state.value.copy(
+                                        error = RunFailure.Api(event.error),
+                                        lastEventAt = System.currentTimeMillis(),
+                                    )
                                     val api = (event.error as? RunError.Api)?.exception
                                     // A model can disappear from the plan: refresh the catalog.
                                     if (api?.kind() == ApiErrorKind.NOT_FOUND) {
@@ -602,23 +681,58 @@ class AgentRuns(
                                     }
                                 }
                             }
-                            is AgentEvent.Usage, AgentEvent.Done -> {
-                                // Push the tail that the throttle held back: without this the
-                                // bubble sat on an old snapshot until the stored message
-                                // replaced it, which looks like a stalled stream.
+                            is AgentEvent.Usage -> {
+                                // The final usage arrives with the last chunk; the run no
+                                // longer keeps token totals: it would only copy them.
+                                val now = System.currentTimeMillis()
+                                val current = state.value
+                                // Push the tail that the throttle held back too: without it
+                                // the bubble sat on an old snapshot until the stored message
+                                // replaced it, looking like a stalled stream.
                                 if (liveText.length > emitted) {
                                     emitted = liveText.length
-                                    state.value = state.value.copy(streaming = liveText.toString())
+                                    lastPushAt = now
+                                    state.value = current.copy(
+                                        streaming = liveText.toString(),
+                                        phase = RunPhase.STREAMING,
+                                        lastEventAt = now,
+                                        firstTokenAt = if (current.firstTokenAt > 0L) {
+                                            current.firstTokenAt
+                                        } else {
+                                            now
+                                        },
+                                        streamedChars = liveText.length,
+                                    )
+                                } else {
+                                    state.value = current.copy(lastEventAt = now)
+                                }
+                            }
+                            is AgentEvent.Done -> {
+                                val now = System.currentTimeMillis()
+                                val current = state.value
+                                if (liveText.length > emitted) {
+                                    emitted = liveText.length
+                                    lastPushAt = now
+                                    state.value = current.copy(
+                                        streaming = liveText.toString(),
+                                        phase = RunPhase.STREAMING,
+                                        lastEventAt = now,
+                                        streamedChars = liveText.length,
+                                    )
+                                } else {
+                                    state.value = current.copy(lastEventAt = now)
                                 }
                             }
                             is AgentEvent.EmptyResponse -> {
                                 state.value = state.value.copy(
                                     error = RunFailure.Local(LocalReason.EMPTY_RESPONSE),
+                                    lastEventAt = System.currentTimeMillis(),
                                 )
                             }
                             is AgentEvent.ToolCallBlocked -> {
                                 state.value = state.value.copy(
                                     error = RunFailure.Local(LocalReason.TOOLS_OFF_IN_CHAT),
+                                    lastEventAt = System.currentTimeMillis(),
                                 )
                             }
                         }
@@ -673,6 +787,14 @@ class AgentRuns(
                     stepLabel = null,
                     progressLine = null,
                     finished = true,
+                    // Telemetry belongs to the live run; the answer keeps its own timing
+                    // in the database, so the finished state starts clean for the next one.
+                    phase = RunPhase.THINKING,
+                    lastEventAt = 0L,
+                    stepStartedAt = 0L,
+                    firstTokenAt = 0L,
+                    streamedChars = 0,
+                    toolStartedAt = 0L,
                     // Cancelling the HTTP call surfaces as an IOException. A stop the user
                     // pressed themselves must never be reported as a network failure.
                     error = if (wasStopped) null else current.error,
@@ -796,6 +918,10 @@ class AgentRuns(
         val stepLimit: Int = AgentLoop.DEFAULT_MAX_STEPS,
         val forceVision: Boolean = false,
     )
+    /** How often a running stream is pushed to the UI even when little text arrived. */
+    private companion object {
+        const val TEXT_PUSH_MS = 500L
+    }
 }
 
 /**

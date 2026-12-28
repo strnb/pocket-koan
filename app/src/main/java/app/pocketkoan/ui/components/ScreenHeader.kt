@@ -51,7 +51,9 @@ fun ScreenHeader(
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .heightIn(min = 72.dp)
+            // Compact when there is no subtitle: a chat header keeps only the title row,
+            // so it does not eat a strip of the conversation for an always-blank line.
+            .heightIn(min = if (subtitle == null) 56.dp else 72.dp)
             // The tap area covers the full free part of the header: the title, the
             // subtitle line and the empty space on both sides up to the icons, not just
             // the letters of the title. Icon buttons are children with their own click,
@@ -130,15 +132,19 @@ fun ScreenHeader(
             )
         }
 
-        // A non-breaking space keeps the line height identical when there is no subtitle.
-        Text(
-            text = subtitle ?: "\u00A0",
-            style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(start = 50.dp, end = 8.dp),
-        )
+        // The subtitle line exists only when there is a subtitle. Screens with one keep the
+        // same height as before; screens without (chat, project files, model picker) lose
+        // the reserved blank line and the header gets shorter.
+        if (subtitle != null) {
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(start = 50.dp, end = 8.dp),
+            )
+        }
     }
 }
 

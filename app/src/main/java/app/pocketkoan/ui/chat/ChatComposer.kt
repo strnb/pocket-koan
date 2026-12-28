@@ -28,10 +28,12 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -68,6 +70,8 @@ import app.pocketkoan.R
 import app.pocketkoan.files.Attachment
 import app.pocketkoan.files.ProjectFiles
 import app.pocketkoan.tools.PathGuard
+import app.pocketkoan.tools.SlashCommand
+import app.pocketkoan.tools.SlashCommandRules
 import app.pocketkoan.ui.LocalAnimationsEnabled
 import app.pocketkoan.ui.components.AttachmentMenu
 
@@ -198,6 +202,8 @@ internal fun Composer(
     onStop: () -> Unit,
     /** False until the stored draft is loaded, so early typing cannot overwrite it. */
     enabled: Boolean = true,
+    /** Project slash commands offered while the input starts with "/". */
+    commands: List<SlashCommand> = emptyList(),
 ) {
     var attachMenu by remember { mutableStateOf(false) }
     val context = LocalContext.current
@@ -233,6 +239,55 @@ internal fun Composer(
             ).show()
         },
     )
+    val activeQuery = SlashCommandRules.activeQuery(value)
+    val commandHints = remember(activeQuery, commands) {
+        if (activeQuery == null) emptyList() else SlashCommandRules.suggestions(commands, activeQuery)
+    }
+    Column(modifier = Modifier.fillMaxWidth()) {
+    if (commandHints.isNotEmpty() && enabled) {
+        // Suggestion palette for "/name": tapping fills the template in, the user completes
+        // the arguments; sending a typed "/name args" expands the same way without a tap.
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp),
+            shape = RoundedCornerShape(14.dp),
+            color = MaterialTheme.colorScheme.surfaceVariant,
+        ) {
+            Column(Modifier.padding(vertical = 4.dp)) {
+                commandHints.forEach { cmd ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable {
+                                val inserted = SlashCommandRules.insertSuggestion(cmd)
+                                    .replace("{{args}}", "")
+                                    .trimEnd()
+                                onValueChange(inserted)
+                            }
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = "/" + cmd.name,
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                        if (cmd.description.isNotBlank()) {
+                            Spacer(Modifier.width(10.dp))
+                            Text(
+                                text = cmd.description,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
     OutlinedTextField(
         value = value,
         onValueChange = { if (enabled) onValueChange(it) },
@@ -365,6 +420,7 @@ internal fun Composer(
             }
         },
     )
+    }
 }
 
 /**

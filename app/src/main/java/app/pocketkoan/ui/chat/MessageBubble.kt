@@ -12,6 +12,7 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -24,6 +25,9 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -64,9 +68,12 @@ internal fun MessageBubble(
     onCopy: () -> Unit,
     onEdit: (() -> Unit)? = null,
     onRetry: (() -> Unit)? = null,
+    /** Shares this message as plain text; null hides the action. */
+    onShare: (() -> Unit)? = null,
 ) {
     val isUser = message.role == "user"
     val animations = app.pocketkoan.ui.LocalAnimationsEnabled.current
+    var menuOpen by remember { mutableStateOf(false) }
     // A formula list is only offered for model answers that contain something; user
     // bubbles are plain text, so scanning them was wasted work on every keystroke.
     val hasFormulas = remember(message.content, isUser) {
@@ -104,7 +111,7 @@ internal fun MessageBubble(
                         .then(if (animations) Modifier.animateContentSize() else Modifier)
                         .combinedClickable(
                             onClick = {},
-                            onLongClick = { onEdit?.invoke() },
+                            onLongClick = { menuOpen = true },
                         ),
                     shape = RoundedCornerShape(18.dp, 18.dp, 6.dp, 18.dp),
                     color = MaterialTheme.colorScheme.primaryContainer,
@@ -140,18 +147,41 @@ internal fun MessageBubble(
                         if (stored.isEmpty() && parsed.notes.isNotEmpty()) {
                             LegacyAttachmentChips(parsed.notes)
                         }
+                        MessageActionsMenu(
+                            expanded = menuOpen,
+                            onDismiss = { menuOpen = false },
+                            onCopy = if (visibleText.isNotBlank()) onCopy else null,
+                            onShare = onShare,
+                            onEdit = onEdit,
+                        )
                     }
                 }
             } else {
                 // Model answers are never collapsed: the whole derivation stays visible.
                 // Only the user's own messages above may be shortened.
-                MarkdownText(
-                    markdown = visibleText,
-                    // No animateContentSize here: animating the answer's height made the
-                    // text shake while a new answer appeared. Same cap as StreamingAnswer,
-                    // so finishing a stream never changes the wrap width.
-                    modifier = Modifier.widthIn(max = 360.dp),
-                )
+                Box {
+                    // Long-press opens copy/share without adding another icon row.
+                    MarkdownText(
+                        markdown = visibleText,
+                        modifier = Modifier
+                            .widthIn(max = 360.dp)
+                            .combinedClickable(
+                                onClick = {},
+                                onLongClick = { if (onShare != null) menuOpen = true },
+                            ),
+                        // No animateContentSize here: animating the answer's height made the
+                        // text shake while a new answer appeared. Same cap as StreamingAnswer,
+                        // so finishing a stream never changes the wrap width.
+                    )
+                    MessageActionsMenu(
+                        expanded = menuOpen,
+                        onDismiss = { menuOpen = false },
+                        onCopy = if (visibleText.isNotBlank()) onCopy else null,
+                        onShare = onShare,
+                        onEdit = null,
+                    )
+                }
+                AnswerMetaLine(message = message)
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     IconButton(
                         onClick = onCopy,
@@ -214,6 +244,75 @@ internal fun MessageBubble(
  * during the edit crossfade the old and the new text each keep their own expanded and
  * overflow flags, so a layout callback from the outgoing version cannot collapse the new one.
  */
+/**
+ * Long-press actions for one message. Copy and share are safe for any text; editing is
+ * offered only where the caller allows it (the user's own bubbles).
+ */
+@Composable
+private fun MessageActionsMenu(
+    expanded: Boolean,
+    onDismiss: () -> Unit,
+    onCopy: (() -> Unit)?,
+    onShare: (() -> Unit)?,
+    onEdit: (() -> Unit)?,
+) {
+    DropdownMenu(expanded = expanded, onDismissRequest = onDismiss) {
+        if (onCopy != null) {
+            DropdownMenuItem(
+                text = { Text(stringResource(R.string.chat_copy)) },
+                onClick = {
+                    onDismiss()
+                    onCopy()
+                },
+            )
+        }
+        if (onShare != null) {
+            DropdownMenuItem(
+                text = { Text(stringResource(R.string.common_share)) },
+                onClick = {
+                    onDismiss()
+                    onShare()
+                },
+            )
+        }
+        if (onEdit != null) {
+            DropdownMenuItem(
+                text = { Text(stringResource(R.string.chat_edit)) },
+                onClick = {
+                    onDismiss()
+                    onEdit()
+                },
+            )
+        }
+    }
+}
+
+/**
+ * Small muted line under a finished answer: duration, real tokens per second and time to
+ * the first token. Hidden entirely when the run reported neither timing nor tokens.
+ */
+@Composable
+private fun AnswerMetaLine(message: MessageEntity) {
+    val metrics = remember(message.durationMs, message.generationMs, message.completionTokens) {
+        MessageMeta.metrics(message.durationMs, message.generationMs, message.completionTokens)
+    } ?: return
+    val parts = ArrayList<String>(3)
+    if (metrics.durationSeconds > 0L || metrics.rate.isNotEmpty()) {
+        parts += formatDuration(metrics.durationSeconds)
+    }
+    if (metrics.rate.isNotEmpty()) parts += metrics.rate
+    if (metrics.durationSeconds > 0L && message.completionTokens > 0) {
+        parts += stringResource(R.string.message_meta_tokens, message.completionTokens)
+    }
+    if (parts.isEmpty()) return
+    Text(
+        text = parts.joinToString(" · "),
+        style = MaterialTheme.typography.labelSmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(start = 2.dp, top = 2.dp),
+    )
+}
+
 @Composable
 private fun UserMessageText(text: String, messageId: String, animations: Boolean) {
     var expandedText by remember(messageId, text) { mutableStateOf(false) }
@@ -434,9 +533,21 @@ internal fun QueuedRow(
     queued: List<QueuedTurn>,
     onRemove: (Int) -> Unit,
     animate: Boolean = true,
+    /** Raises a waiting message one place; hidden when the scheduler order cannot change. */
+    onMoveUp: ((Int) -> Unit)? = null,
+    /** Seconds the oldest waiting message has waited; null hides the clock. */
+    waitingSeconds: Long? = null,
 ) {
     if (!animate) {
-        if (queued.isNotEmpty()) QueuedContent(queued = queued, onRemove = onRemove, animate = false)
+        if (queued.isNotEmpty()) {
+            QueuedContent(
+                queued = queued,
+                onRemove = onRemove,
+                onMoveUp = onMoveUp,
+                waitingSeconds = waitingSeconds,
+                animate = false,
+            )
+        }
         return
     }
     // Keep the last non-empty list while the exit animation runs, so the rows shrink and
@@ -448,14 +559,20 @@ internal fun QueuedRow(
         enter = expandVertically(tween(180)) + fadeIn(tween(140)),
         exit = shrinkVertically(tween(140)) + fadeOut(tween(90)),
     ) {
-        QueuedContent(queued = lastShown.value, onRemove = onRemove, animate = true)
+        QueuedContent(queued = lastShown.value, onRemove = onRemove, onMoveUp = onMoveUp, waitingSeconds = waitingSeconds, animate = true)
     }
 }
 
 private const val MAX_QUEUED_VISIBLE = 2
 
 @Composable
-private fun QueuedContent(queued: List<QueuedTurn>, onRemove: (Int) -> Unit, animate: Boolean) {
+private fun QueuedContent(
+    queued: List<QueuedTurn>,
+    onRemove: (Int) -> Unit,
+    animate: Boolean,
+    onMoveUp: ((Int) -> Unit)? = null,
+    waitingSeconds: Long? = null,
+) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -463,16 +580,36 @@ private fun QueuedContent(queued: List<QueuedTurn>, onRemove: (Int) -> Unit, ani
             .then(if (animate) Modifier.animateContentSize() else Modifier),
         verticalArrangement = Arrangement.spacedBy(3.dp),
     ) {
-        Text(
-            text = stringResource(R.string.chat_queue_title),
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(start = 4.dp),
-        )
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(start = 4.dp, end = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = if (queued.size > 1) {
+                    stringResource(R.string.chat_queue_title_count, queued.size)
+                } else {
+                    stringResource(R.string.chat_queue_title)
+                },
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.weight(1f),
+            )
+            if (waitingSeconds != null) {
+                Text(
+                    text = stringResource(R.string.chat_queue_waiting, formatDuration(waitingSeconds)),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
         val shown = queued.take(MAX_QUEUED_VISIBLE)
-        shown.forEach { turn ->
+        shown.forEachIndexed { index, turn ->
             key(turn.id) {
-                QueuedChip(turn = turn, onRemove = onRemove)
+                QueuedChip(
+                    turn = turn,
+                    onRemove = onRemove,
+                    onMoveUp = onMoveUp?.takeIf { index > 0 }?.let { { it(turn.id) } },
+                )
             }
         }
         if (queued.size > shown.size) {
@@ -487,7 +624,7 @@ private fun QueuedContent(queued: List<QueuedTurn>, onRemove: (Int) -> Unit, ani
 }
 
 @Composable
-private fun QueuedChip(turn: QueuedTurn, onRemove: (Int) -> Unit) {
+private fun QueuedChip(turn: QueuedTurn, onRemove: (Int) -> Unit, onMoveUp: (() -> Unit)? = null) {
     Surface(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(10.dp),
@@ -517,6 +654,19 @@ private fun QueuedChip(turn: QueuedTurn, onRemove: (Int) -> Unit) {
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f),
             )
+            if (onMoveUp != null) {
+                IconButton(
+                    onClick = onMoveUp,
+                    modifier = Modifier.size(48.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.KeyboardArrowUp,
+                        contentDescription = stringResource(R.string.chat_queue_move_up),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
+            }
             // Full 48 dp target: the 32 dp button was a tiny cross that was easy to miss
             // on a phone. The chip grows to the button's height, nothing else changes.
             IconButton(
