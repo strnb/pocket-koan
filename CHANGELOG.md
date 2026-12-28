@@ -3,9 +3,14 @@
 All notable changes are documented here. Format follows Keep a Changelog; versions follow
 Semantic Versioning.
 
-## [Unreleased] — 0.9.0 in progress (2026-12-28)
+## [0.9.0] — 2026-12-28
 
-### UI polish after emulator review
+Live run telemetry (phase, tokens/s, heartbeat), a round context gauge in the chat
+header, queue waits and reorder, message actions, settings search, slash commands,
+pinned memory notes, AMOLED / Material You themes and an audit follow-up that made
+tokens/s honest, context counting complete and follow-tail stop fighting the reader.
+
+### UI polish (emulator review)
 - **Round context gauge in the chat header**: `ContextRing` draws a thin track with a
   coloured arc filling clockwise from 12 o'clock, percentage digits in the centre that
   count up with the arc. It animates the sweep (650 ms), the colour past 80 % and dips
@@ -70,7 +75,7 @@ Semantic Versioning.
 - **Timed exports.** `ExportedMessage` carries `durationMs` / `generationMs` (optional,
   old files decode with 0); project archives and session imports keep them.
 
-### Fixed (audit follow-up)
+### Fixed (audit follow-up, before release)
 - **Follow-tail no longer fights the reader.** Following stops the moment a drag, fling or
   programmatic scroll starts; it resumes only when the list rests at the true end (last
   item visible and its bottom edge inside the viewport, `ScrollFollow.isAtEnd`), not

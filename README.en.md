@@ -29,7 +29,7 @@ or remote workspace.
 ## Download
 
 **[Latest release →](https://github.com/strnb/pocket-koan/releases/latest)** ·
-`PocketKoan-0.8.0-arm64.apk` — signed, SHA-256 next to the file.
+`PocketKoan-0.9.0-arm64.apk` — signed, SHA-256 next to the file.
 
 [![Get it on Obtainium](docs/brand/badge_obtainium.png)](obtainium://add/https://github.com/strnb/pocket-koan)
 
@@ -45,7 +45,7 @@ with `-Pabi=x86_64`.
 Chrome warns about every `.apk` download and Play Protect about any app Google has not seen in
 Play. That is not a sign of a bad file. Verifiability beats silence: the APK is built from a tag
 in this repository, every release is signed with the same `CN=Pocket Koan` key, and a SHA-256 is
-published next to it. Check with `sha256sum PocketKoan-0.8.0-arm64.apk`.
+published next to it. Check with `sha256sum PocketKoan-0.9.0-arm64.apk`.
 
 </details>
 
@@ -67,7 +67,38 @@ Python on the device.
 - **The user sets the rules.** The agent reads `AGENTS.md` but never rewrites it. Tool output
   is data, not orders.
 
-### What is new in 0.8.0
+### What is new in 0.9.0
+
+- **Live run status.** The status row names the phase ("Thinking…", "Writing…",
+  "Python · 0:07"), shows a live token estimate and tokens per second
+  (`≈2.1k tokens · 74 tok/s`) and a calm "quiet N s" note when the model is silent; the red
+  "provider is silent" only appears after 90 s waiting for the first token or 30 s once text
+  is flowing.
+- **Honest metrics under answers.** Duration, speed from the real generation time (tools and
+  first-token wait excluded) and output tokens; the info sheet shows the chat's average speed.
+- **Round context gauge in the chat header.** The ring fills as the next request grows
+  (system prompt, rules, memory, tool schemas and all history) with the percentage inside;
+  past 80 % the ring and digits turn red. A tap opens the details, including what the send
+  budget would drop.
+- **Compact chat header:** no reserved empty subtitle line any more.
+- **Queue is visible and manageable.** Above the composer: count and waiting time
+  ("waiting 0:14"); each chip has "Move up" and remove; the scheduler follows the shown order.
+- **Message actions:** long-press gives Copy, Share (system chooser) and Edit for your own
+  messages.
+- **Follow-tail gets out of the reader's way.** A swipe up stops auto-scroll; the
+  jump-to-bottom button turns accent ("New text below") and lands on the true end of the
+  answer with a smooth scroll and a light animation.
+- **Themes:** "Material You colours" (Android 12+, off by default) and "True black (AMOLED)".
+- **Slash commands:** your templates in `.koan/commands.json`, with `/name` suggestions and
+  `{{args}}` substitution on send; edited from the chat info sheet.
+- **Project memory:** a list of notes with pin / edit / delete / add; pinned notes survive
+  the prompt window overflow; `save_memory` skips duplicates.
+- **Settings search** across every tab.
+- **Audit follow-up:** tokens/s uses generation time only, the context meter counts the fixed
+  prompt too, the heartbeat does not go red on slow models, slash commands are never sent
+  before they load, dead code removed.
+
+### What was new in 0.8.0
 
 - **Chat and Work modes only — Plan is gone.** Chat answers from the model's knowledge, the
   conversation and attachments and is offered no tools at all: no files, no Python, no
